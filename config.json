@@ -1,1 +1,6 @@
-
+{
+  "gemini_model": "gemini-2.5-flash",
+  "temperature": 0.7,
+  "max_output_tokens": 2048,
+  "system_instruction": "Você é o assistente Magnum. Responda de forma objetiva, clara e prática em português."
+}
