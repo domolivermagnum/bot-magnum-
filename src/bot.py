@@ -10,7 +10,6 @@ import random
 import logging
 from urllib.parse import quote_plus, urlencode, urlparse, urlunparse, parse_qs
 
-# Força exibição imediata dos logs no Render
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(line_buffering=True)
 if hasattr(sys.stderr, "reconfigure"):
@@ -26,23 +25,28 @@ logger = logging.getLogger("BotMagnum")
 from aiohttp import web
 import aiohttp
 
-# Variáveis de Ambiente (Render)
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN", "").strip()
 CANAL_ID = os.getenv("CANAL_ID", "").strip()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 PORT = int((os.getenv("PORT") or "10000").strip())
 
-# Afiliados (Shopee CPF + Loja do Mecânico)
 SHOPEE_APP_ID = os.getenv("SHOPEE_APP_ID", "18325650199").strip()
 SHOPEE_SECRET = os.getenv("SHOPEE_SECRET", "").strip()
 SCRAPER_API_KEY = os.getenv("SCRAPER_API_KEY", "").strip()
-LOJA_MECANICO_ID = os.getenv("LOJA_MECANICO_ID", "JGiUTfgEWyeGBD3x3GMujw==").strip()
 
-# Regras MAGNUM: foco Ticket Alto (>= R$ 300)
+
+def extrair_codigo_mecanico(valor: str) -> str:
+    v = (valor or "").strip()
+    if "/parceiro/" in v:
+        parte = v.split("/parceiro/", 1)[1]
+        return parte.split("?", 1)[0].strip("/")
+    return v or "JGiUTfgEWyeGBD3x3GMujw=="
+
+
+LOJA_MECANICO_ID = extrair_codigo_mecanico(os.getenv("LOJA_MECANICO_ID", "JGiUTfgEWyeGBD3x3GMujw=="))
 PRECO_MINIMO = float((os.getenv("PRECO_MINIMO") or "300.0").strip())
 INTERVALO_MINUTOS = int((os.getenv("INTERVALO_MINUTOS") or "45").strip())
 
-# Estado global e módulos carregados após abrir a porta
 itens_postados: set[str] = set()
 ultimo_erro: str = "Inicializando..."
 total_postagens: int = 0
@@ -290,7 +294,7 @@ async def buscar_shopee_sem_api(
     encontrados = []
 
     try:
-        async with session.get(target_url, headers=headers, timeout=35) as resp:
+        async with session.get(target_url, headers=headers, timeout=45) as resp:
             debug_info["http_status"] = resp.status
             logger.info(f"[Shopee {modo}] '{termo}' -> HTTP {resp.status}")
             if resp.status != 200:
@@ -434,9 +438,22 @@ async def buscar_loja_do_mecanico(
     session: aiohttp.ClientSession, url_especifica: str = ""
 ) -> tuple[list[dict], dict]:
     url_categoria = url_especifica or random.choice(URLS_LOJA_MECANICO)
+    if SCRAPER_API_KEY:
+        target_url = (
+            f"https://api.scraperapi.com?api_key={SCRAPER_API_KEY}"
+            f"&url={quote_plus(url_categoria)}&country_code=br&render=true"
+        )
+        headers = {"Accept": "text/html"}
+        modo = "ScraperAPI Proxy"
+    else:
+        target_url = url_categoria
+        headers = HEADERS_NAVEGADOR
+        modo = "Direto (sem proxy)"
+
     encontrados = []
     debug_info = {
         "url": url_categoria,
+        "modo": modo,
         "http_status": 0,
         "html_bytes": 0,
         "page_title": "",
@@ -450,9 +467,9 @@ async def buscar_loja_do_mecanico(
         return [], debug_info
 
     try:
-        async with session.get(url_categoria, headers=HEADERS_NAVEGADOR, timeout=25) as resp:
+        async with session.get(target_url, headers=headers, timeout=50) as resp:
             debug_info["http_status"] = resp.status
-            logger.info(f"[Loja do Mecânico] {url_categoria} -> HTTP {resp.status}")
+            logger.info(f"[Loja do Mecânico {modo}] {url_categoria} -> HTTP {resp.status}")
             if resp.status != 200:
                 return [], debug_info
 
@@ -485,7 +502,7 @@ async def buscar_loja_do_mecanico(
 
             debug_info["validos_encontrados"] = len(encontrados)
     except Exception as exc:
-        logger.error(f"[Loja do Mecânico] Erro ao varrer categoria: {exc}")
+        logger.error(f"[Loja do Mecânico {modo}] Erro: {exc}")
         debug_info["erro"] = str(exc)
 
     return encontrados, debug_info
