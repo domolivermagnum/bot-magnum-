@@ -22,18 +22,15 @@ logging.basicConfig(
 )
 logger = logging.getLogger("BotMagnum")
 
-# Variáveis de Ambiente (Render)
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN", "").strip()
 CANAL_ID = os.getenv("CANAL_ID", "").strip()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 PORT = int(os.getenv("PORT", "10000"))
 
-# Afiliados
 SHOPEE_APP_ID = os.getenv("SHOPEE_APP_ID", "").strip()
 SHOPEE_SECRET = os.getenv("SHOPEE_SECRET", "").strip()
 LOJA_MECANICO_ID = os.getenv("LOJA_MECANICO_ID", "JGiUTfgEWyeGBD3x3GMujw==").strip()
 
-# Regras MAGNUM: foco Ticket Alto (>= R$ 300)
 PRECO_MINIMO = float(os.getenv("PRECO_MINIMO", "300.0"))
 INTERVALO_MINUTOS = int(os.getenv("INTERVALO_MINUTOS", "45"))
 
@@ -95,6 +92,17 @@ def limpar_html_telegram(texto: str) -> str:
     texto = texto.replace("[[B_OPEN]]", "<b>").replace("[[B_CLOSE]]", "</b>")
     texto = texto.replace("[[I_OPEN]]", "<i>").replace("[[I_CLOSE]]", "</i>")
     return texto
+
+
+def parsear_preco_br(texto: str) -> float:
+    m = re.search(r"(\d{1,3}(?:\.\d{3})*,\d{2})", texto)
+    if not m:
+        return 0.0
+    num = m.group(1).replace(".", "").replace(",", ".")
+    try:
+        return float(num)
+    except ValueError:
+        return 0.0
 
 
 async def gerar_copy_oferta(titulo: str, preco: float, loja: str, desconto: str = "") -> str:
@@ -198,65 +206,154 @@ async def buscar_shopee_api_oficial(session: aiohttp.ClientSession, termo: str) 
     return encontrados
 
 
-def parsear_preco_br(texto: str) -> float:
-    m = re.search(r"(\d{1,3}(?:\.\d{3})*,\d{2})", texto)
-    if not m:
-        return 0.0
-    num = m.group(1).replace(".", "").replace(",", ".")
-    try:
-        return float(num)
-    except ValueError:
-        return 0.0
+def extrair_ld_json(soup: BeautifulSoup) -> list[dict]:
+    achados = []
+    for script in soup.find_all("script", attrs={"type": "application/ld+json"}):
+        raw = (script.string or script.get_text() or "").strip()
+        if not raw:
+            continue
+        try:
+            data = json.loads(raw)
+        except Exception:
+            continue
+
+        blocos = data if isinstance(data, list) else [data]
+        for bloco in blocos:
+            if not isinstance(bloco, dict):
+                continue
+            if bloco.get("@type") == "ItemList":
+                for el in bloco.get("itemListElement", []):
+                    item = el.get("item", el) if isinstance(el, dict) else {}
+                    if isinstance(item, dict) and item.get("name") and item.get("url"):
+                        offers = item.get("offers") or {}
+                        if isinstance(offers, list) and offers:
+                            offers = offers[0]
+                        preco = float(offers.get("price") or 0) if isinstance(offers, dict) else 0.0
+                        if preco >= PRECO_MINIMO:
+                            achados.append(
+                                {
+                                    "titulo": str(item["name"]).strip(),
+                                    "preco": preco,
+                                    "url": str(item["url"]).strip(),
+                                    "imagem": str(item.get("image") or ""),
+                                }
+                            )
+            elif bloco.get("@type") == "Product":
+                offers = bloco.get("offers") or {}
+                if isinstance(offers, list) and offers:
+                    offers = offers[0]
+                preco = float(offers.get("price") or 0) if isinstance(offers, dict) else 0.0
+                if preco >= PRECO_MINIMO and bloco.get("name") and bloco.get("url"):
+                    achados.append(
+                        {
+                            "titulo": str(bloco["name"]).strip(),
+                            "preco": preco,
+                            "url": str(bloco["url"]).strip(),
+                            "imagem": str(bloco.get("image") or ""),
+                        }
+                    )
+    return achados
 
 
-async def buscar_loja_do_mecanico(session: aiohttp.ClientSession) -> list[dict]:
-    url_categoria = random.choice(URLS_LOJA_MECANICO)
+def extrair_por_links_produto(soup: BeautifulSoup) -> list[dict]:
+    achados = []
+    vistos = set()
+
+    for a_tag in soup.select("a[href*='/produto/']"):
+        href = (a_tag.get("href") or "").strip()
+        if not href or href in vistos:
+            continue
+        if href.startswith("/"):
+            href = "https://www.lojadomecanico.com.br" + href
+        if not href.startswith("http"):
+            continue
+
+        titulo = (a_tag.get("title") or "").strip()
+        if not titulo:
+            img = a_tag.find("img", alt=True)
+            if img and img.get("alt"):
+                titulo = img["alt"].strip()
+        if not titulo:
+            titulo = a_tag.get_text(" ", strip=True)
+
+        preco = 0.0
+        container = a_tag
+        for _ in range(5):
+            if container is None:
+                break
+            texto_bloco = container.get_text(" ", strip=True)
+            p = parsear_preco_br(texto_bloco)
+            if p > 0:
+                preco = p
+                if not titulo or len(titulo) < 8:
+                    heading = container.find(["h2", "h3", "h4"])
+                    if heading:
+                        titulo = heading.get_text(" ", strip=True)
+                break
+            container = container.parent
+
+        if titulo and len(titulo) >= 6 and preco >= PRECO_MINIMO:
+            vistos.add(href)
+            achados.append({"titulo": titulo, "preco": preco, "url": href, "imagem": ""})
+
+    return achados
+
+
+async def buscar_loja_do_mecanico(
+    session: aiohttp.ClientSession, url_especifica: str = ""
+) -> tuple[list[dict], dict]:
+    url_categoria = url_especifica or random.choice(URLS_LOJA_MECANICO)
     encontrados = []
+    debug_info = {
+        "url": url_categoria,
+        "http_status": 0,
+        "html_bytes": 0,
+        "page_title": "",
+        "links_produto_brutos": 0,
+        "ld_json_count": 0,
+        "validos_encontrados": 0,
+    }
+
     try:
         async with session.get(url_categoria, headers=HEADERS_NAVEGADOR, timeout=25) as resp:
+            debug_info["http_status"] = resp.status
             logger.info(f"[Loja do Mecânico] {url_categoria} -> HTTP {resp.status}")
             if resp.status != 200:
-                return []
+                return [], debug_info
+
             html_doc = await resp.text()
+            debug_info["html_bytes"] = len(html_doc)
             soup = BeautifulSoup(html_doc, "html.parser")
+            debug_info["page_title"] = (soup.title.string or "").strip() if soup.title else ""
+            debug_info["links_produto_brutos"] = len(soup.select("a[href*='/produto/']"))
 
-            cards = soup.select(".product-card, .card-produto, .product-item, li.item")
-            for card in cards[:20]:
-                a_tag = card.select_one("a[href]")
-                title_el = card.select_one("h2, h3, .product-name, .title, .name")
-                price_el = card.select_one(".price, .product-price, .valor, [class*='price']")
-                if not a_tag or not title_el or not price_el:
-                    continue
+            brutos = extrair_ld_json(soup)
+            debug_info["ld_json_count"] = len(brutos)
 
-                href = a_tag.get("href", "").strip()
-                if href.startswith("/"):
-                    href = "https://www.lojadomecanico.com.br" + href
-                if not href.startswith("http"):
-                    continue
+            if not brutos:
+                brutos = extrair_por_links_produto(soup)
 
-                titulo = title_el.get_text(" ", strip=True)
-                preco = parsear_preco_br(price_el.get_text(" ", strip=True))
-                if not titulo or preco < PRECO_MINIMO:
-                    continue
-
-                link_afiliado = montar_link_loja_mecanico(href)
+            for item in brutos:
+                link_afiliado = montar_link_loja_mecanico(item["url"])
                 if link_afiliado in itens_postados:
                     continue
-
                 encontrados.append(
                     {
                         "loja": "Loja do Mecânico",
-                        "titulo": titulo,
-                        "preco": preco,
+                        "titulo": item["titulo"],
+                        "preco": item["preco"],
                         "desconto": "Ferramenta Profissional",
                         "url": link_afiliado,
-                        "imagem": "",
+                        "imagem": item.get("imagem", ""),
                     }
                 )
+
+            debug_info["validos_encontrados"] = len(encontrados)
     except Exception as exc:
         logger.error(f"[Loja do Mecânico] Erro ao varrer categoria: {exc}")
+        debug_info["erro"] = str(exc)
 
-    return encontrados
+    return encontrados, debug_info
 
 
 async def publicar_no_telegram(bot: Bot, item: dict) -> tuple[bool, str]:
@@ -325,7 +422,8 @@ async def loop_varredura():
                 else:
                     logger.info("[Shopee] Aguardando SHOPEE_SECRET para API Oficial. Pulando Shopee.")
 
-                fila.extend(await buscar_loja_do_mecanico(session))
+                itens_loja, _ = await buscar_loja_do_mecanico(session)
+                fila.extend(itens_loja)
 
             logger.info(f"Ciclo concluído. Ofertas válidas (>= R$ {PRECO_MINIMO:.2f}): {len(fila)}")
             random.shuffle(fila)
@@ -360,6 +458,17 @@ async def status_handler(_request):
     )
 
 
+async def debug_loja_handler(_request):
+    async with aiohttp.ClientSession() as session:
+        itens, debug_info = await buscar_loja_do_mecanico(session, URLS_LOJA_MECANICO[0])
+    return web.json_response(
+        {
+            "diagnostico": debug_info,
+            "amostra_itens": itens[:3],
+        }
+    )
+
+
 async def disparar_teste_handler(_request):
     if not TELEGRAM_TOKEN or not CANAL_ID:
         return web.json_response(
@@ -384,6 +493,7 @@ async def main():
     app.router.add_get("/", health_check)
     app.router.add_get("/health", health_check)
     app.router.add_get("/status", status_handler)
+    app.router.add_get("/debug-loja", debug_loja_handler)
     app.router.add_get("/disparar-teste", disparar_teste_handler)
 
     runner = web.AppRunner(app)
