@@ -1,5 +1,9 @@
 import os
 import re
+import time
+import hmac
+import json
+import hashlib
 import asyncio
 import random
 import logging
@@ -18,70 +22,61 @@ logging.basicConfig(
 )
 logger = logging.getLogger("BotMagnum")
 
-# Variáveis de Ambiente
+# Variáveis de Ambiente (Render)
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN")
 CANAL_ID = os.getenv("CANAL_ID")  # Ex: @achadosmagnum ou -100...
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 PORT = int(os.getenv("PORT", 10000))
 
-# Filtros e Configurações
-PRECO_MINIMO = float(os.getenv("PRECO_MINIMO", 300.0))
-INTERVALO_MINUTOS = int(os.getenv("INTERVALO_MINUTOS", 58))
+# Credenciais Shopee Afiliados (caso configuradas no Render)
+SHOPEE_APP_ID = os.getenv("SHOPEE_APP_ID", "").strip()
+SHOPEE_SECRET = os.getenv("SHOPEE_SECRET", "").strip()
 
-# Inicialização do cliente Gemini (SDK google-genai)
+# Filtros e Configurações
+PRECO_MINIMO = float(os.getenv("PRECO_MINIMO", 50.0))
+INTERVALO_MINUTOS = int(os.getenv("INTERVALO_MINUTOS", 45))
+
+# Inicialização do cliente Gemini
 client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
 
 # Cache em memória para não repetir ofertas já postadas
 itens_postados = set()
 
-LISTA_USER_AGENTS = [
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0",
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0"
+TERMOS_BUSCA_SHOPEE = [
+    "parafusadeira furadeira impacto",
+    "caixa de ferramentas completa",
+    "chave catraca jogo soquetes",
+    "multimetro digital profissional",
+    "lavadora de alta pressao",
+    "compressor de ar portatil",
+    "esmerilhadeira angular",
+    "serra circular eletrica",
+    "kit ferramentas mecanico",
+    "smartwatch gps esportivo",
+    "fone bluetooth cancelamento ruido"
 ]
 
-
-def obter_headers(referer: str = "https://www.google.com.br/") -> dict:
-    return {
-        "User-Agent": random.choice(LISTA_USER_AGENTS),
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
-        "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7",
-        "Accept-Encoding": "gzip, deflate, br",
-        "Referer": referer,
-        "Connection": "keep-alive",
-        "Upgrade-Insecure-Requests": "1",
-        "Sec-Fetch-Dest": "document",
-        "Sec-Fetch-Mode": "navigate",
-        "Sec-Fetch-Site": "cross-site",
-        "Sec-Fetch-User": "?1",
-        "Cache-Control": "max-age=0",
-    }
+HEADERS_NAVEGADOR = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/131.0.0.0 Safari/537.36"
+    ),
+    "Accept": "application/json, text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7",
+}
 
 
-def extrair_valor_float(texto_preco: str) -> float:
-    """Converte strings como 'R$ 1.299,90' ou '1299.90' em float."""
-    if not texto_preco:
-        return 0.0
-    limpo = re.sub(r"[^\d,\.]", "", texto_preco)
-    if "," in limpo and "." in limpo:
-        limpo = limpo.replace(".", "").replace(",", ".")
-    elif "," in limpo:
-        limpo = limpo.replace(",", ".")
-    try:
-        return float(limpo)
-    except ValueError:
-        return 0.0
-
-
-async def gerar_copy_oferta(titulo: str, preco: float, loja: str) -> str:
+async def gerar_copy_oferta(titulo: str, preco: float, loja: str, desconto: str = "") -> str:
     """Usa o Gemini para criar uma chamada persuasiva e limpa para o Telegram."""
     preco_formatado = f"R$ {preco:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    tag_desc = f" ({desconto})" if desconto else ""
+
     fallback = (
-        f"🔥 <b>ACHADO {loja.upper()}</b>\n\n"
-        f"🛠️ <b>{titulo}</b>\n\n"
-        f"💰 Por: <b>{preco_formatado}</b>\n"
-        f"⚠️ <i>Preço sujeito a alteração a qualquer momento!</i>"
+        f"🔥 <b>ACHADO {loja.upper()}</b>{tag_desc}\n\n"
+        f"🛒 <b>{titulo}</b>\n\n"
+        f"💰 Por apenas: <b>{preco_formatado}</b>\n"
+        f"⚠️ <i>Estoque e preço sujeitos a alteração a qualquer momento!</i>"
     )
 
     if not client:
@@ -91,9 +86,10 @@ async def gerar_copy_oferta(titulo: str, preco: float, loja: str) -> str:
         f"Crie uma postagem curta, direta e persuasiva para um canal de ofertas no Telegram.\n"
         f"Produto: {titulo}\n"
         f"Preço: {preco_formatado}\n"
+        f"Desconto/Destaque: {desconto or 'Oferta selecionada'}\n"
         f"Loja: {loja}\n"
-        f"Regras: Use no máximo 4 linhas, destaque o benefício/oportunidade, use HTML básico "
-        f"(apenas <b> e <i>), sem hashtags exageradas e sem inventar descontos falsos."
+        f"Regras: Use no máximo 4 linhas, destaque o custo-benefício, use HTML básico "
+        f"(apenas <b> e <i>), sem hashtags exageradas e sem inventar valores."
     )
 
     try:
@@ -110,131 +106,161 @@ async def gerar_copy_oferta(titulo: str, preco: float, loja: str) -> str:
     return fallback
 
 
-async def varrer_loja_do_mecanico(session: aiohttp.ClientSession) -> list[dict]:
-    """Busca ofertas na Loja do Mecânico com aquecimento de sessão e diagnóstico completo."""
-    loja = "Loja do Mecânico"
-    home_url = "https://www.lojadomecanico.com.br/"
-    urls_busca = [
-        "https://www.lojadomecanico.com.br/categorias/ferramentas-eletricas",
-        "https://www.lojadomecanico.com.br/busca?q=ferramentas",
-        "https://www.lojadomecanico.com.br/categorias/maquinas-e-equipamentos"
-    ]
+async def buscar_shopee_api_oficial(session: aiohttp.ClientSession, termo: str) -> list[dict]:
+    """Consulta a API GraphQL Oficial de Afiliados da Shopee Brasil."""
+    url = "https://open-api.affiliate.shopee.com.br/graphql"
+    timestamp = int(time.time())
+
+    query_graphql = """
+    query GetProducts($keyword: String!) {
+      productOfferV2(keyword: $keyword, listType: 0, sortType: 2, page: 1, limit: 15) {
+        nodes {
+          productName
+          priceMin
+          priceDiscountRate
+          commissionRate
+          offerLink
+          productLink
+          imageUrl
+          sales
+        }
+      }
+    }
+    """
+
+    payload_dict = {
+        "query": query_graphql,
+        "variables": {"keyword": termo}
+    }
+    payload_str = json.dumps(payload_dict, separators=(",", ":"))
+
+    fator_assinatura = f"{SHOPEE_APP_ID}{timestamp}{payload_str}{SHOPEE_SECRET}"
+    assinatura = hashlib.sha256(fator_assinatura.encode("utf-8")).hexdigest()
+
+    headers = {
+        "Content-Type": "application/json",
+        "Authorization": f"SHA256 Credential={SHOPEE_APP_ID}, Timestamp={timestamp}, Signature={assinatura}"
+    }
+
     encontrados = []
-
-    # Aquecimento de sessão acessando a página inicial para coletar cookies legítimos
     try:
-        logger.info(f"[{loja}] Aquecendo sessão na página inicial...")
-        async with session.get(home_url, headers=obter_headers(), timeout=25) as resp_home:
-            logger.info(f"[{loja}] Home Status: {resp_home.status}")
-        await asyncio.sleep(random.uniform(3.0, 6.0))
+        async with session.post(url, data=payload_str, headers=headers, timeout=25) as resp:
+            texto = await resp.text()
+            logger.info(f"[Shopee API] Termo '{termo}' | HTTP {resp.status}")
+
+            if resp.status != 200:
+                logger.warning(f"[Shopee API] Resposta inesperada: {texto[:250]}")
+                return []
+
+            dados = json.loads(texto)
+            if "errors" in dados:
+                logger.error(f"[Shopee API] Erro GraphQL: {dados['errors']}")
+                return []
+
+            nodes = dados.get("data", {}).get("productOfferV2", {}).get("nodes", [])
+            logger.info(f"[Shopee API] Total de itens retornados para '{termo}': {len(nodes)}")
+
+            for idx, item in enumerate(nodes, start=1):
+                titulo = item.get("productName", "").strip()
+                preco = float(item.get("priceMin") or 0)
+                desconto_rate = item.get("priceDiscountRate") or 0
+                link = item.get("offerLink") or item.get("productLink") or ""
+                imagem = item.get("imageUrl") or ""
+
+                logger.info(
+                    f"[Shopee API] #{idx:02d} -> '{titulo[:50]}' | R$ {preco:.2f} | Desc: {desconto_rate}%"
+                )
+
+                if not titulo or preco < PRECO_MINIMO or not link:
+                    continue
+
+                if link in itens_postados:
+                    continue
+
+                encontrados.append({
+                    "loja": "Shopee",
+                    "titulo": titulo,
+                    "preco": preco,
+                    "desconto": f"{desconto_rate}% OFF" if desconto_rate else "",
+                    "url": link,
+                    "imagem": imagem
+                })
+
     except Exception as e:
-        logger.warning(f"[{loja}] Falha no aquecimento da home: {e}")
-
-    for url in urls_busca:
-        tentativas = 3
-        sucesso = False
-        html = ""
-
-        while tentativas > 0 and not sucesso:
-            await asyncio.sleep(random.uniform(2.5, 5.5))
-            logger.info(f"[{loja}] Acessando (Tentativa {4 - tentativas}/3): {url}")
-            try:
-                headers = obter_headers(referer=home_url)
-                async with session.get(url, headers=headers, timeout=30) as resp:
-                    html = await resp.text()
-                    logger.info(f"[{loja}] Status HTTP: {resp.status} | Tamanho HTML: {len(html)} bytes")
-
-                    if resp.status == 200:
-                        if "radware" not in html.lower() and "bot manager captcha" not in html.lower():
-                            sucesso = True
-                        else:
-                            logger.warning(f"[{loja}] Bloqueio Radware Bot Manager Captcha detectado!")
-                    else:
-                        logger.warning(f"[{loja}] Erro HTTP {resp.status}")
-            except Exception as e:
-                logger.error(f"[{loja}] Exceção na requisição: {e}")
-
-            tentativas -= 1
-            if not sucesso and tentativas > 0:
-                espera_erro = random.randint(12, 22)
-                logger.info(f"[{loja}] Aguardando {espera_erro}s antes de nova tentativa...")
-                await asyncio.sleep(espera_erro)
-
-        if not sucesso:
-            logger.error(f"[{loja}] Acesso bloqueado após todas as tentativas em {url}")
-            continue
-
-        soup = BeautifulSoup(html, "html.parser")
-        cards = (
-            soup.select("[data-testid='product-card']")
-            or soup.select(".product-card")
-            or soup.select(".item-product")
-            or soup.select("li.product")
-            or soup.select("article")
-        )
-        logger.info(f"[{loja}] Total de cards brutos identificados na página: {len(cards)}")
-
-        if not cards:
-            page_title = soup.title.string.strip() if soup.title and soup.title.string else "Sem título"
-            logger.warning(f"[{loja}] Nenhum card encontrado! Título da página retornada: '{page_title}'")
-            continue
-
-        for idx, card in enumerate(cards[:15], start=1):
-            el_titulo = (
-                card.select_one("h2")
-                or card.select_one("h3")
-                or card.select_one(".product-name")
-                or card.select_one("[title]")
-            )
-            titulo = ""
-            if el_titulo:
-                titulo = el_titulo.get("title") or el_titulo.get_text(strip=True)
-
-            el_preco = (
-                card.select_one(".best-price")
-                or card.select_one(".price-box")
-                or card.select_one("[class*='price']")
-                or card.select_one("[class*='valor']")
-            )
-            texto_preco = el_preco.get_text(" ", strip=True) if el_preco else ""
-            if "R$" not in texto_preco:
-                match_rs = re.search(r"R\$\s*[\d\.,]+", card.get_text(" ", strip=True))
-                if match_rs:
-                    texto_preco = match_rs.group(0)
-
-            preco = extrair_valor_float(texto_preco)
-
-            el_link = card.select_one("a[href]")
-            href = el_link["href"] if el_link else ""
-            if href.startswith("/"):
-                href = f"https://www.lojadomecanico.com.br{href}"
-
-            logger.info(
-                f"[{loja}] Item #{idx:02d} -> Título: '{titulo[:55]}' | "
-                f"Preço lido: '{texto_preco}' (R$ {preco:.2f})"
-            )
-
-            if not titulo or preco <= 0 or not href:
-                logger.info(f"[{loja}]   ↳ Ignorado: dados incompletos.")
-                continue
-
-            if preco < PRECO_MINIMO:
-                logger.info(f"[{loja}]   ↳ Ignorado: abaixo de R$ {PRECO_MINIMO:.2f}.")
-                continue
-
-            if href in itens_postados:
-                logger.info(f"[{loja}]   ↳ Ignorado: já postado anteriormente.")
-                continue
-
-            logger.info(f"[{loja}]   ✅ APROVADO PARA FILA DE POSTAGEM!")
-            encontrados.append({
-                "loja": loja,
-                "titulo": titulo.strip(),
-                "preco": preco,
-                "url": href
-            })
+        logger.error(f"[Shopee API] Falha ao consultar termo '{termo}': {e}")
 
     return encontrados
+
+
+async def buscar_shopee_fallback_publico(session: aiohttp.ClientSession, termo: str) -> list[dict]:
+    """Busca alternativa caso SHOPEE_APP_ID e SHOPEE_SECRET ainda não estejam configurados."""
+    logger.warning(
+        "[Shopee] SHOPEE_APP_ID / SHOPEE_SECRET não encontrados no Render! "
+        "Tentando consulta pública de vitrine..."
+    )
+    url = f"https://shopee.com.br/api/v4/search/search_items?by=relevancy&keyword={termo}&limit=15&newest=0&order=desc&page_type=search&scenario=PAGE_GLOBAL_SEARCH&version=2"
+    encontrados = []
+
+    try:
+        headers = {
+            **HEADERS_NAVEGADOR,
+            "Referer": f"https://shopee.com.br/search?keyword={termo}",
+            "X-Requested-With": "XMLHttpRequest"
+        }
+        async with session.get(url, headers=headers, timeout=25) as resp:
+            logger.info(f"[Shopee Pública] Termo '{termo}' | HTTP {resp.status}")
+            if resp.status != 200:
+                return []
+
+            dados = await resp.json(content_type=None)
+            items = dados.get("items") or []
+            logger.info(f"[Shopee Pública] Itens retornados: {len(items)}")
+
+            for entry in items:
+                basic = entry.get("item_basic") or {}
+                titulo = basic.get("name", "").strip()
+                preco_raw = basic.get("price") or 0
+                preco = preco_raw / 100000.0 if preco_raw > 10000 else float(preco_raw)
+                itemid = basic.get("itemid")
+                shopid = basic.get("shopid")
+                desconto = basic.get("discount") or ""
+
+                if not titulo or preco < PRECO_MINIMO or not itemid or not shopid:
+                    continue
+
+                link = f"https://shopee.com.br/product/{shopid}/{itemid}"
+                if link in itens_postados:
+                    continue
+
+                encontrados.append({
+                    "loja": "Shopee",
+                    "titulo": titulo,
+                    "preco": preco,
+                    "desconto": f"{desconto} OFF" if desconto else "",
+                    "url": link,
+                    "imagem": ""
+                })
+    except Exception as e:
+        logger.error(f"[Shopee Pública] Erro na consulta pública: {e}")
+
+    return encontrados
+
+
+async def varrer_shopee(session: aiohttp.ClientSession) -> list[dict]:
+    """Seleciona termos de busca e coleta ofertas válidas da Shopee."""
+    termos_ciclo = random.sample(TERMOS_BUSCA_SHOPEE, k=3)
+    todos_encontrados = []
+
+    for termo in termos_ciclo:
+        if SHOPEE_APP_ID and SHOPEE_SECRET:
+            resultados = await buscar_shopee_api_oficial(session, termo)
+        else:
+            resultados = await buscar_shopee_fallback_publico(session, termo)
+
+        todos_encontrados.extend(resultados)
+        await asyncio.sleep(random.uniform(2.0, 4.0))
+
+    return todos_encontrados
 
 
 async def publicar_no_telegram(bot: Bot, item: dict) -> bool:
@@ -244,15 +270,29 @@ async def publicar_no_telegram(bot: Bot, item: dict) -> bool:
         return False
 
     try:
-        copy = await gerar_copy_oferta(item["titulo"], item["preco"], item["loja"])
-        mensagem = f"{copy}\n\n🛒 <a href='{item['url']}'>Conferir oferta na {item['loja']}</a>"
-
-        await bot.send_message(
-            chat_id=CANAL_ID,
-            text=mensagem,
-            parse_mode=ParseMode.HTML,
-            disable_web_page_preview=False
+        copy = await gerar_copy_oferta(
+            item["titulo"],
+            item["preco"],
+            item["loja"],
+            item.get("desconto", "")
         )
+        mensagem = f"{copy}\n\n👉 <a href='{item['url']}'>Pegar promoção na {item['loja']}</a>"
+
+        if item.get("imagem"):
+            await bot.send_photo(
+                chat_id=CANAL_ID,
+                photo=item["imagem"],
+                caption=mensagem,
+                parse_mode=ParseMode.HTML
+            )
+        else:
+            await bot.send_message(
+                chat_id=CANAL_ID,
+                text=mensagem,
+                parse_mode=ParseMode.HTML,
+                disable_web_page_preview=False
+            )
+
         itens_postados.add(item["url"])
         logger.info(f"🚀 PUBLICADO COM SUCESSO no canal {CANAL_ID}: {item['titulo'][:50]}")
         return True
@@ -262,7 +302,7 @@ async def publicar_no_telegram(bot: Bot, item: dict) -> bool:
 
 
 async def loop_varredura():
-    """Loop principal que executa as varreduras e publica os itens aprovados."""
+    """Loop principal que executa as varreduras na Shopee e publica os itens aprovados."""
     if not TELEGRAM_TOKEN:
         logger.error("TELEGRAM_TOKEN não encontrado! Verifique as Environment Variables no Render.")
         return
@@ -272,19 +312,20 @@ async def loop_varredura():
 
     while True:
         logger.info("==================================================")
-        logger.info(f"Iniciando nova varredura nas plataformas (Filtro mínimo: R$ {PRECO_MINIMO:.2f})...")
+        logger.info(f"Iniciando nova varredura na Shopee (Filtro mínimo: R$ {PRECO_MINIMO:.2f})...")
 
         fila_postagem = []
-        cookie_jar = aiohttp.CookieJar(unsafe=True)
-        async with aiohttp.ClientSession(cookie_jar=cookie_jar) as session:
-            itens_mecanico = await varrer_loja_do_mecanico(session)
-            fila_postagem.extend(itens_mecanico)
+        async with aiohttp.ClientSession() as session:
+            itens_shopee = await varrer_shopee(session)
+            fila_postagem.extend(itens_shopee)
 
         logger.info(f"Varredura concluída. Itens na fila para postar: {len(fila_postagem)}")
 
+        # Embaralha e publica até 3 itens por ciclo
+        random.shuffle(fila_postagem)
         for item in fila_postagem[:3]:
             await publicar_no_telegram(bot, item)
-            await asyncio.sleep(random.randint(10, 20))
+            await asyncio.sleep(random.randint(12, 25))
 
         logger.info(f"Próxima varredura em {INTERVALO_MINUTOS} minutos.")
         await asyncio.sleep(INTERVALO_MINUTOS * 60)
@@ -292,7 +333,7 @@ async def loop_varredura():
 
 async def health_check(request):
     """Endpoint simples para manter o Web Service do Render saudável."""
-    return web.Response(text="Bot Magnum ativo e operando.")
+    return web.Response(text="Bot Magnum ativo e operando (Shopee).")
 
 
 async def main():
