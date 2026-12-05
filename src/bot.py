@@ -31,7 +31,7 @@ CANAL_ID = os.getenv("CANAL_ID", "").strip()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 PORT = int((os.getenv("PORT") or "10000").strip())
 
-# Afiliados (Shopee CPF + Loja do Mecânico + ScraperAPI Free)
+# Afiliados
 SHOPEE_APP_ID = os.getenv("SHOPEE_APP_ID", "18325650199").strip()
 SHOPEE_SECRET = os.getenv("SHOPEE_SECRET", "").strip()
 SCRAPER_API_KEY = os.getenv("SCRAPER_API_KEY", "").strip()
@@ -72,10 +72,12 @@ TERMOS_CURVA_A = [
 ]
 
 URLS_LOJA_MECANICO = [
-    "https://www.lojadomecanico.com.br/subcategoria/furadeiras-e-parafusadeiras",
-    "https://www.lojadomecanico.com.br/subcategoria/compressores-de-ar",
-    "https://www.lojadomecanico.com.br/subcategoria/maquinas-de-solda",
-    "https://www.lojadomecanico.com.br/subcategoria/jogos-de-ferramentas",
+    "https://www.lojadomecanico.com.br/ofertas",
+    "https://www.lojadomecanico.com.br/busca?q=parafusadeira",
+    "https://www.lojadomecanico.com.br/busca?q=compressor",
+    "https://www.lojadomecanico.com.br/busca?q=solda",
+    "https://www.lojadomecanico.com.br/busca?q=lavadora",
+    "https://www.lojadomecanico.com.br/",
 ]
 
 HEADERS_NAVEGADOR = {
@@ -151,7 +153,9 @@ def limpar_html_telegram(texto: str) -> str:
 
 
 def parsear_preco_br(texto: str) -> float:
-    m = re.search(r"(\d{1,3}(?:\.\d{3})*,\d{2})", texto)
+    m = re.search(r"R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2})", texto)
+    if not m:
+        m = re.search(r"(\d{1,3}(?:\.\d{3})*,\d{2})", texto)
     if not m:
         return 0.0
     num = m.group(1).replace(".", "").replace(",", ".")
@@ -188,7 +192,7 @@ async def gerar_copy_oferta(titulo: str, preco: float, loja: str, desconto: str 
     try:
         response = await asyncio.to_thread(
             client.models.generate_content,
-            model="gemini-2.5-flash",
+            model="gemini-3.5-flash-lite",
             contents=prompt,
         )
         if response and response.text:
@@ -398,13 +402,16 @@ def extrair_por_links_produto(soup) -> list[dict]:
     achados = []
     vistos = set()
 
-    for a_tag in soup.select("a[href*='/produto/']"):
+    candidatos = soup.select("a[href*='/produto/'], a[href*='/p/'], a[href]")
+    for a_tag in candidatos:
         href = (a_tag.get("href") or "").strip()
-        if not href or href in vistos:
+        if not href or href.startswith("#") or href.startswith("javascript"):
+            continue
+        if any(x in href for x in ["/busca", "/ofertas", "/categorias", "/login", "/carrinho", "/parceiro"]):
             continue
         if href.startswith("/"):
             href = "https://www.lojadomecanico.com.br" + href
-        if not href.startswith("http"):
+        if "lojadomecanico.com.br" not in href or href in vistos:
             continue
 
         titulo = (a_tag.get("title") or "").strip()
@@ -417,23 +424,26 @@ def extrair_por_links_produto(soup) -> list[dict]:
 
         preco = 0.0
         container = a_tag
-        for _ in range(5):
+        for _ in range(4):
             if container is None:
                 break
             texto_bloco = container.get_text(" ", strip=True)
-            p = parsear_preco_br(texto_bloco)
-            if p > 0:
-                preco = p
-                if not titulo or len(titulo) < 8:
-                    heading = container.find(["h2", "h3", "h4"])
-                    if heading:
-                        titulo = heading.get_text(" ", strip=True)
-                break
+            if "R$" in texto_bloco:
+                p = parsear_preco_br(texto_bloco)
+                if p > 0:
+                    preco = p
+                    if not titulo or len(titulo) < 10:
+                        heading = container.find(["h2", "h3", "h4", "span", "p"])
+                        if heading:
+                            t = heading.get_text(" ", strip=True)
+                            if len(t) >= 10 and "R$" not in t:
+                                titulo = t
+                    break
             container = container.parent
 
-        if titulo and len(titulo) >= 6 and preco >= PRECO_MINIMO:
+        if titulo and len(titulo) >= 10 and preco >= PRECO_MINIMO and "R$" not in titulo:
             vistos.add(href)
-            achados.append({"titulo": titulo, "preco": preco, "url": href, "imagem": ""})
+            achados.append({"titulo": titulo[:140], "preco": preco, "url": href, "imagem": ""})
 
     return achados
 
