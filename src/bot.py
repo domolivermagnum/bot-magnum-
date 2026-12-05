@@ -1,101 +1,162 @@
-import json
-import logging
 import os
-from pathlib import Path
+import asyncio
+import random
+import logging
+from datetime import datetime
+import aiohttp
 from aiohttp import web
-from google import genai
-from google.genai import types
-from telegram import Update
-from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandler, filters
+from bs4 import BeautifulSoup
+import google.generativeai as genai
+from telegram import Bot
+from telegram.constants import ParseMode
 
+# Configuração de Logs
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-    level=logging.INFO,
+    level=logging.INFO
 )
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("BotMagnum")
 
-# Carrega o config.json que está na raiz do repositório (um nível acima da pasta src)
-BASE_DIR = Path(__file__).resolve().parent.parent
-CONFIG_PATH = BASE_DIR / "config.json"
+# Variáveis de Ambiente (Configuradas no Render)
+TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN")
+CANAL_ID = os.getenv("CANAL_ID")  # Ex: @seucanal ou -100123456789
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+SHOPEE_AFFILIATE_ID = os.getenv("SHOPEE_AFFILIATE_ID", "")
+LOJA_MECANICO_TAG = os.getenv("LOJA_MECANICO_TAG", "")
 
-with open(CONFIG_PATH, "r", encoding="utf-8") as f:
-    CONFIG = json.load(f)
+# Configurações de Filtro e Ritmo
+VALOR_MINIMO = 300.00
+INTERVALO_POST_MIN = 300   # 5 minutos (em segundos)
+INTERVALO_POST_MAX = 900   # 15 minutos (em segundos)
+INTERVALO_VARREDURA_MIN = 1800  # 30 minutos
+INTERVALO_VARREDURA_MAX = 3600  # 60 minutos
 
-TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN")
-GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
+# Inicializa Gemini e Bot
+genai.configure(api_key=GEMINI_API_KEY)
+model = genai.GenerativeModel("gemini-1.5-flash")
+bot = Bot(token=TELEGRAM_TOKEN)
 
-client = genai.Client(api_key=GEMINI_API_KEY)
+# Fila de ofertas e histórico para não repetir produtos no mesmo dia
+fila_ofertas = asyncio.Queue()
+produtos_postados = set()
 
 
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    await update.message.reply_text("Olá! Bot Magnum online e pronto para ajudar.")
+async def gerar_copy_persuasiva(produto: dict) -> str:
+    """Usa o Gemini para criar um texto vendedor único e natural."""
+    prompt = f"""
+    Você é o MAGNUM, um especialista em encontrar oportunidades imperdíveis de compras online.
+    Escreva uma postagem curta, altamente persuasiva e natural para um canal de ofertas no Telegram.
 
+    Dados do produto:
+    - Nome: {produto['titulo']}
+    - Loja: {produto['loja']}
+    - Preço: R$ {produto['preco']:.2f}
+    - Link: {produto['link']}
 
-async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if not update.message or not update.message.text:
-        return
-
-    user_text = update.message.text
-    await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
-
+    Regras obrigatórias:
+    1. Use gatilhos mentais sutis (oportunidade, custo-benefício, estoque limitado) sem parecer robótico ou exagerado.
+    2. Use emojis estratégicos (máximo 4 no texto todo).
+    3. Destaque o preço em negrito.
+    4. Inclua uma chamada para ação (CTA) convidando a clicar no link antes que o valor mude.
+    5. Formate usando HTML simples do Telegram (<b>negrito</b>, <i>itálico</i>, <a href="URL">texto</a>). Não use Markdown (** ou #).
+    6. Retorne APENAS o texto final pronto para postar, sem comentários adicionais.
+    """
     try:
-        response = client.models.generate_content(
-            model=CONFIG.get("gemini_model", "gemini-2.5-flash"),
-            contents=user_text,
-            config=types.GenerateContentConfig(
-                system_instruction=CONFIG.get("system_instruction"),
-                temperature=CONFIG.get("temperature", 0.7),
-                max_output_tokens=CONFIG.get("max_output_tokens", 2048),
-            ),
-        )
-        reply = response.text or "Não consegui gerar uma resposta no momento."
+        response = await asyncio.to_thread(model.generate_content, prompt)
+        return response.text.strip()
     except Exception as e:
-        logger.error("Erro ao consultar o Gemini: %s", e)
-        reply = "Ocorreu um erro ao processar sua mensagem. Tente novamente em instantes."
-
-    # Divide respostas muito longas para respeitar o limite de 4096 caracteres do Telegram
-    for i in range(0, len(reply), 4000):
-        await update.message.reply_text(reply[i : i + 4000])
-
-
-async def health_check(request: web.Request) -> web.Response:
-    return web.Response(text="Bot Magnum OK")
+        logger.error(f"Erro ao gerar texto no Gemini: {e}")
+        return (
+            f"🔥 <b>Oportunidade na {produto['loja']}!</b>\n\n"
+            f"📦 {produto['titulo']}\n"
+            f"💰 Por apenas <b>R$ {produto['preco']:.2f}</b>\n\n"
+            f"👉 <a href='{produto['link']}'>Clique aqui para garantir antes que acabe!</a>"
+        )
 
 
-async def run_bot() -> None:
-    if not TELEGRAM_TOKEN or not GEMINI_API_KEY:
-        raise RuntimeError("Defina TELEGRAM_TOKEN e GEMINI_API_KEY nas variáveis de ambiente.")
-
-    # Servidor HTTP leve para manter o serviço ativo no Render
-    app_web = web.Application()
-    app_web.router.add_get("/", health_check)
-    runner = web.AppRunner(app_web)
-    await runner.setup()
-    port = int(os.environ.get("PORT", 10000))
-    site = web.TCPSite(runner, "0.0.0.0", port)
-    await site.start()
-    logger.info("Servidor web escutando na porta %s", port)
-
-    # Inicializa o bot do Telegram
-    application = Application.builder().token(TELEGRAM_TOKEN).build()
-    application.add_handler(CommandHandler("start", start))
-    application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
-
-    await application.initialize()
-    await application.start()
-    await application.updater.start_polling(drop_pending_updates=True)
-    logger.info("Bot Magnum iniciado com sucesso.")
-
+def limpar_preco(texto_preco: str) -> float:
+    """Converte string de preço (ex: 'R$ 1.299,90') para float."""
     try:
-        while True:
-            await __import__("asyncio").sleep(3600)
-    finally:
-        await application.updater.stop()
-        await application.stop()
-        await application.shutdown()
-        await runner.cleanup()
+        limpo = texto_preco.replace("R$", "").replace(".", "").replace(",", ".").strip()
+        return float("".join(c for c in limpo if c.isdigit() or c == "."))
+    except Exception:
+        return 0.0
 
 
-if __name__ == "__main__":
-    import asyncio
-    asyncio.run(run_bot())
+async def buscar_loja_mecanico(session: aiohttp.ClientSession):
+    """Varre ofertas de ferramentas na Loja do Mecânico acima do valor mínimo."""
+    urls = [
+        "https://www.lojadomecanico.com.br/categorias/ferramentas-eletricas",
+        "https://www.lojadomecanico.com.br/categorias/ferramentas-manuais"
+    ]
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+
+    for url in urls:
+        try:
+            async with session.get(url, headers=headers, timeout=20) as resp:
+                if resp.status != 200:
+                    continue
+                html = await resp.text()
+                soup = BeautifulSoup(html, "html.parser")
+
+                cards = soup.select(".product-item, .product-card, [data-product-id]")
+                for card in cards[:15]:
+                    titulo_el = card.select_one(".product-name, .product-title, h2, h3")
+                    preco_el = card.select_one(".price, .product-price, .best-price")
+                    link_el = card.select_one("a[href]")
+
+                    if not (titulo_el and preco_el and link_el):
+                        continue
+
+                    titulo = titulo_el.get_text(strip=True)
+                    preco = limpar_preco(preco_el.get_text(strip=True))
+                    link = link_el["href"]
+                    if not link.startswith("http"):
+                        link = f"https://www.lojadomecanico.com.br{link}"
+
+                    if LOJA_MECANICO_TAG:
+                        separador = "&" if "?" in link else "?"
+                        link = f"{link}{separador}{LOJA_MECANICO_TAG}"
+
+                    if preco >= VALOR_MINIMO and titulo not in produtos_postados:
+                        produtos_postados.add(titulo)
+                        await fila_ofertas.put({
+                            "titulo": titulo,
+                            "preco": preco,
+                            "loja": "Loja do Mecânico",
+                            "link": link
+                        })
+                        logger.info(f"[Fila +1] Loja do Mecânico: {titulo} - R$ {preco:.2f}")
+        except Exception as e:
+            logger.error(f"Erro na varredura Loja do Mecânico ({url}): {e}")
+
+
+async def buscar_shopee(session: aiohttp.ClientSession):
+    """Varre ofertas de eletrônicos e ferramentas na Shopee acima do valor mínimo."""
+    termos = ["furadeira impacto", "parafusadeira bateria", "smartphone", "smartwatch", "ferramentas"]
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14; SM-S921B) AppleWebKit/537.36",
+        "Accept": "application/json"
+    }
+
+    for termo in termos:
+        url = f"https://shopee.com.br/api/v4/search/search_items?by=relevancy&keyword={termo}&limit=10&newest=0&order=desc&page_type=search"
+        try:
+            async with session.get(url, headers=headers, timeout=20) as resp:
+                if resp.status != 200:
+                    continue
+                data = await resp.json()
+                items = data.get("items", [])
+
+                for entry in items:
+                    item = entry.get("item_basic", {})
+                    titulo = item.get("name", "").strip()
+                    preco_raw = item.get("price", 0)
+                    preco = preco_raw / 100000.0 if preco_raw > 10000 else float(preco_raw)
+                    shopid = item.get("shopid")
+                    itemid = item.get("itemid")
+
+                    if not (titulo and shopid and itemid):
+                        continue
+
+                    link =
