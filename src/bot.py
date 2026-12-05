@@ -31,19 +31,32 @@ INTERVALO_MINUTOS = int(os.getenv("INTERVALO_MINUTOS", 58))
 # Inicialização do cliente Gemini (SDK google-genai)
 client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
 
-# Cache em memória para não repetir ofertas já postadas enquanto o container estiver vivo
+# Cache em memória para não repetir ofertas já postadas
 itens_postados = set()
 
-HEADERS_NAVEGADOR = {
-    "User-Agent": (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-        "AppleWebKit/537.36 (KHTML, like Gecko) "
-        "Chrome/131.0.0.0 Safari/537.36"
-    ),
-    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
-    "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7",
-    "Referer": "https://www.google.com.br/"
-}
+LISTA_USER_AGENTS = [
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0"
+]
+
+
+def obter_headers(referer: str = "https://www.google.com.br/") -> dict:
+    return {
+        "User-Agent": random.choice(LISTA_USER_AGENTS),
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
+        "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7",
+        "Accept-Encoding": "gzip, deflate, br",
+        "Referer": referer,
+        "Connection": "keep-alive",
+        "Upgrade-Insecure-Requests": "1",
+        "Sec-Fetch-Dest": "document",
+        "Sec-Fetch-Mode": "navigate",
+        "Sec-Fetch-Site": "cross-site",
+        "Sec-Fetch-User": "?1",
+        "Cache-Control": "max-age=0",
+    }
 
 
 def extrair_valor_float(texto_preco: str) -> float:
@@ -98,103 +111,128 @@ async def gerar_copy_oferta(titulo: str, preco: float, loja: str) -> str:
 
 
 async def varrer_loja_do_mecanico(session: aiohttp.ClientSession) -> list[dict]:
-    """Busca ofertas na Loja do Mecânico com diagnóstico completo no log."""
+    """Busca ofertas na Loja do Mecânico com aquecimento de sessão e diagnóstico completo."""
     loja = "Loja do Mecânico"
+    home_url = "https://www.lojadomecanico.com.br/"
     urls_busca = [
+        "https://www.lojadomecanico.com.br/categorias/ferramentas-eletricas",
         "https://www.lojadomecanico.com.br/busca?q=ferramentas",
-        "https://www.lojadomecanico.com.br/categorias/ferramentas-eletricas"
+        "https://www.lojadomecanico.com.br/categorias/maquinas-e-equipamentos"
     ]
     encontrados = []
 
+    # Aquecimento de sessão acessando a página inicial para coletar cookies legítimos
+    try:
+        logger.info(f"[{loja}] Aquecendo sessão na página inicial...")
+        async with session.get(home_url, headers=obter_headers(), timeout=25) as resp_home:
+            logger.info(f"[{loja}] Home Status: {resp_home.status}")
+        await asyncio.sleep(random.uniform(3.0, 6.0))
+    except Exception as e:
+        logger.warning(f"[{loja}] Falha no aquecimento da home: {e}")
+
     for url in urls_busca:
-        logger.info(f"[{loja}] Acessando: {url}")
-        try:
-            async with session.get(url, headers=HEADERS_NAVEGADOR, timeout=25) as resp:
-                html = await resp.text()
-                logger.info(f"[{loja}] Status HTTP: {resp.status} | Tamanho HTML: {len(html)} bytes")
+        tentativas = 3
+        sucesso = False
+        html = ""
 
-                if resp.status != 200:
-                    logger.warning(f"[{loja}] Bloqueio ou erro HTTP {resp.status}. Trecho: {html[:200]!r}")
-                    continue
+        while tentativas > 0 and not sucesso:
+            await asyncio.sleep(random.uniform(2.5, 5.5))
+            logger.info(f"[{loja}] Acessando (Tentativa {4 - tentativas}/3): {url}")
+            try:
+                headers = obter_headers(referer=home_url)
+                async with session.get(url, headers=headers, timeout=30) as resp:
+                    html = await resp.text()
+                    logger.info(f"[{loja}] Status HTTP: {resp.status} | Tamanho HTML: {len(html)} bytes")
 
-                soup = BeautifulSoup(html, "html.parser")
+                    if resp.status == 200:
+                        if "radware" not in html.lower() and "bot manager captcha" not in html.lower():
+                            sucesso = True
+                        else:
+                            logger.warning(f"[{loja}] Bloqueio Radware Bot Manager Captcha detectado!")
+                    else:
+                        logger.warning(f"[{loja}] Erro HTTP {resp.status}")
+            except Exception as e:
+                logger.error(f"[{loja}] Exceção na requisição: {e}")
 
-                # Seletores variados para capturar cards de produtos mesmo se o layout mudar
-                cards = (
-                    soup.select("[data-testid='product-card']")
-                    or soup.select(".product-card")
-                    or soup.select(".item-product")
-                    or soup.select("li.product")
-                    or soup.select("article")
-                )
-                logger.info(f"[{loja}] Total de cards brutos identificados na página: {len(cards)}")
+            tentativas -= 1
+            if not sucesso and tentativas > 0:
+                espera_erro = random.randint(12, 22)
+                logger.info(f"[{loja}] Aguardando {espera_erro}s antes de nova tentativa...")
+                await asyncio.sleep(espera_erro)
 
-                if not cards:
-                    # Log de diagnóstico para ver o título da página (ex: Cloudflare / Captcha)
-                    page_title = soup.title.string.strip() if soup.title and soup.title.string else "Sem título"
-                    logger.warning(f"[{loja}] Nenhum card encontrado! Título da página retornada: '{page_title}'")
-                    continue
+        if not sucesso:
+            logger.error(f"[{loja}] Acesso bloqueado após todas as tentativas em {url}")
+            continue
 
-                for idx, card in enumerate(cards[:15], start=1):
-                    # Busca título
-                    el_titulo = (
-                        card.select_one("h2")
-                        or card.select_one("h3")
-                        or card.select_one(".product-name")
-                        or card.select_one("[title]")
-                    )
-                    titulo = ""
-                    if el_titulo:
-                        titulo = el_titulo.get("title") or el_titulo.get_text(strip=True)
+        soup = BeautifulSoup(html, "html.parser")
+        cards = (
+            soup.select("[data-testid='product-card']")
+            or soup.select(".product-card")
+            or soup.select(".item-product")
+            or soup.select("li.product")
+            or soup.select("article")
+        )
+        logger.info(f"[{loja}] Total de cards brutos identificados na página: {len(cards)}")
 
-                    # Busca preço (tenta seletores específicos ou regex R$ no texto do card)
-                    el_preco = (
-                        card.select_one(".best-price")
-                        or card.select_one(".price-box")
-                        or card.select_one("[class*='price']")
-                        or card.select_one("[class*='valor']")
-                    )
-                    texto_preco = el_preco.get_text(" ", strip=True) if el_preco else ""
-                    if "R$" not in texto_preco:
-                        match_rs = re.search(r"R\$\s*[\d\.,]+", card.get_text(" ", strip=True))
-                        if match_rs:
-                            texto_preco = match_rs.group(0)
+        if not cards:
+            page_title = soup.title.string.strip() if soup.title and soup.title.string else "Sem título"
+            logger.warning(f"[{loja}] Nenhum card encontrado! Título da página retornada: '{page_title}'")
+            continue
 
-                    preco = extrair_valor_float(texto_preco)
+        for idx, card in enumerate(cards[:15], start=1):
+            el_titulo = (
+                card.select_one("h2")
+                or card.select_one("h3")
+                or card.select_one(".product-name")
+                or card.select_one("[title]")
+            )
+            titulo = ""
+            if el_titulo:
+                titulo = el_titulo.get("title") or el_titulo.get_text(strip=True)
 
-                    # Busca link
-                    el_link = card.select_one("a[href]")
-                    href = el_link["href"] if el_link else ""
-                    if href.startswith("/"):
-                        href = f"https://www.lojadomecanico.com.br{href}"
+            el_preco = (
+                card.select_one(".best-price")
+                or card.select_one(".price-box")
+                or card.select_one("[class*='price']")
+                or card.select_one("[class*='valor']")
+            )
+            texto_preco = el_preco.get_text(" ", strip=True) if el_preco else ""
+            if "R$" not in texto_preco:
+                match_rs = re.search(r"R\$\s*[\d\.,]+", card.get_text(" ", strip=True))
+                if match_rs:
+                    texto_preco = match_rs.group(0)
 
-                    logger.info(
-                        f"[{loja}] Item #{idx:02d} -> Título: '{titulo[:55]}' | "
-                        f"Preço lido: '{texto_preco}' (R$ {preco:.2f})"
-                    )
+            preco = extrair_valor_float(texto_preco)
 
-                    if not titulo or preco <= 0 or not href:
-                        logger.info(f"[{loja}]   ↳ Ignorado: dados incompletos (título/preço/link).")
-                        continue
+            el_link = card.select_one("a[href]")
+            href = el_link["href"] if el_link else ""
+            if href.startswith("/"):
+                href = f"https://www.lojadomecanico.com.br{href}"
 
-                    if preco < PRECO_MINIMO:
-                        logger.info(f"[{loja}]   ↳ Ignorado: abaixo do mínimo (R$ {PRECO_MINIMO:.2f}).")
-                        continue
+            logger.info(
+                f"[{loja}] Item #{idx:02d} -> Título: '{titulo[:55]}' | "
+                f"Preço lido: '{texto_preco}' (R$ {preco:.2f})"
+            )
 
-                    if href in itens_postados:
-                        logger.info(f"[{loja}]   ↳ Ignorado: já postado anteriormente.")
-                        continue
+            if not titulo or preco <= 0 or not href:
+                logger.info(f"[{loja}]   ↳ Ignorado: dados incompletos.")
+                continue
 
-                    logger.info(f"[{loja}]   ✅ APROVADO PARA FILA DE POSTAGEM!")
-                    encontrados.append({
-                        "loja": loja,
-                        "titulo": titulo.strip(),
-                        "preco": preco,
-                        "url": href
-                    })
+            if preco < PRECO_MINIMO:
+                logger.info(f"[{loja}]   ↳ Ignorado: abaixo de R$ {PRECO_MINIMO:.2f}.")
+                continue
 
-        except Exception as e:
-            logger.error(f"[{loja}] Erro durante varredura em {url}: {e}")
+            if href in itens_postados:
+                logger.info(f"[{loja}]   ↳ Ignorado: já postado anteriormente.")
+                continue
+
+            logger.info(f"[{loja}]   ✅ APROVADO PARA FILA DE POSTAGEM!")
+            encontrados.append({
+                "loja": loja,
+                "titulo": titulo.strip(),
+                "preco": preco,
+                "url": href
+            })
 
     return encontrados
 
@@ -230,23 +268,23 @@ async def loop_varredura():
         return
 
     bot = Bot(token=TELEGRAM_TOKEN)
-    await asyncio.sleep(3)
+    await asyncio.sleep(5)
 
     while True:
         logger.info("==================================================")
         logger.info(f"Iniciando nova varredura nas plataformas (Filtro mínimo: R$ {PRECO_MINIMO:.2f})...")
 
         fila_postagem = []
-        async with aiohttp.ClientSession() as session:
+        cookie_jar = aiohttp.CookieJar(unsafe=True)
+        async with aiohttp.ClientSession(cookie_jar=cookie_jar) as session:
             itens_mecanico = await varrer_loja_do_mecanico(session)
             fila_postagem.extend(itens_mecanico)
 
         logger.info(f"Varredura concluída. Itens na fila para postar: {len(fila_postagem)}")
 
-        # Publica até 3 itens por ciclo com pequeno intervalo para não dar flood
         for item in fila_postagem[:3]:
             await publicar_no_telegram(bot, item)
-            await asyncio.sleep(random.randint(8, 15))
+            await asyncio.sleep(random.randint(10, 20))
 
         logger.info(f"Próxima varredura em {INTERVALO_MINUTOS} minutos.")
         await asyncio.sleep(INTERVALO_MINUTOS * 60)
