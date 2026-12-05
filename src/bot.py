@@ -9,7 +9,6 @@ from urllib.parse import parse_qs, quote_plus, urlencode, urlparse, urlunparse
 
 from aiohttp import web
 
-# Garante logs instantâneos no Render
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(line_buffering=True)
 if hasattr(sys.stderr, "reconfigure"):
@@ -27,7 +26,7 @@ logger = logging.getLogger("BotMagnum")
 # =========================
 PORT = int(os.environ.get("PORT", "10000"))
 TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN", "").strip()
-CANAL_ID = os.environ.get("CANAL_ID", "").strip()
+CANAL_ID_RAW = os.environ.get("CANAL_ID", "").strip()
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 SCRAPER_API_KEY = os.environ.get("SCRAPER_API_KEY", "").strip()
 
@@ -36,13 +35,11 @@ SHOPEE_AFFILIATE_ID = os.environ.get("SHOPEE_AFFILIATE_ID", "").strip()
 MELI_AFFILIATE = os.environ.get("MELI_AFFILIATE", "").strip()
 MELI_TOOL = os.environ.get("MELI_TOOL", "").strip()
 
-# Render preenche RENDER_EXTERNAL_URL automaticamente (ou defina manualmente)
 KEEP_ALIVE_URL = os.environ.get(
     "KEEP_ALIVE_URL", os.environ.get("RENDER_EXTERNAL_URL", "")
 ).strip().rstrip("/")
 PING_INTERVALO_SEGUNDOS = int(os.environ.get("PING_INTERVALO_SEGUNDOS", "240"))
 
-# Opcionais para proxy residencial na Shopee
 PROXY_URL = os.environ.get("PROXY_URL", "").strip()
 SHOPEE_SCRAPER_PREMIUM = os.environ.get("SHOPEE_SCRAPER_PREMIUM", "false").lower() == "true"
 
@@ -71,14 +68,39 @@ ESTADO = {
     "ultimo_health_check": None,
     "total_pings_health": 0,
     "ofertas_enviadas": 0,
+    "ultimo_erro_telegram": None,
     "urls_enviadas": set(),
     "ciclo_em_andamento": False,
 }
 
 
 # =========================
-# CONVERSORES E SANITIZAÇÃO
+# NORMALIZAÇÃO DE CHAT_ID E AFILIADOS
 # =========================
+def normalizar_canal_id(valor: str) -> tuple[str, str | None]:
+    """
+    Normaliza CANAL_ID e detecta erros comuns (ex: link de convite t.me/+...).
+    Retorna (chat_id_normalizado, aviso_erro).
+    """
+    v = (valor or "").strip()
+    if not v:
+        return "", "CANAL_ID está vazio nas variáveis de ambiente."
+
+    # Se usuário colou link https://t.me/canal_publico
+    if "t.me/" in v:
+        caminho = v.split("t.me/", 1)[-1].split("?")[0].strip("/")
+        if caminho.startswith("+") or caminho.startswith("joinchat/"):
+            return v, "Links de convite (t.me/+...) não servem como CANAL_ID. Use /descobrir-chats para pegar o ID -100..."
+        if caminho.startswith("c/"):
+            partes = caminho.split("/")
+            if len(partes) >= 2 and partes[1].isdigit():
+                return f"-100{partes[1]}", None
+        if caminho:
+            return f"@{caminho.lstrip('@')}", None
+
+    return v, None
+
+
 def extrair_codigo_mecanico(valor: str) -> str:
     if not valor:
         return ""
@@ -360,7 +382,7 @@ async def buscar_loja_mecanico(session) -> list[dict]:
 
 
 # =========================
-# GARIMPO MERCADO LIVRE (COM MELI_AFFILIATE)
+# GARIMPO MERCADO LIVRE
 # =========================
 async def buscar_mercadolivre(session) -> list[dict]:
     BeautifulSoup = DEPS["BeautifulSoup"]
@@ -435,7 +457,7 @@ async def buscar_mercadolivre(session) -> list[dict]:
 
 
 # =========================
-# GARIMPO SHOPEE (COM PROXY OPCIONAL)
+# GARIMPO SHOPEE
 # =========================
 async def buscar_shopee(session) -> list[dict]:
     ofertas = []
@@ -518,7 +540,7 @@ async def buscar_shopee(session) -> list[dict]:
 
 
 # =========================
-# COPYWRITING COM GEMINI + FORMATAÇÃO
+# COPYWRITING + FORMATAÇÃO
 # =========================
 def _chamar_gemini_beneficio(titulo: str, loja: str) -> str:
     client = DEPS["genai_client"]
@@ -571,31 +593,42 @@ async def gerar_mensagem_formatada(produto: dict) -> str:
 
 
 # =========================
-# ENVIO TELEGRAM, VARREDURA E KEEP-ALIVE
+# ENVIO TELEGRAM COM DIAGNÓSTICO EXPLÍCITO
 # =========================
-async def publicar_no_telegram(mensagem_html: str) -> bool:
-    if not TELEGRAM_TOKEN or not CANAL_ID:
-        logger.error("TELEGRAM_TOKEN ou CANAL_ID ausente.")
-        return False
+async def publicar_no_telegram(mensagem_html: str) -> tuple[bool, str | None]:
+    if not TELEGRAM_TOKEN:
+        erro = "TELEGRAM_TOKEN não configurado."
+        ESTADO["ultimo_erro_telegram"] = erro
+        logger.error(erro)
+        return False, erro
+
+    chat_id, aviso = normalizar_canal_id(CANAL_ID_RAW)
+    if aviso:
+        ESTADO["ultimo_erro_telegram"] = aviso
+        logger.error(f"[Telegram] {aviso}")
+        return False, aviso
 
     Bot = DEPS["Bot"]
     ParseMode = DEPS["ParseMode"]
-    bot = Bot(token=TELEGRAM_TOKEN)
 
     try:
-        await bot.send_message(
-            chat_id=CANAL_ID,
-            text=mensagem_html,
-            parse_mode=ParseMode.HTML,
-            disable_web_page_preview=False,
-        )
-        return True
+        async with Bot(token=TELEGRAM_TOKEN) as bot:
+            await bot.send_message(
+                chat_id=chat_id,
+                text=mensagem_html,
+                parse_mode=ParseMode.HTML,
+                disable_web_page_preview=False,
+            )
+        ESTADO["ultimo_erro_telegram"] = None
+        return True, None
     except Exception as exc:
-        logger.error(f"[Telegram] Falha ao enviar mensagem: {exc}")
-        return False
+        erro = f"chat_id='{chat_id}' -> {type(exc).__name__}: {exc}"
+        ESTADO["ultimo_erro_telegram"] = erro
+        logger.error(f"[Telegram] Falha ao enviar mensagem: {erro}")
+        return False, erro
 
 
-async def executar_ciclo_ofertas(origem: str = "agendado") -> dict:
+async def executar_ciclo_ofertas(origem: str = "agendado", forcar: bool = False) -> dict:
     if ESTADO["ciclo_em_andamento"]:
         return {"ok": False, "detalhe": "Ciclo já está em execução."}
 
@@ -612,13 +645,20 @@ async def executar_ciclo_ofertas(origem: str = "agendado") -> dict:
             )
 
         todas = ofertas_mecanico + ofertas_meli + ofertas_shopee
-        novas = [o for o in todas if o["url_base"] not in ESTADO["urls_enviadas"]]
+        if forcar:
+            novas = list(todas)
+            limite_envio = 1
+        else:
+            novas = [o for o in todas if o["url_base"] not in ESTADO["urls_enviadas"]]
+            limite_envio = MAX_POSTS_POR_CICLO
+
         novas.sort(key=lambda x: x["preco"], reverse=True)
 
         enviadas_agora = 0
-        for oferta in novas[:MAX_POSTS_POR_CICLO]:
+        ultimo_erro = None
+        for oferta in novas[:limite_envio]:
             msg_html = await gerar_mensagem_formatada(oferta)
-            sucesso = await publicar_no_telegram(msg_html)
+            sucesso, erro = await publicar_no_telegram(msg_html)
             if sucesso:
                 ESTADO["urls_enviadas"].add(oferta["url_base"])
                 if len(ESTADO["urls_enviadas"]) > 500:
@@ -626,22 +666,30 @@ async def executar_ciclo_ofertas(origem: str = "agendado") -> dict:
                 ESTADO["ofertas_enviadas"] += 1
                 enviadas_agora += 1
                 await asyncio.sleep(3)
+            else:
+                ultimo_erro = erro
+                break
 
+        chat_id_norm, _ = normalizar_canal_id(CANAL_ID_RAW)
         ESTADO["ultimo_ciclo"] = datetime.now(timezone.utc).isoformat()
         logger.info(
-            f"Ciclo ({origem}) concluído. Encontradas: Mecânico={len(ofertas_mecanico)}, "
-            f"ML={len(ofertas_meli)}, Shopee={len(ofertas_shopee)} | Publicadas agora: {enviadas_agora}"
+            f"Ciclo ({origem}) concluído. Mecânico={len(ofertas_mecanico)}, ML={len(ofertas_meli)}, "
+            f"Shopee={len(ofertas_shopee)} | Novas={len(novas)} | Publicadas={enviadas_agora}"
         )
         return {
-            "ok": True,
+            "ok": enviadas_agora > 0 or ultimo_erro is None,
             "origem": origem,
+            "forcar": forcar,
+            "canal_id_usado": chat_id_norm,
             "encontradas": len(todas),
+            "novas_disponiveis": len(novas),
             "detalhe_lojas": {
                 "loja_mecanico": len(ofertas_mecanico),
                 "mercado_livre": len(ofertas_meli),
                 "shopee": len(ofertas_shopee),
             },
             "publicadas": enviadas_agora,
+            "erro_telegram": ultimo_erro,
         }
     finally:
         ESTADO["ciclo_em_andamento"] = False
@@ -658,7 +706,6 @@ async def loop_agendador():
 
 
 async def loop_keep_alive():
-    """Auto-ping de redundância na URL externa a cada 4 min (não substitui o UptimeRobot)."""
     if not KEEP_ALIVE_URL:
         return
     import aiohttp
@@ -676,7 +723,7 @@ async def loop_keep_alive():
 
 
 # =========================
-# ROTAS HTTP (UPTIMEROBOT & RENDER)
+# ROTAS HTTP (DIAGNÓSTICO E SAÚDE)
 # =========================
 async def handle_health(request):
     ESTADO["ultimo_health_check"] = datetime.now(timezone.utc).isoformat()
@@ -694,6 +741,7 @@ async def handle_health(request):
 
 async def handle_status(request):
     meli_word, meli_tool = extrair_config_meli(MELI_AFFILIATE, MELI_TOOL)
+    chat_id_norm, aviso_canal = normalizar_canal_id(CANAL_ID_RAW)
     return web.json_response(
         {
             "ok": True,
@@ -702,12 +750,12 @@ async def handle_status(request):
             "ultimo_health_check": ESTADO["ultimo_health_check"],
             "total_pings_health": ESTADO["total_pings_health"],
             "ofertas_enviadas_sessao": ESTADO["ofertas_enviadas"],
+            "ultimo_erro_telegram": ESTADO["ultimo_erro_telegram"] or aviso_canal,
             "ticket_minimo": TICKET_MINIMO,
             "intervalo_minutos": INTERVALO_MINUTOS,
-            "keep_alive_url": KEEP_ALIVE_URL or None,
             "config": {
                 "telegram_ok": bool(TELEGRAM_TOKEN),
-                "canal_id": CANAL_ID,
+                "canal_id_usado": chat_id_norm,
                 "gemini_ok": bool(GEMINI_API_KEY),
                 "scraper_api_ok": bool(SCRAPER_API_KEY),
                 "loja_mecanico_ok": bool(extrair_codigo_mecanico(LOJA_MECANICO_ID_RAW)),
@@ -721,13 +769,71 @@ async def handle_status(request):
 
 
 async def handle_disparar_teste(request):
-    resultado = await executar_ciclo_ofertas(origem="manual")
+    forcar = request.query.get("forcar", "0") in ("1", "true", "sim")
+    resultado = await executar_ciclo_ofertas(origem="manual", forcar=forcar)
     return web.json_response(resultado)
+
+
+async def handle_testar_envio(request):
+    """Testa apenas a transmissão no grupo/canal e exibe o retorno real do Telegram."""
+    await garantir_dependencias()
+    chat_id_norm, aviso = normalizar_canal_id(CANAL_ID_RAW)
+    if aviso:
+        return web.json_response({"ok": False, "canal_id": chat_id_norm, "erro": aviso}, status=400)
+
+    msg = "🤖 <b>Teste de Transmissão MAGNUM</b>\n\nSe você está lendo isto, o bot tem permissão total neste grupo/canal."
+    ok, erro = await publicar_no_telegram(msg)
+    return web.json_response(
+        {
+            "ok": ok,
+            "canal_id_usado": chat_id_norm,
+            "erro_telegram": erro,
+        }
+    )
+
+
+async def handle_descobrir_chats(request):
+    """Lista os IDs exatos (-100...) de grupos/canais onde o bot recebeu atividade recente."""
+    await garantir_dependencias()
+    if not TELEGRAM_TOKEN:
+        return web.json_response({"ok": False, "erro": "TELEGRAM_TOKEN ausente."}, status=400)
+
+    Bot = DEPS["Bot"]
+    chats_encontrados = {}
+    try:
+        async with Bot(token=TELEGRAM_TOKEN) as bot:
+            updates = await bot.get_updates(limit=30, timeout=5)
+            for upd in updates:
+                for msg_obj in (upd.message, upd.channel_post, upd.edited_message):
+                    if msg_obj and msg_obj.chat:
+                        c = msg_obj.chat
+                        chats_encontrados[str(c.id)] = {
+                            "chat_id": str(c.id),
+                            "tipo": c.type,
+                            "titulo": c.title or c.username or c.first_name,
+                            "username": f"@{c.username}" if c.username else None,
+                        }
+                if upd.my_chat_member and upd.my_chat_member.chat:
+                    c = upd.my_chat_member.chat
+                    chats_encontrados[str(c.id)] = {
+                        "chat_id": str(c.id),
+                        "tipo": c.type,
+                        "titulo": c.title or c.username or c.first_name,
+                        "status_bot": upd.my_chat_member.new_chat_member.status,
+                    }
+        return web.json_response(
+            {
+                "ok": True,
+                "dica": "Se seu grupo não aparecer, envie /ping dentro do grupo e recarregue esta página.",
+                "chats": list(chats_encontrados.values()),
+            }
+        )
+    except Exception as exc:
+        return web.json_response({"ok": False, "erro": f"{type(exc).__name__}: {exc}"}, status=500)
 
 
 async def iniciar_app():
     app = web.Application()
-    # Aceita /, /health, /Health e com barra final (GET e HEAD automáticos)
     app.router.add_get("/", handle_health)
     app.router.add_get("/health", handle_health)
     app.router.add_get("/health/", handle_health)
@@ -735,6 +841,8 @@ async def iniciar_app():
     app.router.add_get("/Health/", handle_health)
     app.router.add_get("/status", handle_status)
     app.router.add_get("/disparar-teste", handle_disparar_teste)
+    app.router.add_get("/testar-envio", handle_testar_envio)
+    app.router.add_get("/descobrir-chats", handle_descobrir_chats)
 
     runner = web.AppRunner(app)
     await runner.setup()
