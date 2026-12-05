@@ -25,11 +25,13 @@ logger = logging.getLogger("BotMagnum")
 from aiohttp import web
 import aiohttp
 
+# Variáveis de Ambiente (Render)
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN", "").strip()
 CANAL_ID = os.getenv("CANAL_ID", "").strip()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 PORT = int((os.getenv("PORT") or "10000").strip())
 
+# Afiliados (Shopee CPF + Loja do Mecânico + ScraperAPI Free)
 SHOPEE_APP_ID = os.getenv("SHOPEE_APP_ID", "18325650199").strip()
 SHOPEE_SECRET = os.getenv("SHOPEE_SECRET", "").strip()
 SCRAPER_API_KEY = os.getenv("SCRAPER_API_KEY", "").strip()
@@ -271,7 +273,7 @@ async def buscar_shopee_sem_api(
     if SCRAPER_API_KEY:
         target_url = (
             f"https://api.scraperapi.com?api_key={SCRAPER_API_KEY}"
-            f"&url={quote_plus(shopee_url)}&country_code=br"
+            f"&url={quote_plus(shopee_url)}"
         )
         headers = {"Accept": "application/json"}
         modo = "ScraperAPI Proxy"
@@ -290,6 +292,7 @@ async def buscar_shopee_sem_api(
         "http_status": 0,
         "itens_brutos": 0,
         "validos_encontrados": 0,
+        "error_body": "",
     }
     encontrados = []
 
@@ -298,6 +301,7 @@ async def buscar_shopee_sem_api(
             debug_info["http_status"] = resp.status
             logger.info(f"[Shopee {modo}] '{termo}' -> HTTP {resp.status}")
             if resp.status != 200:
+                debug_info["error_body"] = (await resp.text())[:220]
                 return [], debug_info
 
             dados = await resp.json(content_type=None)
@@ -441,7 +445,7 @@ async def buscar_loja_do_mecanico(
     if SCRAPER_API_KEY:
         target_url = (
             f"https://api.scraperapi.com?api_key={SCRAPER_API_KEY}"
-            f"&url={quote_plus(url_categoria)}&country_code=br&render=true"
+            f"&url={quote_plus(url_categoria)}"
         )
         headers = {"Accept": "text/html"}
         modo = "ScraperAPI Proxy"
@@ -460,6 +464,7 @@ async def buscar_loja_do_mecanico(
         "links_produto_brutos": 0,
         "ld_json_count": 0,
         "validos_encontrados": 0,
+        "error_body": "",
     }
 
     if BeautifulSoup is None:
@@ -471,6 +476,7 @@ async def buscar_loja_do_mecanico(
             debug_info["http_status"] = resp.status
             logger.info(f"[Loja do Mecânico {modo}] {url_categoria} -> HTTP {resp.status}")
             if resp.status != 200:
+                debug_info["error_body"] = (await resp.text())[:220]
                 return [], debug_info
 
             html_doc = await resp.text()
@@ -600,6 +606,10 @@ async def health_check(_request):
     return web.Response(text="OK - Bot Magnum ativo")
 
 
+async def favicon_handler(_request):
+    return web.Response(status=204)
+
+
 async def status_handler(_request):
     return web.json_response(
         {
@@ -656,6 +666,7 @@ async def main():
     app = web.Application()
     app.router.add_get("/", health_check)
     app.router.add_get("/health", health_check)
+    app.router.add_get("/favicon.ico", favicon_handler)
     app.router.add_get("/status", status_handler)
     app.router.add_get("/debug-loja", debug_loja_handler)
     app.router.add_get("/debug-shopee", debug_shopee_handler)
