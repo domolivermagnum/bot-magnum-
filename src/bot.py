@@ -1,4 +1,5 @@
 import os
+import sys
 import re
 import time
 import json
@@ -9,24 +10,27 @@ import random
 import logging
 from urllib.parse import quote_plus, urlencode, urlparse, urlunparse, parse_qs
 
-import aiohttp
-from aiohttp import web
-from bs4 import BeautifulSoup
-from google import genai
-from telegram import Bot
-from telegram.constants import ParseMode
+# Força exibição imediata dos logs no Render
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(line_buffering=True)
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(line_buffering=True)
 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+    stream=sys.stdout,
 )
 logger = logging.getLogger("BotMagnum")
+
+from aiohttp import web
+import aiohttp
 
 # Variáveis de Ambiente (Render)
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN", "").strip()
 CANAL_ID = os.getenv("CANAL_ID", "").strip()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
-PORT = int(os.getenv("PORT", "10000"))
+PORT = int((os.getenv("PORT") or "10000").strip())
 
 # Afiliados (Shopee CPF + Loja do Mecânico)
 SHOPEE_APP_ID = os.getenv("SHOPEE_APP_ID", "18325650199").strip()
@@ -35,14 +39,20 @@ SCRAPER_API_KEY = os.getenv("SCRAPER_API_KEY", "").strip()
 LOJA_MECANICO_ID = os.getenv("LOJA_MECANICO_ID", "JGiUTfgEWyeGBD3x3GMujw==").strip()
 
 # Regras MAGNUM: foco Ticket Alto (>= R$ 300)
-PRECO_MINIMO = float(os.getenv("PRECO_MINIMO", "300.0"))
-INTERVALO_MINUTOS = int(os.getenv("INTERVALO_MINUTOS", "45"))
+PRECO_MINIMO = float((os.getenv("PRECO_MINIMO") or "300.0").strip())
+INTERVALO_MINUTOS = int((os.getenv("INTERVALO_MINUTOS") or "45").strip())
 
-client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
-
+# Estado global e módulos carregados após abrir a porta
 itens_postados: set[str] = set()
-ultimo_erro: str = "Nenhum erro registrado ainda."
+ultimo_erro: str = "Inicializando..."
 total_postagens: int = 0
+modulos_prontos: bool = False
+
+BeautifulSoup = None
+genai = None
+Bot = None
+ParseMode = None
+client = None
 
 TERMOS_CURVA_A = [
     "parafusadeira furadeira impacto",
@@ -71,6 +81,27 @@ HEADERS_NAVEGADOR = {
     "Accept": "application/json, text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
     "Accept-Language": "pt-BR,pt;q=0.9",
 }
+
+
+def carregar_dependencias():
+    global BeautifulSoup, genai, Bot, ParseMode, client, modulos_prontos, ultimo_erro
+    try:
+        from bs4 import BeautifulSoup as _BS
+        from google import genai as _genai
+        from telegram import Bot as _Bot
+        from telegram.constants import ParseMode as _ParseMode
+
+        BeautifulSoup = _BS
+        genai = _genai
+        Bot = _Bot
+        ParseMode = _ParseMode
+        client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
+        modulos_prontos = True
+        ultimo_erro = "Módulos carregados. Nenhum erro."
+        logger.info("Dependências (Gemini, Telegram, BS4) carregadas com sucesso.")
+    except Exception as exc:
+        ultimo_erro = f"Erro ao importar dependências: {exc}"
+        logger.error(ultimo_erro)
 
 
 def formatar_brl(valor: float) -> str:
@@ -306,7 +337,7 @@ async def buscar_shopee_sem_api(
     return encontrados, debug_info
 
 
-def extrair_ld_json(soup: BeautifulSoup) -> list[dict]:
+def extrair_ld_json(soup) -> list[dict]:
     achados = []
     for script in soup.find_all("script", attrs={"type": "application/ld+json"}):
         raw = (script.string or script.get_text() or "").strip()
@@ -355,7 +386,7 @@ def extrair_ld_json(soup: BeautifulSoup) -> list[dict]:
     return achados
 
 
-def extrair_por_links_produto(soup: BeautifulSoup) -> list[dict]:
+def extrair_por_links_produto(soup) -> list[dict]:
     achados = []
     vistos = set()
 
@@ -414,6 +445,10 @@ async def buscar_loja_do_mecanico(
         "validos_encontrados": 0,
     }
 
+    if BeautifulSoup is None:
+        debug_info["erro"] = "BeautifulSoup ainda carregando."
+        return [], debug_info
+
     try:
         async with session.get(url_categoria, headers=HEADERS_NAVEGADOR, timeout=25) as resp:
             debug_info["http_status"] = resp.status
@@ -456,7 +491,7 @@ async def buscar_loja_do_mecanico(
     return encontrados, debug_info
 
 
-async def publicar_no_telegram(bot: Bot, item: dict) -> tuple[bool, str]:
+async def publicar_no_telegram(bot, item: dict) -> tuple[bool, str]:
     global ultimo_erro, total_postagens
     if not CANAL_ID:
         ultimo_erro = "CANAL_ID não configurado no Render."
@@ -501,9 +536,14 @@ async def publicar_no_telegram(bot: Bot, item: dict) -> tuple[bool, str]:
 
 async def loop_varredura():
     global ultimo_erro
-    await asyncio.sleep(5)
+    await asyncio.sleep(2)
+    await asyncio.to_thread(carregar_dependencias)
 
     while True:
+        if not modulos_prontos:
+            await asyncio.sleep(30)
+            continue
+
         if not TELEGRAM_TOKEN or not CANAL_ID:
             ultimo_erro = "Falta TELEGRAM_TOKEN ou CANAL_ID nas Environment Variables."
             logger.error(ultimo_erro)
@@ -546,6 +586,8 @@ async def health_check(_request):
 async def status_handler(_request):
     return web.json_response(
         {
+            "modulos_prontos": modulos_prontos,
+            "porta": PORT,
             "telegram_token_ok": bool(TELEGRAM_TOKEN),
             "canal_id_configurado": CANAL_ID or "AUSENTE",
             "gemini_key_ok": bool(GEMINI_API_KEY and GEMINI_API_KEY.startswith("AIza")),
@@ -573,6 +615,8 @@ async def debug_shopee_handler(_request):
 
 
 async def disparar_teste_handler(_request):
+    if not modulos_prontos:
+        return web.json_response({"ok": False, "erro": "Módulos ainda carregando, tente em 10s."}, status=503)
     if not TELEGRAM_TOKEN or not CANAL_ID:
         return web.json_response(
             {"ok": False, "erro": "Configure TELEGRAM_TOKEN e CANAL_ID no Render."},
@@ -604,7 +648,7 @@ async def main():
     await runner.setup()
     site = web.TCPSite(runner, "0.0.0.0", PORT)
     await site.start()
-    logger.info(f"Servidor HTTP ativo na porta {PORT}")
+    logger.info(f"Servidor HTTP aberto IMEDIATAMENTE na porta {PORT}")
 
     await loop_varredura()
 
