@@ -7,7 +7,7 @@ import hashlib
 import asyncio
 import random
 import logging
-from urllib.parse import urlencode, urlparse, urlunparse, parse_qs
+from urllib.parse import quote_plus, urlencode, urlparse, urlunparse, parse_qs
 
 import aiohttp
 from aiohttp import web
@@ -22,15 +22,19 @@ logging.basicConfig(
 )
 logger = logging.getLogger("BotMagnum")
 
+# Variáveis de Ambiente (Render)
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN", "").strip()
 CANAL_ID = os.getenv("CANAL_ID", "").strip()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 PORT = int(os.getenv("PORT", "10000"))
 
-SHOPEE_APP_ID = os.getenv("SHOPEE_APP_ID", "").strip()
+# Afiliados (Shopee CPF + Loja do Mecânico)
+SHOPEE_APP_ID = os.getenv("SHOPEE_APP_ID", "18325650199").strip()
 SHOPEE_SECRET = os.getenv("SHOPEE_SECRET", "").strip()
+SCRAPER_API_KEY = os.getenv("SCRAPER_API_KEY", "").strip()
 LOJA_MECANICO_ID = os.getenv("LOJA_MECANICO_ID", "JGiUTfgEWyeGBD3x3GMujw==").strip()
 
+# Regras MAGNUM: foco Ticket Alto (>= R$ 300)
 PRECO_MINIMO = float(os.getenv("PRECO_MINIMO", "300.0"))
 INTERVALO_MINUTOS = int(os.getenv("INTERVALO_MINUTOS", "45"))
 
@@ -48,7 +52,7 @@ TERMOS_CURVA_A = [
     "esmerilhadeira angular",
     "serra circular",
     "solda inversora",
-    "macaco hidraulico",
+    "multimidia carplay",
 ]
 
 URLS_LOJA_MECANICO = [
@@ -64,7 +68,7 @@ HEADERS_NAVEGADOR = {
         "AppleWebKit/537.36 (KHTML, like Gecko) "
         "Chrome/131.0.0.0 Safari/537.36"
     ),
-    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept": "application/json, text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
     "Accept-Language": "pt-BR,pt;q=0.9",
 }
 
@@ -83,6 +87,21 @@ def montar_link_loja_mecanico(url_produto: str) -> str:
     qs["utm_medium"] = ["site"]
     nova_query = urlencode(qs, doseq=True)
     return urlunparse(parsed._replace(query=nova_query))
+
+
+def montar_link_shopee_cpf(shopid: int | str, itemid: int | str) -> str:
+    base = f"https://shopee.com.br/product/{shopid}/{itemid}"
+    if not SHOPEE_APP_ID:
+        return base
+    params = urlencode(
+        {
+            "utm_source": f"an_{SHOPEE_APP_ID}",
+            "utm_medium": "affiliates",
+            "utm_campaign": "-",
+            "utm_content": "botmagnum",
+        }
+    )
+    return f"{base}?{params}"
 
 
 def limpar_html_telegram(texto: str) -> str:
@@ -179,7 +198,6 @@ async def buscar_shopee_api_oficial(session: aiohttp.ClientSession, termo: str) 
     try:
         async with session.post(url, data=payload_str, headers=headers, timeout=25) as resp:
             if resp.status != 200:
-                logger.warning(f"[Shopee API] HTTP {resp.status} para '{termo}'")
                 return []
             dados = await resp.json()
             nodes = dados.get("data", {}).get("productOfferV2", {}).get("nodes", [])
@@ -204,6 +222,88 @@ async def buscar_shopee_api_oficial(session: aiohttp.ClientSession, termo: str) 
         logger.error(f"[Shopee API] Falha em '{termo}': {exc}")
 
     return encontrados
+
+
+async def buscar_shopee_sem_api(
+    session: aiohttp.ClientSession, termo: str
+) -> tuple[list[dict], dict]:
+    shopee_url = (
+        "https://shopee.com.br/api/v4/search/search_items"
+        f"?by=relevancy&keyword={quote_plus(termo)}&limit=15&newest=0"
+        "&order=desc&page_type=search&scenario=PAGE_GLOBAL_SEARCH&version=2"
+    )
+
+    if SCRAPER_API_KEY:
+        target_url = (
+            f"https://api.scraperapi.com?api_key={SCRAPER_API_KEY}"
+            f"&url={quote_plus(shopee_url)}&country_code=br"
+        )
+        headers = {"Accept": "application/json"}
+        modo = "ScraperAPI Proxy"
+    else:
+        target_url = shopee_url
+        headers = {
+            **HEADERS_NAVEGADOR,
+            "Referer": f"https://shopee.com.br/search?keyword={quote_plus(termo)}",
+            "X-Requested-With": "XMLHttpRequest",
+        }
+        modo = "Direto (sem proxy)"
+
+    debug_info = {
+        "termo": termo,
+        "modo": modo,
+        "http_status": 0,
+        "itens_brutos": 0,
+        "validos_encontrados": 0,
+    }
+    encontrados = []
+
+    try:
+        async with session.get(target_url, headers=headers, timeout=35) as resp:
+            debug_info["http_status"] = resp.status
+            logger.info(f"[Shopee {modo}] '{termo}' -> HTTP {resp.status}")
+            if resp.status != 200:
+                return [], debug_info
+
+            dados = await resp.json(content_type=None)
+            items = dados.get("items") or []
+            debug_info["itens_brutos"] = len(items)
+
+            for entry in items:
+                basic = entry.get("item_basic") or {}
+                titulo = (basic.get("name") or "").strip()
+                preco_raw = basic.get("price") or 0
+                preco = preco_raw / 100000.0 if preco_raw > 10000 else float(preco_raw)
+                itemid = basic.get("itemid")
+                shopid = basic.get("shopid")
+                desconto = basic.get("discount") or ""
+                img_hash = basic.get("image") or ""
+
+                if not titulo or preco < PRECO_MINIMO or not itemid or not shopid:
+                    continue
+
+                link_afiliado = montar_link_shopee_cpf(shopid, itemid)
+                if link_afiliado in itens_postados:
+                    continue
+
+                imagem = f"https://down-br.img.susercontent.com/file/{img_hash}" if img_hash else ""
+                encontrados.append(
+                    {
+                        "loja": "Shopee",
+                        "titulo": titulo,
+                        "preco": preco,
+                        "desconto": f"{desconto} OFF" if desconto else "Oferta Shopee",
+                        "url": link_afiliado,
+                        "imagem": imagem,
+                    }
+                )
+
+            debug_info["validos_encontrados"] = len(encontrados)
+    except Exception as exc:
+        logger.error(f"[Shopee {modo}] Erro: {exc}")
+        debug_info["erro"] = str(exc)
+
+    return encontrados, debug_info
 
 
 def extrair_ld_json(soup: BeautifulSoup) -> list[dict]:
@@ -415,12 +515,12 @@ async def loop_varredura():
             fila: list[dict] = []
 
             async with aiohttp.ClientSession() as session:
+                termo = random.choice(TERMOS_CURVA_A)
                 if SHOPEE_APP_ID and SHOPEE_SECRET:
-                    for termo in random.sample(TERMOS_CURVA_A, k=2):
-                        fila.extend(await buscar_shopee_api_oficial(session, termo))
-                        await asyncio.sleep(2)
+                    fila.extend(await buscar_shopee_api_oficial(session, termo))
                 else:
-                    logger.info("[Shopee] Aguardando SHOPEE_SECRET para API Oficial. Pulando Shopee.")
+                    itens_sh, _ = await buscar_shopee_sem_api(session, termo)
+                    fila.extend(itens_sh)
 
                 itens_loja, _ = await buscar_loja_do_mecanico(session)
                 fila.extend(itens_loja)
@@ -449,7 +549,9 @@ async def status_handler(_request):
             "telegram_token_ok": bool(TELEGRAM_TOKEN),
             "canal_id_configurado": CANAL_ID or "AUSENTE",
             "gemini_key_ok": bool(GEMINI_API_KEY and GEMINI_API_KEY.startswith("AIza")),
-            "shopee_api_pronta": bool(SHOPEE_APP_ID and SHOPEE_SECRET),
+            "shopee_app_id": SHOPEE_APP_ID,
+            "shopee_secret_ok": bool(SHOPEE_SECRET),
+            "scraper_api_configurada": bool(SCRAPER_API_KEY),
             "loja_mecanico_id": LOJA_MECANICO_ID,
             "preco_minimo": PRECO_MINIMO,
             "total_postagens": total_postagens,
@@ -461,12 +563,13 @@ async def status_handler(_request):
 async def debug_loja_handler(_request):
     async with aiohttp.ClientSession() as session:
         itens, debug_info = await buscar_loja_do_mecanico(session, URLS_LOJA_MECANICO[0])
-    return web.json_response(
-        {
-            "diagnostico": debug_info,
-            "amostra_itens": itens[:3],
-        }
-    )
+    return web.json_response({"diagnostico": debug_info, "amostra_itens": itens[:3]})
+
+
+async def debug_shopee_handler(_request):
+    async with aiohttp.ClientSession() as session:
+        itens, debug_info = await buscar_shopee_sem_api(session, TERMOS_CURVA_A[0])
+    return web.json_response({"diagnostico": debug_info, "amostra_itens": itens[:3]})
 
 
 async def disparar_teste_handler(_request):
@@ -494,6 +597,7 @@ async def main():
     app.router.add_get("/health", health_check)
     app.router.add_get("/status", status_handler)
     app.router.add_get("/debug-loja", debug_loja_handler)
+    app.router.add_get("/debug-shopee", debug_shopee_handler)
     app.router.add_get("/disparar-teste", disparar_teste_handler)
 
     runner = web.AppRunner(app)
