@@ -6,7 +6,7 @@ from datetime import datetime
 import aiohttp
 from aiohttp import web
 from bs4 import BeautifulSoup
-import google.generativeai as genai
+from google import genai
 from telegram import Bot
 from telegram.constants import ParseMode
 
@@ -26,14 +26,13 @@ LOJA_MECANICO_TAG = os.getenv("LOJA_MECANICO_TAG", "")
 
 # Configurações de Filtro e Ritmo
 VALOR_MINIMO = 300.00
-INTERVALO_POST_MIN = 300   # 5 minutos (em segundos)
-INTERVALO_POST_MAX = 900   # 15 minutos (em segundos)
+INTERVALO_POST_MIN = 300        # 5 minutos (em segundos)
+INTERVALO_POST_MAX = 900        # 15 minutos (em segundos)
 INTERVALO_VARREDURA_MIN = 1800  # 30 minutos
 INTERVALO_VARREDURA_MAX = 3600  # 60 minutos
 
-# Inicializa Gemini e Bot
-genai.configure(api_key=GEMINI_API_KEY)
-model = genai.GenerativeModel("gemini-1.5-flash")
+# Inicializa cliente Gemini (SDK google-genai) e Bot
+client = genai.Client(api_key=GEMINI_API_KEY)
 bot = Bot(token=TELEGRAM_TOKEN)
 
 # Fila de ofertas e histórico para não repetir produtos no mesmo dia
@@ -62,7 +61,11 @@ async def gerar_copy_persuasiva(produto: dict) -> str:
     6. Retorne APENAS o texto final pronto para postar, sem comentários adicionais.
     """
     try:
-        response = await asyncio.to_thread(model.generate_content, prompt)
+        response = await asyncio.to_thread(
+            client.models.generate_content,
+            model="gemini-2.5-flash",
+            contents=prompt
+        )
         return response.text.strip()
     except Exception as e:
         logger.error(f"Erro ao gerar texto no Gemini: {e}")
@@ -159,4 +162,86 @@ async def buscar_shopee(session: aiohttp.ClientSession):
                     if not (titulo and shopid and itemid):
                         continue
 
-                    link =
+                    link = f"https://shopee.com.br/product/{shopid}/{itemid}"
+                    if SHOPEE_AFFILIATE_ID:
+                        link += f"?af_id={SHOPEE_AFFILIATE_ID}"
+
+                    if preco >= VALOR_MINIMO and titulo not in produtos_postados:
+                        produtos_postados.add(titulo)
+                        await fila_ofertas.put({
+                            "titulo": titulo,
+                            "preco": preco,
+                            "loja": "Shopee",
+                            "link": link
+                        })
+                        logger.info(f"[Fila +1] Shopee: {titulo} - R$ {preco:.2f}")
+        except Exception as e:
+            logger.error(f"Erro na varredura Shopee ({termo}): {e}")
+
+
+async def tarefa_varredura():
+    """Loop contínuo que abastece a fila de ofertas com ritmo variável."""
+    await asyncio.sleep(5)
+    async with aiohttp.ClientSession() as session:
+        while True:
+            logger.info("Iniciando nova varredura nas plataformas...")
+            await buscar_loja_mecanico(session)
+            await buscar_shopee(session)
+
+            if len(produtos_postados) > 500:
+                produtos_postados.clear()
+
+            espera = random.randint(INTERVALO_VARREDURA_MIN, INTERVALO_VARREDURA_MAX)
+            logger.info(f"Varredura concluída. Próxima em {espera // 60} minutos. Itens na fila: {fila_ofertas.qsize()}")
+            await asyncio.sleep(espera)
+
+
+async def tarefa_postagem():
+    """Consome a fila e publica no Telegram com jitter humano (5 a 15 min)."""
+    await asyncio.sleep(10)
+    while True:
+        produto = await fila_ofertas.get()
+        try:
+            texto_post = await gerar_copy_persuasiva(produto)
+            await bot.send_message(
+                chat_id=CANAL_ID,
+                text=texto_post,
+                parse_mode=ParseMode.HTML,
+                disable_web_page_preview=False
+            )
+            logger.info(f"✅ Postado no canal: {produto['titulo']} ({produto['loja']})")
+        except Exception as e:
+            logger.error(f"Erro ao enviar mensagem ao Telegram: {e}")
+        finally:
+            fila_ofertas.task_done()
+
+        pausa_humana = random.randint(INTERVALO_POST_MIN, INTERVALO_POST_MAX)
+        logger.info(f"Aguardando {pausa_humana // 60}m {pausa_humana % 60}s até a próxima postagem...")
+        await asyncio.sleep(pausa_humana)
+
+
+async def health_check(request):
+    """Endpoint para manter o serviço ativo no Render."""
+    return web.Response(
+        text=f"Bot Magnum Online | Fila: {fila_ofertas.qsize()} ofertas | {datetime.now().isoformat()}"
+    )
+
+
+async def main():
+    app = web.Application()
+    app.router.add_get("/", health_check)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    port = int(os.getenv("PORT", 10000))
+    site = web.TCPSite(runner, "0.0.0.0", port)
+    await site.start()
+    logger.info(f"Servidor web ativo na porta {port}")
+
+    await asyncio.gather(
+        tarefa_varredura(),
+        tarefa_postagem()
+    )
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
