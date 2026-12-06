@@ -45,7 +45,8 @@ INTERVALO_DIA_MIN = int(os.getenv("INTERVALO_DIA_MIN", "30"))
 INTERVALO_MADRUGADA_MIN = int(os.getenv("INTERVALO_MADRUGADA_MIN", "90"))
 MAX_POSTS_DIA = int(os.getenv("MAX_POSTS_DIA", "2"))
 MAX_POSTS_MADRUGADA = int(os.getenv("MAX_POSTS_MADRUGADA", "1"))
-CACHE_TTL_SEGUNDOS = int(os.getenv("CACHE_TTL_SEGUNDOS", "10800"))  # 3 horas
+CACHE_TTL_SEGUNDOS = int(os.getenv("CACHE_TTL_SEGUNDOS", "10800"))       # 3 horas vitrine válida
+CACHE_VAZIO_TTL_SEGUNDOS = int(os.getenv("CACHE_VAZIO_TTL_SEGUNDOS", "21600"))  # 6 horas se só tiver < R$120
 MAX_CHAMADAS_SCRAPER_CICLO = int(os.getenv("MAX_CHAMADAS_SCRAPER_CICLO", "2"))
 
 MAGALU_SCRAPER_ATIVO = os.getenv("MAGALU_SCRAPER_ATIVO", "false").lower() == "true"
@@ -143,9 +144,11 @@ DIVISOES = [
         "nome": "DIVISÃO PERFUMES & BELEZA",
         "icone": "✨",
         "hashtag": "#Perfumes",
-        "foco_curadoria": "perfumes, fragrâncias, secadores de cabelo, chapinhas, escovas secadoras e aparelhos de beleza",
+        "foco_curadoria": "perfumes, fragrâncias, secadores de cabelo, chapinhas, kits capilares profissionais e cuidados pessoais premium",
         "fontes": [
-            ("amazon", "https://www.amazon.com.br/gp/bestsellers/beauty"),
+            ("amazon", "https://www.amazon.com.br/gp/bestsellers/beauty/16754347011"),
+            ("amazon", "https://www.amazon.com.br/gp/bestsellers/beauty/16754346011"),
+            ("amazon", "https://www.amazon.com.br/gp/bestsellers/beauty/16754344011"),
             ("amazon", "https://www.amazon.com.br/gp/bestsellers/hpc"),
         ],
     },
@@ -189,7 +192,7 @@ Bot = None
 _ciclo_contador = 0
 _ciclo_lock = asyncio.Lock()
 _fonte_cursor: dict[str, int] = {}
-_cache_vitrine: dict[str, tuple[float, list[dict]]] = {}
+_cache_vitrine: dict[str, tuple[float, list[dict], int]] = {}
 
 
 # ==============================================================================
@@ -371,17 +374,17 @@ async def fetch_html(session: ClientSession, url: str, usar_scraperapi: bool = T
 # ==============================================================================
 # SCRAPERS POR FONTE UNITÁRIA + CACHE INTELIGENTE
 # ==============================================================================
-async def raspar_termo_mecanico(session: ClientSession, termo: str) -> list[dict]:
+async def raspar_termo_mecanico(session: ClientSession, termo: str) -> tuple[list[dict], bool]:
     ofertas = []
     url = f"https://www.lojadomecanico.com.br/busca?q={quote_plus(termo)}"
 
     status, html_text = await fetch_html(session, url, usar_scraperapi=bool(SCRAPER_API_KEY))
     if status != 200 or not html_text:
         logger.info(f"[Loja do Mecânico] {url} -> HTTP {status}")
-        return ofertas
+        return ofertas, False
     if "radware" in html_text.lower() or "shieldsquare" in html_text.lower():
         logger.warning(f"[Loja do Mecânico] Bloqueio Radware detectado em {url}")
-        return ofertas
+        return ofertas, False
 
     soup = BeautifulSoup(html_text, "html.parser")
     links = soup.select('a[href*="/produto/"]')
@@ -439,15 +442,15 @@ async def raspar_termo_mecanico(session: ClientSession, termo: str) -> list[dict
         )
 
     logger.info(f"[Loja do Mecânico] '{termo}' -> HTTP {status} | links={len(links)} | validas={validas}")
-    return ofertas
+    return ofertas, len(links) > 0
 
 
-async def raspar_url_amazon(session: ClientSession, url: str) -> list[dict]:
+async def raspar_url_amazon(session: ClientSession, url: str) -> tuple[list[dict], bool]:
     ofertas = []
     status, html_text = await fetch_html(session, url, usar_scraperapi=bool(SCRAPER_API_KEY))
     if status != 200 or not html_text:
         logger.info(f"[Amazon Brasil] {url} -> HTTP {status}")
-        return ofertas
+        return ofertas, False
 
     soup = BeautifulSoup(html_text, "html.parser")
     cards = soup.select('div.zg-grid-general-faceout, div[data-component-type="s-search-result"]')
@@ -455,7 +458,7 @@ async def raspar_url_amazon(session: ClientSession, url: str) -> list[dict]:
         page_title = limpar_texto_puro(soup.title.string) if soup.title and soup.title.string else "sem_title"
         tem_captcha = any(k in html_text.lower() for k in ("opfcaptcha", "validatecaptcha", "digite os caracteres"))
         logger.info(f"[Amazon Brasil] {url} -> HTTP 200 | cards=0 | captcha={tem_captcha} | title='{page_title[:60]}'")
-        return ofertas
+        return ofertas, False
 
     validas = 0
     vistos_pagina = set()
@@ -500,77 +503,7 @@ async def raspar_url_amazon(session: ClientSession, url: str) -> list[dict]:
         )
 
     logger.info(f"[Amazon Brasil] {url} -> HTTP 200 | cards={len(cards)} | validas={validas}")
-    return ofertas
-
-
-async def raspar_magalu(session: ClientSession, ciclo_idx: int) -> list[dict]:
-    if not PROXY_URL and not MAGALU_SCRAPER_ATIVO:
-        return []
-    if not MAGALU_LOJA:
-        return []
-
-    ofertas = []
-    termo = TERMOS_MAGALU[ciclo_idx % len(TERMOS_MAGALU)]
-    url = f"https://www.magazinevoce.com.br/{MAGALU_LOJA}/busca/{quote_plus(termo)}/"
-
-    status, html_text = await fetch_html(session, url, usar_scraperapi=bool(SCRAPER_API_KEY) and not PROXY_URL)
-    if status != 200 or not html_text:
-        logger.info(f"[Magalu] {url} -> HTTP {status}")
-        return ofertas
-
-    soup = BeautifulSoup(html_text, "html.parser")
-    page_title = limpar_texto_puro(soup.title.string) if soup.title and soup.title.string else "sem_title"
-    if "captcha magalu" in page_title.lower() or "az-request-verify" in html_text.lower():
-        logger.info(f"[Magalu] {url} -> HTTP {status} | bloqueio='{page_title[:50]}'")
-        return ofertas
-
-    vistos_pagina = set()
-    validas = 0
-    links = soup.select('a[href*="/p/"]')
-    for a_tag in links:
-        href = a_tag.get("href", "").strip()
-        full_url = garantir_url_vitrine_magalu(href)
-        if not full_url or full_url in vistos_pagina:
-            continue
-
-        container = a_tag
-        for _ in range(5):
-            parent = container.parent
-            if parent is None:
-                break
-            urls_no_bloco = {
-                garantir_url_vitrine_magalu(l.get("href", ""))
-                for l in parent.select('a[href*="/p/"]')
-                if l.get("href")
-            }
-            urls_no_bloco.discard("")
-            if len(urls_no_bloco) > 1:
-                break
-            container = parent
-
-        preco = parse_preco_brl_estrito(container.get_text(" ", strip=True))
-        if not preco or preco < TICKET_MINIMO:
-            continue
-
-        titulo_el = container.select_one('h2, h3, [data-testid="product-title"]')
-        titulo = limpar_titulo_produto(titulo_el.get_text(" ", strip=True) if titulo_el else a_tag.get_text(" ", strip=True))
-        if len(titulo) < 10:
-            continue
-
-        vistos_pagina.add(full_url)
-        validas += 1
-        ofertas.append(
-            {
-                "loja": "Magalu",
-                "titulo": titulo[:130],
-                "preco": preco,
-                "url": full_url,
-                "url_canonica": normalizar_url_canonica(full_url),
-            }
-        )
-
-    logger.info(f"[Magalu] {url} -> HTTP {status} | links={len(links)} | validas={validas}")
-    return ofertas
+    return ofertas, True
 
 
 def filtrar_ineditas(itens: list[dict], urls_enviadas: set[str], titulos_enviados: set[str]) -> list[dict]:
@@ -608,8 +541,13 @@ async def coletar_divisao(
 
         # 1. Tenta aproveitar cache da vitrine já paga (0 créditos)
         cached = _cache_vitrine.get(cache_key)
-        if cached and (agora - cached[0]) < CACHE_TTL_SEGUNDOS:
-            ineditas_cache = filtrar_ineditas(cached[1], urls_enviadas, titulos_enviados)
+        if cached and (agora - cached[0]) < cached[2]:
+            itens_cache = cached[1]
+            if not itens_cache:
+                logger.info(f"[Cache Vazio · 0 créditos] Pulando {cache_key} (sem itens >= R$ {TICKET_MINIMO:.0f})")
+                _fonte_cursor[divisao["id"]] = (idx_fonte + 1) % total_fontes
+                continue
+            ineditas_cache = filtrar_ineditas(itens_cache, urls_enviadas, titulos_enviados)
             if ineditas_cache:
                 logger.info(f"[Cache Hit · 0 créditos] {divisao['id']} -> {cache_key} ({len(ineditas_cache)} inéditas)")
                 _fonte_cursor[divisao["id"]] = (idx_fonte + 1) % total_fontes
@@ -624,21 +562,23 @@ async def coletar_divisao(
             await asyncio.sleep(2)
 
         if tipo == "mecanico":
-            brutas = await raspar_termo_mecanico(session, valor)
+            brutas, pagina_ok = await raspar_termo_mecanico(session, valor)
         elif tipo == "amazon":
-            brutas = await raspar_url_amazon(session, valor)
+            brutas, pagina_ok = await raspar_url_amazon(session, valor)
         else:
-            brutas = []
+            brutas, pagina_ok = [], False
 
         chamadas_feitas += 1
         _fonte_cursor[divisao["id"]] = (idx_fonte + 1) % total_fontes
 
         if brutas:
-            _cache_vitrine[cache_key] = (time.monotonic(), brutas)
+            _cache_vitrine[cache_key] = (time.monotonic(), brutas, CACHE_TTL_SEGUNDOS)
             ineditas = filtrar_ineditas(brutas, urls_enviadas, titulos_enviados)
             if ineditas:
                 coletadas.extend(ineditas)
                 break
+        elif pagina_ok:
+            _cache_vitrine[cache_key] = (time.monotonic(), [], CACHE_VAZIO_TTL_SEGUNDOS)
 
     return filtrar_ineditas(coletadas, urls_enviadas, titulos_enviados), chamadas_feitas
 
@@ -775,21 +715,16 @@ async def executar_ciclo(origem: str = "agendado", limite_posts: int = 2, turno:
         chamadas_usadas = 0
 
         async with ClientSession() as session:
-            # Tenta a divisão da vez; se esgotar tudo sem novidade, tenta até a próxima divisão respeitando o teto de créditos
             for salto in range(len(DIVISOES)):
-                if chamadas_usadas >= MAX_CHAMADAS_SCRAPER_CICLO and salto > 0:
-                    # Só tenta divisões seguintes de graça via cache se já bateu o teto de ScraperAPI
-                    div_teste = DIVISOES[(ciclo_idx + salto) % len(DIVISOES)]
-                    cand, usadas = await coletar_divisao(session, div_teste, urls_enviadas, titulos_enviados, 0)
-                else:
-                    div_teste = DIVISOES[(ciclo_idx + salto) % len(DIVISOES)]
-                    cand, usadas = await coletar_divisao(
-                        session,
-                        div_teste,
-                        urls_enviadas,
-                        titulos_enviados,
-                        MAX_CHAMADAS_SCRAPER_CICLO - chamadas_usadas,
-                    )
+                div_teste = DIVISOES[(ciclo_idx + salto) % len(DIVISOES)]
+                orcamento = 0 if (chamadas_usadas >= MAX_CHAMADAS_SCRAPER_CICLO and salto > 0) else (MAX_CHAMADAS_SCRAPER_CICLO - chamadas_usadas)
+                cand, usadas = await coletar_divisao(
+                    session,
+                    div_teste,
+                    urls_enviadas,
+                    titulos_enviados,
+                    orcamento,
+                )
                 chamadas_usadas += usadas
                 if cand:
                     divisao_ativa = div_teste
