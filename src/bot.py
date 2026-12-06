@@ -4,6 +4,8 @@ import json
 import logging
 import os
 import re
+import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import parse_qsl, quote_plus, urlencode, urljoin, urlparse, urlunparse
 
@@ -36,8 +38,15 @@ PROXY_URL = os.getenv("PROXY_URL", "").strip() or None
 
 TICKET_MINIMO = float(os.getenv("TICKET_MINIMO", "120.0"))
 TICKET_CURVA_A = float(os.getenv("TICKET_CURVA_A", "300.0"))
-INTERVALO_MINUTOS = int(os.getenv("INTERVALO_MINUTOS", "60"))
-MAX_POSTS_POR_CICLO = int(os.getenv("MAX_POSTS_POR_CICLO", "3"))
+
+# Ritmo inteligente (Horário de Brasília UTC-3)
+BRT_TZ = timezone(timedelta(hours=-3))
+INTERVALO_DIA_MIN = int(os.getenv("INTERVALO_DIA_MIN", "30"))
+INTERVALO_MADRUGADA_MIN = int(os.getenv("INTERVALO_MADRUGADA_MIN", "90"))
+MAX_POSTS_DIA = int(os.getenv("MAX_POSTS_DIA", "2"))
+MAX_POSTS_MADRUGADA = int(os.getenv("MAX_POSTS_MADRUGADA", "1"))
+CACHE_TTL_SEGUNDOS = int(os.getenv("CACHE_TTL_SEGUNDOS", "10800"))  # 3 horas
+MAX_CHAMADAS_SCRAPER_CICLO = int(os.getenv("MAX_CHAMADAS_SCRAPER_CICLO", "2"))
 
 MAGALU_SCRAPER_ATIVO = os.getenv("MAGALU_SCRAPER_ATIVO", "false").lower() == "true"
 SHOPEE_SCRAPER_PREMIUM = os.getenv("SHOPEE_SCRAPER_PREMIUM", "false").lower() == "true"
@@ -98,20 +107,72 @@ TERMOS_MAGALU = [
     "furadeira impacto",
 ]
 
-URLS_AMAZON_ROTACAO = [
+# Intercala Loja do Mecânico e Amazon na divisão de Ferramentas
+_FONTES_FERRAMENTAS = []
+_amz_ferr = [
     "https://www.amazon.com.br/gp/bestsellers/hi",
-    "https://www.amazon.com.br/gp/bestsellers/beauty",
-    "https://www.amazon.com.br/gp/bestsellers/kitchen",
-    "https://www.amazon.com.br/gp/bestsellers/appliances",
-    "https://www.amazon.com.br/gp/bestsellers/home",
-    "https://www.amazon.com.br/gp/bestsellers/furniture",
-    "https://www.amazon.com.br/gp/bestsellers/electronics",
-    "https://www.amazon.com.br/gp/bestsellers/computers",
     "https://www.amazon.com.br/gp/bestsellers/automotive",
     "https://www.amazon.com.br/gp/bestsellers/lawn-and-garden",
-    "https://www.amazon.com.br/gp/bestsellers/sports",
-    "https://www.amazon.com.br/gp/bestsellers/pet-supplies",
-    "https://www.amazon.com.br/gp/bestsellers/hpc",
+]
+for _i, _termo in enumerate(TERMOS_MECANICO):
+    _FONTES_FERRAMENTAS.append(("mecanico", _termo))
+    _FONTES_FERRAMENTAS.append(("amazon", _amz_ferr[_i % len(_amz_ferr)]))
+
+DIVISOES = [
+    {
+        "id": "ferramentas",
+        "nome": "DIVISÃO FERRAMENTAS & OFICINA",
+        "icone": "🔧",
+        "hashtag": "#Ferramentas",
+        "foco_curadoria": "ferramentas elétricas, jogos de chaves, solda, compressores, oficina e automotivo",
+        "fontes": _FONTES_FERRAMENTAS,
+    },
+    {
+        "id": "eletro",
+        "nome": "DIVISÃO ELETRO & COZINHA",
+        "icone": "🍳",
+        "hashtag": "#Eletrodomesticos",
+        "foco_curadoria": "fogões, geladeiras, airfryers, liquidificadores, cafeteiras e eletrodomésticos fortes",
+        "fontes": [
+            ("amazon", "https://www.amazon.com.br/gp/bestsellers/appliances"),
+            ("amazon", "https://www.amazon.com.br/gp/bestsellers/kitchen"),
+        ],
+    },
+    {
+        "id": "beleza",
+        "nome": "DIVISÃO PERFUMES & BELEZA",
+        "icone": "✨",
+        "hashtag": "#Perfumes",
+        "foco_curadoria": "perfumes, fragrâncias, secadores de cabelo, chapinhas, escovas secadoras e aparelhos de beleza",
+        "fontes": [
+            ("amazon", "https://www.amazon.com.br/gp/bestsellers/beauty"),
+            ("amazon", "https://www.amazon.com.br/gp/bestsellers/hpc"),
+        ],
+    },
+    {
+        "id": "tech",
+        "nome": "DIVISÃO TECH & INFORMÁTICA",
+        "icone": "💻",
+        "hashtag": "#Tech",
+        "foco_curadoria": "TVs, notebooks, monitores, computadores, SSDs, periféricos e eletrônicos desejados",
+        "fontes": [
+            ("amazon", "https://www.amazon.com.br/gp/bestsellers/computers"),
+            ("amazon", "https://www.amazon.com.br/gp/bestsellers/electronics"),
+        ],
+    },
+    {
+        "id": "casa",
+        "nome": "DIVISÃO CASA, MESA & BANHO",
+        "icone": "🏠",
+        "hashtag": "#Casa",
+        "foco_curadoria": "jogos de cama mesa e banho, organização, móveis, utilidades domésticas e esporte",
+        "fontes": [
+            ("amazon", "https://www.amazon.com.br/gp/bestsellers/home"),
+            ("amazon", "https://www.amazon.com.br/gp/bestsellers/furniture"),
+            ("amazon", "https://www.amazon.com.br/gp/bestsellers/sports"),
+            ("amazon", "https://www.amazon.com.br/gp/bestsellers/pet-supplies"),
+        ],
+    },
 ]
 
 ANGULOS_COPY = [
@@ -127,10 +188,12 @@ genai = None
 Bot = None
 _ciclo_contador = 0
 _ciclo_lock = asyncio.Lock()
+_fonte_cursor: dict[str, int] = {}
+_cache_vitrine: dict[str, tuple[float, list[dict]]] = {}
 
 
 # ==============================================================================
-# UTILITÁRIOS DE TEXTO, PREÇO, URL E PERSISTÊNCIA
+# UTILITÁRIOS DE TEXTO, PREÇO, URL, TURNO E PERSISTÊNCIA
 # ==============================================================================
 def carregar_dependencias():
     global BeautifulSoup, genai, Bot
@@ -145,13 +208,20 @@ def carregar_dependencias():
         logger.info("Dependências (Gemini, Telegram, BS4) carregadas com sucesso.")
 
 
+def obter_config_turno() -> tuple[int, int, str]:
+    hora_brt = datetime.now(BRT_TZ).hour
+    if 7 <= hora_brt <= 23:
+        return INTERVALO_DIA_MIN, MAX_POSTS_DIA, f"DIA ({hora_brt:02d}h BRT)"
+    return INTERVALO_MADRUGADA_MIN, MAX_POSTS_MADRUGADA, f"MADRUGADA ({hora_brt:02d}h BRT)"
+
+
 def carregar_historico() -> dict:
     if HISTORICO_PATH.exists():
         try:
             data = json.loads(HISTORICO_PATH.read_text(encoding="utf-8"))
             return {
-                "urls": list(data.get("urls", []))[-800:],
-                "titulos": list(data.get("titulos", []))[-800:],
+                "urls": list(data.get("urls", []))[-1500:],
+                "titulos": list(data.get("titulos", []))[-1500:],
             }
         except Exception:
             pass
@@ -161,8 +231,8 @@ def carregar_historico() -> dict:
 def salvar_historico(hist: dict):
     try:
         payload = {
-            "urls": hist["urls"][-800:],
-            "titulos": hist["titulos"][-800:],
+            "urls": hist["urls"][-1500:],
+            "titulos": hist["titulos"][-1500:],
         }
         HISTORICO_PATH.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     except Exception as exc:
@@ -299,11 +369,10 @@ async def fetch_html(session: ClientSession, url: str, usar_scraperapi: bool = T
 
 
 # ==============================================================================
-# SCRAPERS SEQUENCIAIS POR LOJA
+# SCRAPERS POR FONTE UNITÁRIA + CACHE INTELIGENTE
 # ==============================================================================
-async def raspar_loja_mecanico(session: ClientSession, ciclo_idx: int) -> list[dict]:
+async def raspar_termo_mecanico(session: ClientSession, termo: str) -> list[dict]:
     ofertas = []
-    termo = TERMOS_MECANICO[ciclo_idx % len(TERMOS_MECANICO)]
     url = f"https://www.lojadomecanico.com.br/busca?q={quote_plus(termo)}"
 
     status, html_text = await fetch_html(session, url, usar_scraperapi=bool(SCRAPER_API_KEY))
@@ -369,81 +438,73 @@ async def raspar_loja_mecanico(session: ClientSession, ciclo_idx: int) -> list[d
             }
         )
 
-    logger.info(f"[Loja do Mecânico] {url} -> HTTP {status} | links={len(links)} | validas={validas}")
+    logger.info(f"[Loja do Mecânico] '{termo}' -> HTTP {status} | links={len(links)} | validas={validas}")
     return ofertas
 
 
-async def raspar_amazon_br(session: ClientSession, ciclo_idx: int, urls_enviadas: set[str]) -> list[dict]:
+async def raspar_url_amazon(session: ClientSession, url: str) -> list[dict]:
     ofertas = []
-    for offset in range(2):
-        url = URLS_AMAZON_ROTACAO[(ciclo_idx + offset) % len(URLS_AMAZON_ROTACAO)]
-        if offset > 0:
-            await asyncio.sleep(2)
+    status, html_text = await fetch_html(session, url, usar_scraperapi=bool(SCRAPER_API_KEY))
+    if status != 200 or not html_text:
+        logger.info(f"[Amazon Brasil] {url} -> HTTP {status}")
+        return ofertas
 
-        status, html_text = await fetch_html(session, url, usar_scraperapi=bool(SCRAPER_API_KEY))
-        if status != 200 or not html_text:
-            logger.info(f"[Amazon Brasil] {url} -> HTTP {status}")
+    soup = BeautifulSoup(html_text, "html.parser")
+    cards = soup.select('div.zg-grid-general-faceout, div[data-component-type="s-search-result"]')
+    if not cards:
+        page_title = limpar_texto_puro(soup.title.string) if soup.title and soup.title.string else "sem_title"
+        tem_captcha = any(k in html_text.lower() for k in ("opfcaptcha", "validatecaptcha", "digite os caracteres"))
+        logger.info(f"[Amazon Brasil] {url} -> HTTP 200 | cards=0 | captcha={tem_captcha} | title='{page_title[:60]}'")
+        return ofertas
+
+    validas = 0
+    vistos_pagina = set()
+    for card in cards:
+        a_tag = card.select_one('a[href*="/dp/"]')
+        if not a_tag:
+            continue
+        m_asin = re.search(r"/dp/([A-Z0-9]{10})", a_tag.get("href", ""))
+        if not m_asin:
+            continue
+        url_prod = f"https://www.amazon.com.br/dp/{m_asin.group(1)}"
+        if url_prod in vistos_pagina:
             continue
 
-        soup = BeautifulSoup(html_text, "html.parser")
-        cards = soup.select('div.zg-grid-general-faceout, div[data-component-type="s-search-result"]')
-        if not cards:
-            page_title = limpar_texto_puro(soup.title.string) if soup.title and soup.title.string else "sem_title"
-            tem_captcha = any(k in html_text.lower() for k in ("opfcaptcha", "validatecaptcha", "digite os caracteres"))
-            logger.info(f"[Amazon Brasil] {url} -> HTTP 200 | cards=0 | captcha={tem_captcha} | title='{page_title[:60]}'")
+        preco = None
+        for p_sel in ("span.a-price span.a-offscreen", "span.p13n-sc-price", "span[class*='p13n-sc-price']"):
+            el_p = card.select_one(p_sel)
+            if el_p:
+                preco = parse_preco_brl_estrito(el_p.get_text(" ", strip=True))
+                if preco:
+                    break
+        if not preco:
+            preco = parse_preco_brl_estrito(card.get_text(" ", strip=True))
+        if not preco or preco < TICKET_MINIMO:
             continue
 
-        validas = 0
-        novas_nesta_url = 0
-        for card in cards:
-            a_tag = card.select_one('a[href*="/dp/"]')
-            if not a_tag:
-                continue
-            m_asin = re.search(r"/dp/([A-Z0-9]{10})", a_tag.get("href", ""))
-            if not m_asin:
-                continue
-            url_prod = f"https://www.amazon.com.br/dp/{m_asin.group(1)}"
+        titulo_el = card.select_one("h2, ._cDEzb_p13n-sc-css-line-clamp-3_g3dy1, span.a-size-base-plus")
+        titulo = limpar_titulo_produto(titulo_el.get_text(" ", strip=True) if titulo_el else a_tag.get_text(" ", strip=True))
+        if len(titulo) < 10:
+            continue
 
-            preco = None
-            for p_sel in ("span.a-price span.a-offscreen", "span.p13n-sc-price", "span[class*='p13n-sc-price']"):
-                el_p = card.select_one(p_sel)
-                if el_p:
-                    preco = parse_preco_brl_estrito(el_p.get_text(" ", strip=True))
-                    if preco:
-                        break
-            if not preco:
-                preco = parse_preco_brl_estrito(card.get_text(" ", strip=True))
-            if not preco or preco < TICKET_MINIMO:
-                continue
+        vistos_pagina.add(url_prod)
+        validas += 1
+        ofertas.append(
+            {
+                "loja": "Amazon Brasil",
+                "titulo": titulo[:130],
+                "preco": preco,
+                "url": montar_link_afiliado(url_prod, "Amazon Brasil"),
+                "url_canonica": url_prod,
+            }
+        )
 
-            titulo_el = card.select_one("h2, ._cDEzb_p13n-sc-css-line-clamp-3_g3dy1, span.a-size-base-plus")
-            titulo = limpar_titulo_produto(titulo_el.get_text(" ", strip=True) if titulo_el else a_tag.get_text(" ", strip=True))
-            if len(titulo) < 10:
-                continue
-
-            validas += 1
-            if url_prod not in urls_enviadas:
-                novas_nesta_url += 1
-            ofertas.append(
-                {
-                    "loja": "Amazon Brasil",
-                    "titulo": titulo[:130],
-                    "preco": preco,
-                    "url": montar_link_afiliado(url_prod, "Amazon Brasil"),
-                    "url_canonica": url_prod,
-                }
-            )
-
-        logger.info(f"[Amazon Brasil] {url} -> HTTP 200 | cards={len(cards)} | validas={validas} | ineditas={novas_nesta_url}")
-        if novas_nesta_url >= 2:
-            break
-
+    logger.info(f"[Amazon Brasil] {url} -> HTTP 200 | cards={len(cards)} | validas={validas}")
     return ofertas
 
 
 async def raspar_magalu(session: ClientSession, ciclo_idx: int) -> list[dict]:
     if not PROXY_URL and not MAGALU_SCRAPER_ATIVO:
-        logger.info("[Magalu] Em standby (economizando créditos até proxy/API).")
         return []
     if not MAGALU_LOJA:
         return []
@@ -512,53 +573,111 @@ async def raspar_magalu(session: ClientSession, ciclo_idx: int) -> list[dict]:
     return ofertas
 
 
-async def raspar_mercado_livre(session: ClientSession) -> list[dict]:
-    if not PROXY_URL:
-        logger.info("[Mercado Livre] Em standby (sem PROXY_URL BR configurada).")
-        return []
-    return []
+def filtrar_ineditas(itens: list[dict], urls_enviadas: set[str], titulos_enviados: set[str]) -> list[dict]:
+    novas = []
+    vistos = set()
+    for item in itens:
+        uc = item["url_canonica"]
+        tk = normalizar_titulo_chave(item["titulo"])
+        if uc in urls_enviadas or tk in titulos_enviados or uc in vistos or tk in vistos:
+            continue
+        vistos.add(uc)
+        vistos.add(tk)
+        novas.append(item)
+    return novas
 
 
-async def raspar_shopee(session: ClientSession) -> list[dict]:
-    if not PROXY_URL and not SHOPEE_SCRAPER_PREMIUM:
-        logger.info("[Shopee] Em standby (sem PROXY_URL BR configurada).")
-        return []
-    return []
+async def coletar_divisao(
+    session: ClientSession,
+    divisao: dict,
+    urls_enviadas: set[str],
+    titulos_enviados: set[str],
+    chamadas_restantes: int,
+) -> tuple[list[dict], int]:
+    fontes = divisao["fontes"]
+    total_fontes = len(fontes)
+    start_pos = _fonte_cursor.get(divisao["id"], 0)
+    coletadas: list[dict] = []
+    chamadas_feitas = 0
+
+    for step in range(total_fontes):
+        idx_fonte = (start_pos + step) % total_fontes
+        tipo, valor = fontes[idx_fonte]
+        cache_key = f"{tipo}:{valor}"
+        agora = time.monotonic()
+
+        # 1. Tenta aproveitar cache da vitrine já paga (0 créditos)
+        cached = _cache_vitrine.get(cache_key)
+        if cached and (agora - cached[0]) < CACHE_TTL_SEGUNDOS:
+            ineditas_cache = filtrar_ineditas(cached[1], urls_enviadas, titulos_enviados)
+            if ineditas_cache:
+                logger.info(f"[Cache Hit · 0 créditos] {divisao['id']} -> {cache_key} ({len(ineditas_cache)} inéditas)")
+                _fonte_cursor[divisao["id"]] = (idx_fonte + 1) % total_fontes
+                coletadas.extend(ineditas_cache)
+                break
+
+        # 2. Se não houver cache útil, raspa gastando 1 crédito (respeitando o teto)
+        if chamadas_feitas >= chamadas_restantes:
+            break
+
+        if chamadas_feitas > 0:
+            await asyncio.sleep(2)
+
+        if tipo == "mecanico":
+            brutas = await raspar_termo_mecanico(session, valor)
+        elif tipo == "amazon":
+            brutas = await raspar_url_amazon(session, valor)
+        else:
+            brutas = []
+
+        chamadas_feitas += 1
+        _fonte_cursor[divisao["id"]] = (idx_fonte + 1) % total_fontes
+
+        if brutas:
+            _cache_vitrine[cache_key] = (time.monotonic(), brutas)
+            ineditas = filtrar_ineditas(brutas, urls_enviadas, titulos_enviados)
+            if ineditas:
+                coletadas.extend(ineditas)
+                break
+
+    return filtrar_ineditas(coletadas, urls_enviadas, titulos_enviados), chamadas_feitas
 
 
 # ==============================================================================
-# INTELIGÊNCIA GEMINI (Curadoria de Ofertas + Copy de Alto Impacto)
+# INTELIGÊNCIA GEMINI (Curadoria por Divisão + Copy de Alto Impacto)
 # ==============================================================================
-def distribuir_por_loja(candidatas: list[dict], limite: int) -> list[dict]:
-    grupos: dict[str, list[dict]] = {}
-    for o in candidatas:
-        grupos.setdefault(o["loja"], []).append(o)
+def distribuir_equilibrado(candidatas: list[dict], limite: int) -> list[dict]:
+    curva_a = [o for o in candidatas if o["preco"] >= TICKET_CURVA_A]
+    alto_giro = [o for o in candidatas if o["preco"] < TICKET_CURVA_A]
     selecionadas = []
-    while len(selecionadas) < limite and any(grupos.values()):
-        for loja in list(grupos.keys()):
-            if grupos[loja] and len(selecionadas) < limite:
-                selecionadas.append(grupos[loja].pop(0))
+    while len(selecionadas) < limite and (curva_a or alto_giro):
+        if curva_a and len(selecionadas) < limite:
+            selecionadas.append(curva_a.pop(0))
+        if alto_giro and len(selecionadas) < limite:
+            selecionadas.append(alto_giro.pop(0))
     return selecionadas
 
 
-async def curar_ofertas_com_gemini(candidatas: list[dict], limite: int) -> list[dict]:
+async def curar_ofertas_com_gemini(candidatas: list[dict], limite: int, divisao: dict) -> list[dict]:
     if len(candidatas) <= limite or not GEMINI_API_KEY:
-        return distribuir_por_loja(candidatas, limite)
+        return distribuir_equilibrado(candidatas, limite)
 
     try:
         client = genai.Client(api_key=GEMINI_API_KEY)
-        amostra = distribuir_por_loja(candidatas, 24)
+        amostra = candidatas[:24]
         lista_txt = "\n".join(
             f"{i} | {o['loja']} | {o['titulo']} | {formatar_brl(o['preco'])}"
             for i, o in enumerate(amostra)
         )
         prompt = (
-            f"Você é o curador comercial do canal Achados Magnum (casa, eletrodomésticos, ferramentas, tech, beleza, cama mesa e banho).\n"
+            f"Você é o curador comercial do canal Achados Magnum.\n"
+            f"Divisão ativa nesta rodada: {divisao['nome']}.\n"
+            f"Prioridade desta divisão: {divisao['foco_curadoria']}.\n"
             f"Escolha exatamente {limite} índices da lista abaixo para publicar agora.\n"
             f"Regras:\n"
-            f"- Misture obrigatoriamente as lojas disponíveis (se houver mais de uma loja, pegue itens de lojas diferentes).\n"
-            f"- Varie categorias e prefira produtos fortes de alto desejo a acessórios simples.\n"
-            f"- Responda APENAS um JSON com os índices escolhidos, exemplo: [0, 1, 2]\n\n"
+            f"- Dê preferência aos produtos que melhor representam a prioridade desta divisão e têm alto desejo de compra.\n"
+            f"- Se houver itens diferentes (ex.: um de ticket alto e um de alto giro), varie os tipos de produto.\n"
+            f"- Responda APENAS um JSON com os índices escolhidos, exemplo: [0, 3]\n\n"
             f"LISTA:\n{lista_txt}"
         )
         resp = await asyncio.to_thread(
@@ -582,10 +701,10 @@ async def curar_ofertas_com_gemini(candidatas: list[dict], limite: int) -> list[
     except Exception as exc:
         logger.warning(f"Curadoria Gemini falhou, usando distribuição padrão: {exc}")
 
-    return distribuir_por_loja(candidatas, limite)
+    return distribuir_equilibrado(candidatas, limite)
 
 
-async def gerar_gancho_impacto(titulo: str, preco: float, loja: str, idx: int) -> str:
+async def gerar_gancho_impacto(titulo: str, preco: float, loja: str, divisao: dict, idx: int) -> str:
     fallback = "Item de alta procura filtrado no menor valor à vista — oportunidade forte antes de virar estoque."
     if not GEMINI_API_KEY:
         return fallback
@@ -593,7 +712,7 @@ async def gerar_gancho_impacto(titulo: str, preco: float, loja: str, idx: int) -
     try:
         client = genai.Client(api_key=GEMINI_API_KEY)
         prompt = (
-            f"Você é um copywriter afiado de ofertas para o canal Achados Magnum.\n"
+            f"Você é um copywriter afiado de ofertas para o canal Achados Magnum ({divisao['nome']}).\n"
             f"Escreva 1 frase de impacto forte, direta e magnética em português (entre 12 e 22 palavras) que desperte vontade imediata de clicar.\n"
             f"Diretriz deste post: {angulo}\n"
             f"Proibições: NÃO use frases genéricas tipo 'oferece praticidade', NÃO cite preço, loja, links, emojis, aspas ou HTML, e NÃO invente descontos falsos.\n"
@@ -611,41 +730,32 @@ async def gerar_gancho_impacto(titulo: str, preco: float, loja: str, idx: int) -
         return fallback
 
 
-def montar_mensagem_telegram(oferta: dict, gancho: str, idx: int) -> str:
-    if oferta["preco"] >= TICKET_CURVA_A:
-        selos = [
-            "🔥 <b>CURVA A · PESO PESADO</b>",
-            "💎 <b>CURVA A · TICKET ALTO</b>",
-            "🎯 <b>CURVA A · ESCOLHA PRO</b>",
-        ]
-    else:
-        selos = [
-            "⚡ <b>ACHADO DE ALTO GIRO</b>",
-            "🚀 <b>GIRO RÁPIDO · OPORTUNIDADE</b>",
-            "💥 <b>RADAR MAGNUM · DESTAQUE</b>",
-        ]
-    selo = selos[idx % len(selos)]
+def montar_mensagem_telegram(oferta: dict, gancho: str, divisao: dict) -> str:
+    tier = "🔥 CURVA A" if oferta["preco"] >= TICKET_CURVA_A else "⚡ ALTO GIRO"
+    cabecalho = f"{divisao['icone']} <b>{html.escape(divisao['nome'])} · {tier}</b>"
 
     titulo_seguro = html.escape(oferta["titulo"])
     gancho_seguro = html.escape(gancho)
     loja_segura = html.escape(oferta["loja"])
     url_segura = html.escape(oferta["url"], quote=True)
     preco_txt = formatar_brl(oferta["preco"])
+    tag_div = html.escape(divisao["hashtag"])
 
     return (
-        f"{selo}\n"
+        f"{cabecalho}\n"
         f"<b>{titulo_seguro}</b>\n\n"
         f"🎯 {gancho_seguro}\n\n"
         f"💰 <b>À vista: {preco_txt}</b>\n"
         f"🏪 Loja oficial: {loja_segura}\n\n"
-        f"👉 <a href=\"{url_segura}\">Ver preço e garantir na {loja_segura}</a>"
+        f"👉 <a href=\"{url_segura}\">Ver preço e garantir na {loja_segura}</a>\n\n"
+        f"{tag_div} #AchadosMagnum"
     )
 
 
 # ==============================================================================
-# CICLO PRINCIPAL DE COLETA E PUBLICAÇÃO
+# CICLO PRINCIPAL POR DIVISÃO E TURNO
 # ==============================================================================
-async def executar_ciclo(origem: str = "agendado"):
+async def executar_ciclo(origem: str = "agendado", limite_posts: int = 2, turno: str = "DIA"):
     global _ciclo_contador
     if _ciclo_lock.locked():
         logger.info(f"Ciclo ({origem}) ignorado: outro ciclo já está em andamento.")
@@ -660,35 +770,47 @@ async def executar_ciclo(origem: str = "agendado"):
         urls_enviadas = set(hist["urls"])
         titulos_enviados = set(hist["titulos"])
 
+        divisao_ativa = DIVISOES[ciclo_idx % len(DIVISOES)]
+        novas: list[dict] = []
+        chamadas_usadas = 0
+
         async with ClientSession() as session:
-            amz = await raspar_amazon_br(session, ciclo_idx, urls_enviadas)
-            await asyncio.sleep(2)
-            mec = await raspar_loja_mecanico(session, ciclo_idx)
-            mag = await raspar_magalu(session, ciclo_idx)
-            ml = await raspar_mercado_livre(session)
-            shp = await raspar_shopee(session)
+            # Tenta a divisão da vez; se esgotar tudo sem novidade, tenta até a próxima divisão respeitando o teto de créditos
+            for salto in range(len(DIVISOES)):
+                if chamadas_usadas >= MAX_CHAMADAS_SCRAPER_CICLO and salto > 0:
+                    # Só tenta divisões seguintes de graça via cache se já bateu o teto de ScraperAPI
+                    div_teste = DIVISOES[(ciclo_idx + salto) % len(DIVISOES)]
+                    cand, usadas = await coletar_divisao(session, div_teste, urls_enviadas, titulos_enviados, 0)
+                else:
+                    div_teste = DIVISOES[(ciclo_idx + salto) % len(DIVISOES)]
+                    cand, usadas = await coletar_divisao(
+                        session,
+                        div_teste,
+                        urls_enviadas,
+                        titulos_enviados,
+                        MAX_CHAMADAS_SCRAPER_CICLO - chamadas_usadas,
+                    )
+                chamadas_usadas += usadas
+                if cand:
+                    divisao_ativa = div_teste
+                    novas = cand
+                    break
 
-        todas = amz + mec + mag + ml + shp
-        novas = []
-        vistos_agora = set()
-        for item in todas:
-            uc = item["url_canonica"]
-            tk = normalizar_titulo_chave(item["titulo"])
-            if uc in urls_enviadas or tk in titulos_enviados or uc in vistos_agora or tk in vistos_agora:
-                continue
-            vistos_agora.add(uc)
-            vistos_agora.add(tk)
-            novas.append(item)
-
-        selecionadas = await curar_ofertas_com_gemini(novas, MAX_POSTS_POR_CICLO)
+        selecionadas = await curar_ofertas_com_gemini(novas, limite_posts, divisao_ativa)
         publicadas = 0
 
         if selecionadas and TELEGRAM_TOKEN:
             bot = Bot(token=TELEGRAM_TOKEN)
             for pos, oferta in enumerate(selecionadas):
-                idx_global = ciclo_idx * MAX_POSTS_POR_CICLO + pos
-                gancho = await gerar_gancho_impacto(oferta["titulo"], oferta["preco"], oferta["loja"], idx_global)
-                msg = montar_mensagem_telegram(oferta, gancho, idx_global)
+                idx_global = ciclo_idx * max(limite_posts, 1) + pos
+                gancho = await gerar_gancho_impacto(
+                    oferta["titulo"],
+                    oferta["preco"],
+                    oferta["loja"],
+                    divisao_ativa,
+                    idx_global,
+                )
+                msg = montar_mensagem_telegram(oferta, gancho, divisao_ativa)
                 try:
                     await bot.send_message(
                         chat_id=CANAL_ID,
@@ -706,8 +828,8 @@ async def executar_ciclo(origem: str = "agendado"):
             salvar_historico(hist)
 
         logger.info(
-            f"Ciclo ({origem}) concluído. Amazon={len(amz)}, Mecânico={len(mec)}, "
-            f"Magalu={len(mag)}, ML={len(ml)}, Shopee={len(shp)} | Novas={len(novas)} | Publicadas={publicadas}"
+            f"Ciclo ({origem} | {turno}) | Divisão={divisao_ativa['id']} | "
+            f"Créditos={chamadas_usadas} | Inéditas={len(novas)} | Publicadas={publicadas}"
         )
 
 
@@ -725,11 +847,14 @@ async def handle_no_content(request):
 async def loop_ciclos():
     await asyncio.sleep(3)
     while True:
+        intervalo_min, limite_posts, turno = obter_config_turno()
         try:
-            await executar_ciclo("agendado")
+            await executar_ciclo("agendado", limite_posts=limite_posts, turno=turno)
         except Exception as exc:
             logger.error(f"Erro no ciclo agendado: {exc}")
-        await asyncio.sleep(INTERVALO_MINUTOS * 60)
+        intervalo_min, _, turno = obter_config_turno()
+        logger.info(f"Próxima rodada agendada em {intervalo_min} min ({turno}).")
+        await asyncio.sleep(intervalo_min * 60)
 
 
 async def loop_keep_alive():
