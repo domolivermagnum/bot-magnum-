@@ -329,9 +329,21 @@ def formatar_brl(valor: float) -> str:
 
 
 def parse_preco_brl_estrito(texto: str) -> float:
+    """
+    Remove valores de parcelas (ex: '10x de R$ 162,23', '9x R$ 488,88')
+    antes de extrair o menor preço cheio à vista.
+    """
     if not texto:
         return 0.0
-    matches = re.findall(r"R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})", texto, flags=re.IGNORECASE)
+
+    # Remove expressões de parcelamento ("em até 10x de R$ 162,23", "9x R$ 488,88", etc.)
+    texto_limpo = re.sub(
+        r"\b\d{1,2}\s*x\s*(?:de\s*)?R\$\s*\d{1,3}(?:\.\d{3})*,\d{2}",
+        " ",
+        texto,
+        flags=re.IGNORECASE,
+    )
+    matches = re.findall(r"R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})", texto_limpo, flags=re.IGNORECASE)
     if not matches:
         return 0.0
     valores = []
@@ -544,9 +556,8 @@ async def buscar_loja_mecanico(session) -> list[dict]:
             if not card:
                 continue
 
-            preco_el = card.select_one("[class*='price'], [class*='valor'], .price")
-            texto_preco = preco_el.get_text(" ", strip=True) if preco_el else card.get_text(" ", strip=True)
-            preco = parse_preco_brl_estrito(texto_preco)
+            # Lê o texto completo do card para o filtro anti-parcela comparar à vista vs parcelado
+            preco = parse_preco_brl_estrito(card.get_text(" ", strip=True))
             if preco < TICKET_MINIMO:
                 continue
 
