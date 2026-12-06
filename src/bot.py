@@ -54,6 +54,10 @@ if "parceiro=" in _raw_mec:
 else:
     LOJA_MECANICO_ID = _raw_mec
 
+MAGALU_LOJA = os.getenv("MAGALU_LOJA", "magazinein_33035").strip().strip("/")
+if "/" in MAGALU_LOJA:
+    MAGALU_LOJA = [p for p in urlparse(MAGALU_LOJA).path.split("/") if p][0] if "http" in MAGALU_LOJA else MAGALU_LOJA.split("/")[-1]
+
 SHOPEE_AFFILIATE_ID = (
     os.getenv("SHOPEE_AFFILIATE_ID", "").strip()
     or os.getenv("SHOPEE_APPEE_APP_ID", "").strip()
@@ -78,6 +82,17 @@ TERMOS_MECANICO = [
     "esmerilhadeira",
     "lavadora alta pressao",
     "chave catraca",
+]
+
+TERMOS_MAGALU = [
+    "parafusadeira",
+    "lavadora alta pressao",
+    "air fryer",
+    "esmerilhadeira",
+    "smart tv",
+    "furadeira impacto",
+    "microondas",
+    "compressor ar",
 ]
 
 URLS_AMAZON_ROTACAO = [
@@ -164,6 +179,19 @@ def normalizar_url_canonica(url: str) -> str:
     return urlunparse((p.scheme or "https", p.netloc.lower(), p.path.rstrip("/"), "", "", ""))
 
 
+def garantir_url_vitrine_magalu(href: str) -> str:
+    p = urlparse(urljoin("https://www.magazinevoce.com.br", href))
+    path = p.path.strip("/")
+    if path.startswith("magazine"):
+        partes = path.split("/", 1)
+        resto = partes[1] if len(partes) > 1 else ""
+    else:
+        resto = path
+    if not resto or "/p/" not in f"/{resto}":
+        return ""
+    return f"https://www.magazinevoce.com.br/{MAGALU_LOJA}/{resto}".rstrip("/") + "/"
+
+
 def parse_preco_brl_estrito(texto: str) -> float | None:
     if not texto:
         return None
@@ -199,6 +227,8 @@ def formatar_brl(valor: float) -> str:
 
 
 def montar_link_afiliado(url_base: str, loja: str) -> str:
+    if loja == "Magalu":
+        return url_base
     p = urlparse(url_base)
     params = dict(parse_qsl(p.query))
     if loja == "Amazon Brasil":
@@ -253,7 +283,7 @@ async def fetch_html(session: ClientSession, url: str, usar_scraperapi: bool = T
 
 
 # ==============================================================================
-# SCRAPERS SEQUENCIAIS POR LOJA (Evita concorrência HTTP 499)
+# SCRAPERS SEQUENCIAIS POR LOJA
 # ==============================================================================
 async def raspar_loja_mecanico(session: ClientSession, ciclo_idx: int) -> list[dict]:
     ofertas = []
@@ -329,7 +359,6 @@ async def raspar_loja_mecanico(session: ClientSession, ciclo_idx: int) -> list[d
 
 async def raspar_amazon_br(session: ClientSession, ciclo_idx: int, urls_enviadas: set[str]) -> list[dict]:
     ofertas = []
-    # Tenta até 2 categorias rotativas caso a 1ª já esteja toda publicada
     for offset in range(2):
         url = URLS_AMAZON_ROTACAO[(ciclo_idx + offset) % len(URLS_AMAZON_ROTACAO)]
         if offset > 0:
@@ -396,6 +425,122 @@ async def raspar_amazon_br(session: ClientSession, ciclo_idx: int, urls_enviadas
     return ofertas
 
 
+async def raspar_magalu(session: ClientSession, ciclo_idx: int) -> list[dict]:
+    if not MAGALU_LOJA:
+        return []
+
+    ofertas = []
+    termo = TERMOS_MAGALU[ciclo_idx % len(TERMOS_MAGALU)]
+    url = f"https://www.magazinevoce.com.br/{MAGALU_LOJA}/busca/{quote_plus(termo)}/"
+
+    status, html_text = await fetch_html(session, url, usar_scraperapi=bool(SCRAPER_API_KEY))
+    if status != 200 or not html_text:
+        logger.info(f"[Magalu] {url} -> HTTP {status}")
+        return ofertas
+
+    soup = BeautifulSoup(html_text, "html.parser")
+    page_title = limpar_texto_puro(soup.title.string) if soup.title and soup.title.string else "sem_title"
+    if "captcha magalu" in page_title.lower() or "az-request-verify" in html_text.lower():
+        logger.info(f"[Magalu] {url} -> HTTP {status} | bloqueio='{page_title[:50]}'")
+        return ofertas
+
+    vistos_pagina = set()
+    validas = 0
+
+    # 1. Tentativa via JSON estruturado (__NEXT_DATA__) se presente
+    script_next = soup.find("script", id="__NEXT_DATA__")
+    if script_next and script_next.string:
+        try:
+            data = json.loads(script_next.string)
+
+            def _caminhar(obj):
+                if isinstance(obj, dict):
+                    path_val = obj.get("url") or obj.get("path") or ""
+                    title_val = obj.get("title") or obj.get("name") or ""
+                    price_obj = obj.get("price") or obj.get("prices") or {}
+                    preco_num = None
+                    if isinstance(price_obj, dict):
+                        raw_p = price_obj.get("bestPrice") or price_obj.get("cashPrice") or price_obj.get("price")
+                        if isinstance(raw_p, (int, float)):
+                            preco_num = float(raw_p)
+                        elif isinstance(raw_p, str):
+                            preco_num = parse_preco_brl_estrito(raw_p)
+                    elif isinstance(price_obj, (int, float)):
+                        preco_num = float(price_obj)
+
+                    if title_val and path_val and "/p/" in str(path_val) and preco_num and preco_num >= TICKET_MINIMO:
+                        full_u = garantir_url_vitrine_magalu(str(path_val))
+                        if full_u and full_u not in vistos_pagina:
+                            vistos_pagina.add(full_u)
+                            ofertas.append(
+                                {
+                                    "loja": "Magalu",
+                                    "titulo": limpar_titulo_produto(str(title_val))[:130],
+                                    "preco": preco_num,
+                                    "url": full_u,
+                                    "url_canonica": normalizar_url_canonica(full_u),
+                                }
+                            )
+                    for v in obj.values():
+                        _caminhar(v)
+                elif isinstance(obj, list):
+                    for it in obj:
+                        _caminhar(it)
+
+            _caminhar(data)
+            validas = len(ofertas)
+        except Exception:
+            pass
+
+    # 2. Fallback HTML direto nos cards a[href*="/p/"]
+    links = soup.select('a[href*="/p/"]')
+    if not ofertas and links:
+        for a_tag in links:
+            href = a_tag.get("href", "").strip()
+            full_url = garantir_url_vitrine_magalu(href)
+            if not full_url or full_url in vistos_pagina:
+                continue
+
+            container = a_tag
+            for _ in range(5):
+                parent = container.parent
+                if parent is None:
+                    break
+                urls_no_bloco = {
+                    garantir_url_vitrine_magalu(l.get("href", ""))
+                    for l in parent.select('a[href*="/p/"]')
+                    if l.get("href")
+                }
+                urls_no_bloco.discard("")
+                if len(urls_no_bloco) > 1:
+                    break
+                container = parent
+
+            preco = parse_preco_brl_estrito(container.get_text(" ", strip=True))
+            if not preco or preco < TICKET_MINIMO:
+                continue
+
+            titulo_el = container.select_one('h2, h3, [data-testid="product-title"]')
+            titulo = limpar_titulo_produto(titulo_el.get_text(" ", strip=True) if titulo_el else a_tag.get_text(" ", strip=True))
+            if len(titulo) < 10:
+                continue
+
+            vistos_pagina.add(full_url)
+            validas += 1
+            ofertas.append(
+                {
+                    "loja": "Magalu",
+                    "titulo": titulo[:130],
+                    "preco": preco,
+                    "url": full_url,
+                    "url_canonica": normalizar_url_canonica(full_url),
+                }
+            )
+
+    logger.info(f"[Magalu] {url} -> HTTP {status} | links={len(links)} | validas={validas} | title='{page_title[:45]}'")
+    return ofertas
+
+
 async def raspar_mercado_livre(session: ClientSession) -> list[dict]:
     if not PROXY_URL:
         logger.info("[Mercado Livre] Em standby (sem PROXY_URL BR configurada).")
@@ -413,14 +558,26 @@ async def raspar_shopee(session: ClientSession) -> list[dict]:
 # ==============================================================================
 # INTELIGÊNCIA GEMINI (Curadoria de Ofertas + Copy Técnica)
 # ==============================================================================
+def distribuir_por_loja(candidatas: list[dict], limite: int) -> list[dict]:
+    grupos: dict[str, list[dict]] = {}
+    for o in candidatas:
+        grupos.setdefault(o["loja"], []).append(o)
+    selecionadas = []
+    while len(selecionadas) < limite and any(grupos.values()):
+        for loja in list(grupos.keys()):
+            if grupos[loja] and len(selecionadas) < limite:
+                selecionadas.append(grupos[loja].pop(0))
+    return selecionadas
+
+
 async def curar_ofertas_com_gemini(candidatas: list[dict], limite: int) -> list[dict]:
     if len(candidatas) <= limite or not GEMINI_API_KEY:
-        candidatas_ord = sorted(candidatas, key=lambda x: (x["loja"] != "Amazon Brasil", -x["preco"]))
-        return candidatas_ord[:limite]
+        return distribuir_por_loja(candidatas, limite)
 
     try:
         client = genai.Client(api_key=GEMINI_API_KEY)
-        amostra = candidatas[:25]
+        # Monta amostra equilibrada entre as lojas disponíveis
+        amostra = distribuir_por_loja(candidatas, 24)
         lista_txt = "\n".join(
             f"{i} | {o['loja']} | {o['titulo']} | {formatar_brl(o['preco'])}"
             for i, o in enumerate(amostra)
@@ -429,9 +586,9 @@ async def curar_ofertas_com_gemini(candidatas: list[dict], limite: int) -> list[
             f"Você é o curador comercial do canal Achados Magnum (ferramentas, oficina, casa, eletrônico e utilidades).\n"
             f"Escolha exatamente {limite} índices da lista abaixo para publicar agora.\n"
             f"Regras:\n"
-            f"- Misture as lojas disponíveis (se houver Amazon Brasil e Loja do Mecânico, inclua ambas).\n"
+            f"- Misture obrigatoriamente as lojas disponíveis (se houver Amazon Brasil, Loja do Mecânico e Magalu, pegue 1 de cada).\n"
             f"- Varie categorias e prefira produtos principais a acessórios simples.\n"
-            f"- Responda APENAS um JSON com os índices escolhidos, exemplo: [0, 4, 9]\n\n"
+            f"- Responda APENAS um JSON com os índices escolhidos, exemplo: [0, 1, 2]\n\n"
             f"LISTA:\n{lista_txt}"
         )
         resp = await asyncio.to_thread(
@@ -453,9 +610,9 @@ async def curar_ofertas_com_gemini(candidatas: list[dict], limite: int) -> list[
             if unicas:
                 return unicas[:limite]
     except Exception as exc:
-        logger.warning(f"Curadoria Gemini falhou, usando ordenação padrão: {exc}")
+        logger.warning(f"Curadoria Gemini falhou, usando distribuição padrão: {exc}")
 
-    return candidatas[:limite]
+    return distribuir_por_loja(candidatas, limite)
 
 
 async def gerar_gancho_tecnico(titulo: str, preco: float, loja: str) -> str:
@@ -523,14 +680,15 @@ async def executar_ciclo(origem: str = "agendado"):
         titulos_enviados = set(hist["titulos"])
 
         async with ClientSession() as session:
-            # Execução sequencial com pausa curta evita HTTP 499 no ScraperAPI Free
             amz = await raspar_amazon_br(session, ciclo_idx, urls_enviadas)
             await asyncio.sleep(2)
             mec = await raspar_loja_mecanico(session, ciclo_idx)
+            await asyncio.sleep(2)
+            mag = await raspar_magalu(session, ciclo_idx)
             ml = await raspar_mercado_livre(session)
             shp = await raspar_shopee(session)
 
-        todas = amz + mec + ml + shp
+        todas = amz + mec + mag + ml + shp
         novas = []
         vistos_agora = set()
         for item in todas:
@@ -567,8 +725,8 @@ async def executar_ciclo(origem: str = "agendado"):
             salvar_historico(hist)
 
         logger.info(
-            f"Ciclo ({origem}) concluído. Amazon={len(amz)}, ML={len(ml)}, "
-            f"Mecânico={len(mec)}, Shopee={len(shp)} | Novas={len(novas)} | Publicadas={publicadas}"
+            f"Ciclo ({origem}) concluído. Amazon={len(amz)}, Mecânico={len(mec)}, "
+            f"Magalu={len(mag)}, ML={len(ml)}, Shopee={len(shp)} | Novas={len(novas)} | Publicadas={publicadas}"
         )
 
 
