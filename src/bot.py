@@ -38,7 +38,9 @@ SCRAPER_API_KEY = os.environ.get("SCRAPER_API_KEY", "").strip()
 
 LOJA_MECANICO_ID_RAW = os.environ.get("LOJA_MECANICO_ID", "").strip()
 AMAZON_TAG = os.environ.get("AMAZON_TAG", "").strip()
-SHOPEE_AFFILIATE_ID = os.environ.get("SHOPEE_AFFILIATE_ID", "").strip()
+SHOPEE_AFFILIATE_ID = (
+    os.environ.get("SHOPEE_AFFILIATE_ID") or os.environ.get("SHOPEE_APPEE_APP_ID", "")
+).strip()
 MELI_AFFILIATE = os.environ.get("MELI_AFFILIATE", "").strip()
 MELI_TOOL = os.environ.get("MELI_TOOL", "").strip()
 
@@ -394,7 +396,7 @@ async def fetch_html(
 
 
 # =========================
-# GARIMPO AMAZON BRASIL (ALTA COMISSÃO + GIRO RÁPIDO)
+# GARIMPO AMAZON BRASIL
 # =========================
 async def buscar_amazon(session) -> list[dict]:
     if not AMAZON_TAG:
@@ -480,10 +482,9 @@ async def buscar_amazon(session) -> list[dict]:
 
 
 # =========================
-# GARIMPO LOJA DO MECÂNICO (SELETOR POR URL ÚNICA DO PRODUTO)
+# GARIMPO LOJA DO MECÂNICO
 # =========================
 def _encontrar_card_unico(a_tag, url_alvo_chave: str):
-    """Sobe na árvore HTML até achar o maior bloco que representa apenas 1 produto."""
     melhor = None
     atual = a_tag
     for _ in range(5):
@@ -585,7 +586,7 @@ async def buscar_loja_mecanico(session) -> list[dict]:
 
 
 # =========================
-# GARIMPO MERCADO LIVRE (FALLBACK NO 500/499/0)
+# GARIMPO MERCADO LIVRE
 # =========================
 async def buscar_mercadolivre(session) -> list[dict]:
     BeautifulSoup = DEPS["BeautifulSoup"]
@@ -670,7 +671,7 @@ async def buscar_mercadolivre(session) -> list[dict]:
 
 
 # =========================
-# GARIMPO SHOPEE (OPCIONAL COM PROXY)
+# GARIMPO SHOPEE (OPCIONAL COM PROXY RESIDENCIAL)
 # =========================
 async def buscar_shopee(session) -> list[dict]:
     if not PROXY_URL and not SHOPEE_SCRAPER_PREMIUM:
@@ -753,7 +754,7 @@ async def buscar_shopee(session) -> list[dict]:
 
 
 # =========================
-# COPYWRITING + FORMATAÇÃO (CURVA A / CURVA B)
+# COPYWRITING + FORMATAÇÃO
 # =========================
 def _chamar_gemini_beneficio(titulo: str, loja: str) -> str:
     client = DEPS["genai_client"]
