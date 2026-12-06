@@ -22,7 +22,6 @@ logging.basicConfig(
     format="%(asctime)s - BotMagnum - %(levelname)s - %(message)s",
     stream=sys.stdout,
 )
-# Impede que httpx/telegram exponham o TELEGRAM_TOKEN nos logs do Render
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("httpcore").setLevel(logging.WARNING)
 
@@ -38,6 +37,7 @@ GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 SCRAPER_API_KEY = os.environ.get("SCRAPER_API_KEY", "").strip()
 
 LOJA_MECANICO_ID_RAW = os.environ.get("LOJA_MECANICO_ID", "").strip()
+AMAZON_TAG = os.environ.get("AMAZON_TAG", "").strip()
 SHOPEE_AFFILIATE_ID = os.environ.get("SHOPEE_AFFILIATE_ID", "").strip()
 MELI_AFFILIATE = os.environ.get("MELI_AFFILIATE", "").strip()
 MELI_TOOL = os.environ.get("MELI_TOOL", "").strip()
@@ -50,16 +50,17 @@ PING_INTERVALO_SEGUNDOS = int(os.environ.get("PING_INTERVALO_SEGUNDOS", "240"))
 PROXY_URL = os.environ.get("PROXY_URL", "").strip()
 SHOPEE_SCRAPER_PREMIUM = os.environ.get("SHOPEE_SCRAPER_PREMIUM", "false").lower() == "true"
 
-TICKET_MINIMO = float(os.environ.get("TICKET_MINIMO", "300.0"))
+# Piso padrão R$ 120 (Curva B Giro Rápido + Curva A >= R$ 300)
+TICKET_MINIMO = float(os.environ.get("TICKET_MINIMO", "120.0"))
 INTERVALO_MINUTOS = int(os.environ.get("INTERVALO_MINUTOS", "60"))
 MAX_POSTS_POR_CICLO = int(os.environ.get("MAX_POSTS_POR_CICLO", "3"))
 CACHE_ARQUIVO = os.environ.get("CACHE_ARQUIVO", "/tmp/magnum_enviados.json")
 
 PALAVRAS_CHAVE_CURVA_A = [
+    "parafusadeira impacto",
+    "trena laser",
+    "kit ferramentas",
     "solda inversora",
-    "compressor de ar",
-    "torno mecanico",
-    "martelete rompedor",
 ]
 
 DEPS = {
@@ -113,7 +114,7 @@ ESTADO = {
 
 
 # =========================
-# NORMALIZAÇÃO E SANITIZAÇÃO
+# NORMALIZAÇÃO E CONVERSORES DE AFILIADO
 # =========================
 def normalizar_canal_id(valor: str) -> tuple[str, str | None]:
     v = (valor or "").strip()
@@ -196,6 +197,25 @@ def extrair_config_meli(raw_value: str, tool_override: str = "") -> tuple[str, s
     return val, matt_tool
 
 
+def converter_link_amazon(url_produto: str) -> str:
+    if not url_produto:
+        return url_produto
+    parsed = urlparse(url_produto)
+    if "amazon.com" not in parsed.netloc:
+        return url_produto
+
+    match_asin = re.search(r"/(?:dp|gp/product)/([A-Z0-9]{10})", parsed.path, flags=re.IGNORECASE)
+    if match_asin:
+        asin = match_asin.group(1).upper()
+        base = f"https://www.amazon.com.br/dp/{asin}"
+        return f"{base}?tag={quote_plus(AMAZON_TAG)}" if AMAZON_TAG else base
+
+    qs = parse_qs(parsed.query)
+    if AMAZON_TAG:
+        qs["tag"] = [AMAZON_TAG]
+    return urlunparse(("https", parsed.netloc, parsed.path, "", urlencode(qs, doseq=True), ""))
+
+
 def converter_link_mercadolivre(url_produto: str) -> str:
     if not url_produto:
         return url_produto
@@ -265,6 +285,8 @@ def montar_link_shopee(url_produto: str) -> str:
 
 def converter_link_afiliado(url_produto: str, loja: str = "") -> str:
     dominio = urlparse(url_produto).netloc.lower()
+    if "amazon.com" in dominio or loja == "Amazon Brasil":
+        return converter_link_amazon(url_produto)
     if "mercadolivre.com" in dominio or "mercadolibre.com" in dominio or loja == "Mercado Livre":
         return converter_link_mercadolivre(url_produto)
     if "lojadomecanico.com" in dominio or loja == "Loja do Mecânico":
@@ -305,7 +327,6 @@ def formatar_brl(valor: float) -> str:
 
 
 def parse_preco_brl_estrito(texto: str) -> float:
-    """Exige formato monetário real 'R$ X.XXX,XX' para nunca confundir '2.400N.m' com preço."""
     if not texto:
         return 0.0
     matches = re.findall(r"R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})", texto, flags=re.IGNORECASE)
@@ -346,7 +367,7 @@ async def garantir_dependencias():
 
 
 # =========================
-# REQUISIÇÕES HTTP (TIMEOUT 65s PARA SCRAPERAPI)
+# REQUISIÇÕES HTTP
 # =========================
 async def fetch_html(
     session, url: str, usar_scraper_api: bool = True, headers: dict = None, timeout_seg: int = 65
@@ -373,8 +394,116 @@ async def fetch_html(
 
 
 # =========================
-# GARIMPO LOJA DO MECÂNICO
+# GARIMPO AMAZON BRASIL (ALTA COMISSÃO + GIRO RÁPIDO)
 # =========================
+async def buscar_amazon(session) -> list[dict]:
+    if not AMAZON_TAG:
+        logger.info("[Amazon Brasil] AMAZON_TAG não definida; pulando busca.")
+        return []
+
+    BeautifulSoup = DEPS["BeautifulSoup"]
+    ofertas = []
+    titulos_vistos = set()
+    urls_vistas = set()
+
+    urls_busca = [
+        "https://www.amazon.com.br/s?k=kit+ferramentas+parafusadeira",
+        "https://www.amazon.com.br/s?k=trena+laser+camera+wifi",
+    ]
+
+    for url in urls_busca:
+        status, html_doc = await fetch_html(session, url, usar_scraper_api=bool(SCRAPER_API_KEY), timeout_seg=65)
+        if status in (0, 499, 500, 502, 503) and SCRAPER_API_KEY:
+            status, html_doc = await fetch_html(session, url, usar_scraper_api=False, timeout_seg=15)
+
+        if status != 200 or not html_doc:
+            logger.info(f"[Amazon Brasil] {url} -> HTTP {status}")
+            continue
+
+        soup = BeautifulSoup(html_doc, "html.parser")
+        cards = soup.select("div.s-result-item[data-asin]")
+        achados_url = 0
+
+        for card in cards:
+            asin = (card.get("data-asin") or "").strip()
+            if not asin or len(asin) != 10:
+                continue
+            if "AdHolder" in (card.get("class") or []):
+                continue
+
+            title_el = card.select_one("h2 span, h2 a span")
+            if not title_el:
+                continue
+            titulo = cortar_titulo_limpo(limpar_texto_puro(title_el.get_text(" ", strip=True)), 120)
+            titulo_chave = normalizar_titulo_chave(titulo)
+            if len(titulo) < 10 or titulo_chave in titulos_vistos:
+                continue
+
+            whole_el = card.select_one(".a-price .a-price-whole")
+            frac_el = card.select_one(".a-price .a-price-fraction")
+            preco = 0.0
+            if whole_el:
+                inteiro = re.sub(r"[^\d]", "", whole_el.get_text(strip=True))
+                cents = re.sub(r"[^\d]", "", frac_el.get_text(strip=True)) if frac_el else "00"
+                if inteiro:
+                    try:
+                        preco = float(f"{inteiro}.{cents[:2].ljust(2, '0')}")
+                    except ValueError:
+                        preco = 0.0
+            if preco < TICKET_MINIMO:
+                continue
+
+            url_canonica = f"https://www.amazon.com.br/dp/{asin}"
+            url_chave = normalizar_url_chave(url_canonica)
+            if url_chave in urls_vistas:
+                continue
+
+            urls_vistas.add(url_chave)
+            titulos_vistos.add(titulo_chave)
+            achados_url += 1
+            ofertas.append(
+                {
+                    "loja": "Amazon Brasil",
+                    "titulo": titulo,
+                    "titulo_chave": titulo_chave,
+                    "preco": preco,
+                    "url_base": url_chave,
+                    "link_afiliado": converter_link_amazon(url_canonica),
+                }
+            )
+
+        logger.info(f"[Amazon Brasil] {url} -> HTTP {status} | cards={len(cards)} | validas={achados_url}")
+        if len(ofertas) >= 6:
+            break
+
+    return ofertas
+
+
+# =========================
+# GARIMPO LOJA DO MECÂNICO (SELETOR POR URL ÚNICA DO PRODUTO)
+# =========================
+def _encontrar_card_unico(a_tag, url_alvo_chave: str):
+    """Sobe na árvore HTML até achar o maior bloco que representa apenas 1 produto."""
+    melhor = None
+    atual = a_tag
+    for _ in range(5):
+        pai = atual.parent
+        if not pai or pai.name in ("body", "html", "[document]"):
+            break
+        links_distintos = {
+            normalizar_url_chave(x.get("href", ""))
+            for x in pai.select("a[href*='/produto/']")
+            if x.get("href")
+        }
+        texto = pai.get_text(" ", strip=True)
+        if len(links_distintos) == 1 and url_alvo_chave in links_distintos and len(texto) <= 550:
+            melhor = pai
+            atual = pai
+        else:
+            break
+    return melhor or a_tag.parent
+
+
 async def buscar_loja_mecanico(session) -> list[dict]:
     BeautifulSoup = DEPS["BeautifulSoup"]
     ofertas = []
@@ -383,8 +512,7 @@ async def buscar_loja_mecanico(session) -> list[dict]:
 
     urls_busca = [
         "https://www.lojadomecanico.com.br/ofertas",
-        "https://www.lojadomecanico.com.br/busca?q=solda+inversora",
-        "https://www.lojadomecanico.com.br/busca?q=compressor+ar",
+        "https://www.lojadomecanico.com.br/busca?q=jogo+ferramentas",
     ]
 
     for url in urls_busca:
@@ -393,22 +521,15 @@ async def buscar_loja_mecanico(session) -> list[dict]:
             logger.info(f"[Loja do Mecânico] {url} -> HTTP {status}")
             continue
 
-        soup = BeautifulSoup(html_doc, "html.parser")
-        cards = soup.select(
-            "div.product-card, div.product, li.product-item, div[class*='product-item'], article"
-        )
-        if not cards:
-            cards = []
-            for a_tag in soup.select("a[href*='/produto/']"):
-                pai = a_tag.find_parent(["li", "article", "div"])
-                if pai and len(pai.select("a[href*='/produto/']")) <= 3:
-                    cards.append(pai)
+        if "radware" in html_doc.lower() or "bot manager" in html_doc.lower():
+            logger.warning(f"[Loja do Mecânico] Bloqueio Radware detectado em {url}")
+            continue
 
+        soup = BeautifulSoup(html_doc, "html.parser")
+        links_prod = soup.select("a[href*='/produto/']")
         achados_url = 0
-        for card in cards:
-            a_tag = card.select_one("a[href*='/produto/']")
-            if not a_tag:
-                continue
+
+        for a_tag in links_prod:
             href = a_tag.get("href", "").strip()
             if not href or "/produto/" not in href:
                 continue
@@ -416,6 +537,10 @@ async def buscar_loja_mecanico(session) -> list[dict]:
             link_limpo = href if href.startswith("http") else f"https://www.lojadomecanico.com.br{href}"
             url_chave = normalizar_url_chave(link_limpo)
             if url_chave in urls_vistas:
+                continue
+
+            card = _encontrar_card_unico(a_tag, url_chave)
+            if not card:
                 continue
 
             preco_el = card.select_one("[class*='price'], [class*='valor'], .price")
@@ -452,7 +577,7 @@ async def buscar_loja_mecanico(session) -> list[dict]:
                 }
             )
 
-        logger.info(f"[Loja do Mecânico] {url} -> HTTP {status} | cards={len(cards)} | validas={achados_url}")
+        logger.info(f"[Loja do Mecânico] {url} -> HTTP {status} | links={len(links_prod)} | validas={achados_url}")
         if len(ofertas) >= 6:
             break
 
@@ -460,7 +585,7 @@ async def buscar_loja_mecanico(session) -> list[dict]:
 
 
 # =========================
-# GARIMPO MERCADO LIVRE (TIMEOUT 65s + FALLBACK DIRETO)
+# GARIMPO MERCADO LIVRE (FALLBACK NO 500/499/0)
 # =========================
 async def buscar_mercadolivre(session) -> list[dict]:
     BeautifulSoup = DEPS["BeautifulSoup"]
@@ -469,15 +594,14 @@ async def buscar_mercadolivre(session) -> list[dict]:
     urls_vistas = set()
 
     urls_busca = [
-        "https://lista.mercadolivre.com.br/solda-inversora",
-        "https://lista.mercadolivre.com.br/compressor-de-ar",
+        "https://lista.mercadolivre.com.br/kit-ferramentas",
+        "https://lista.mercadolivre.com.br/parafusadeira-impacto",
     ]
 
     for url in urls_busca:
         status, html_doc = await fetch_html(session, url, usar_scraper_api=bool(SCRAPER_API_KEY), timeout_seg=65)
-        # Fallback direto rápido caso ScraperAPI dê timeout (HTTP 0)
-        if status == 0 and SCRAPER_API_KEY:
-            logger.info(f"[Mercado Livre] Tentando fallback direto para {url}...")
+        if status in (0, 499, 500, 502, 503) and SCRAPER_API_KEY:
+            logger.info(f"[Mercado Livre] ScraperAPI retornou HTTP {status}; tentando fallback direto em {url}...")
             status, html_doc = await fetch_html(session, url, usar_scraper_api=False, timeout_seg=15)
 
         if status != 200 or not html_doc:
@@ -546,9 +670,12 @@ async def buscar_mercadolivre(session) -> list[dict]:
 
 
 # =========================
-# GARIMPO SHOPEE
+# GARIMPO SHOPEE (OPCIONAL COM PROXY)
 # =========================
 async def buscar_shopee(session) -> list[dict]:
+    if not PROXY_URL and not SHOPEE_SCRAPER_PREMIUM:
+        return []
+
     ofertas = []
     headers_shopee = {
         "User-Agent": (
@@ -593,12 +720,6 @@ async def buscar_shopee(session) -> list[dict]:
             except Exception as exc:
                 logger.warning(f"[Shopee ScraperAPI] erro: {type(exc).__name__}: {exc}")
 
-        else:
-            status, body = await fetch_html(
-                session, api_url, usar_scraper_api=False, headers=headers_shopee, timeout_seg=15
-            )
-            logger.info(f"[Shopee Direto (sem proxy)] '{termo}' -> HTTP {status}")
-
         if status != 200 or not body:
             continue
 
@@ -632,18 +753,18 @@ async def buscar_shopee(session) -> list[dict]:
 
 
 # =========================
-# COPYWRITING + FORMATAÇÃO
+# COPYWRITING + FORMATAÇÃO (CURVA A / CURVA B)
 # =========================
 def _chamar_gemini_beneficio(titulo: str, loja: str) -> str:
     client = DEPS["genai_client"]
     if not client:
-        return "Equipamento linha profissional de alto desempenho e durabilidade para uso intensivo."
+        return "Excelente custo-benefício com alta procura e utilidade prática imediata."
 
     prompt = (
         f"Produto: {titulo}\n"
         f"Loja: {loja}\n\n"
         "Escreva EXATAMENTE 1 frase curta e direta (máximo 130 caracteres) destacando o principal "
-        "benefício técnico ou aplicação profissional deste produto.\n"
+        "benefício prático ou aplicação deste produto para o comprador.\n"
         "REGRAS RÍGIDAS:\n"
         "- NÃO inclua preço, nem nome da loja.\n"
         "- NÃO inclua links, URLs, tags HTML (<a>, <b>, <i>), nem colchetes [] ou asteriscos **.\n"
@@ -662,12 +783,14 @@ def _chamar_gemini_beneficio(titulo: str, loja: str) -> str:
     except Exception as exc:
         logger.warning(f"[Gemini] Erro ao gerar benefício (usando padrão): {exc}")
 
-    return "Equipamento linha profissional de alto desempenho e durabilidade para uso intensivo."
+    return "Excelente custo-benefício com alta procura e utilidade prática imediata."
 
 
 async def gerar_mensagem_formatada(produto: dict) -> str:
     beneficio = await asyncio.to_thread(_chamar_gemini_beneficio, produto["titulo"], produto["loja"])
     link_final = converter_link_afiliado(produto["link_afiliado"], produto["loja"])
+
+    selo = "🔥 <b>CURVA A · TICKET ALTO</b>" if produto["preco"] >= 300.0 else "⚡ <b>ACHADO DE ALTO GIRO</b>"
 
     titulo_safe = html.escape(limpar_texto_puro(produto["titulo"]))
     beneficio_safe = html.escape(limpar_texto_puro(beneficio))
@@ -675,17 +798,23 @@ async def gerar_mensagem_formatada(produto: dict) -> str:
     loja_safe = html.escape(produto["loja"])
     url_safe = html.escape(link_final, quote=True)
 
+    aviso_compliance = ""
+    if produto["loja"] == "Amazon Brasil":
+        aviso_compliance = "\n📌 <i>Preço sujeito a alteração · #publi (Associado Amazon)</i>"
+
     return (
-        f"🔥 <b>{titulo_safe}</b>\n\n"
+        f"{selo}\n"
+        f"<b>{titulo_safe}</b>\n\n"
         f"🛠️ {beneficio_safe}\n\n"
         f"💰 <b>Por apenas: {preco_safe}</b>\n"
-        f"🏪 Loja: <i>{loja_safe}</i>\n\n"
+        f"🏪 Loja: <i>{loja_safe}</i>"
+        f"{aviso_compliance}\n\n"
         f"🔗 <a href=\"{url_safe}\">Garantir oferta na {loja_safe}</a>"
     )
 
 
 # =========================
-# ENVIO TELEGRAM E CICLO COM DIVERSIFICAÇÃO
+# ENVIO TELEGRAM E CICLO
 # =========================
 async def publicar_no_telegram(mensagem_html: str) -> tuple[bool, str | None]:
     if not TELEGRAM_TOKEN:
@@ -727,15 +856,24 @@ async def executar_ciclo_ofertas(origem: str = "agendado", forcar: bool = False)
         await garantir_dependencias()
 
         async with aiohttp.ClientSession() as session:
-            ofertas_mecanico, ofertas_meli, ofertas_shopee = await asyncio.gather(
-                buscar_loja_mecanico(session),
+            ofertas_amazon, ofertas_meli, ofertas_mecanico, ofertas_shopee = await asyncio.gather(
+                buscar_amazon(session),
                 buscar_mercadolivre(session),
+                buscar_loja_mecanico(session),
                 buscar_shopee(session),
             )
 
         todas_brutas = []
-        max_len = max(len(ofertas_meli), len(ofertas_mecanico), len(ofertas_shopee), 0)
+        max_len = max(
+            len(ofertas_amazon),
+            len(ofertas_meli),
+            len(ofertas_mecanico),
+            len(ofertas_shopee),
+            0,
+        )
         for i in range(max_len):
+            if i < len(ofertas_amazon):
+                todas_brutas.append(ofertas_amazon[i])
             if i < len(ofertas_meli):
                 todas_brutas.append(ofertas_meli[i])
             if i < len(ofertas_mecanico):
@@ -781,13 +919,14 @@ async def executar_ciclo_ofertas(origem: str = "agendado", forcar: bool = False)
         chat_id_norm, _ = normalizar_canal_id(CANAL_ID_RAW)
         ESTADO["ultimo_ciclo"] = datetime.now(timezone.utc).isoformat()
         ESTADO["ultimo_resumo_lojas"] = {
-            "loja_mecanico": len(ofertas_mecanico),
+            "amazon": len(ofertas_amazon),
             "mercado_livre": len(ofertas_meli),
+            "loja_mecanico": len(ofertas_mecanico),
             "shopee": len(ofertas_shopee),
         }
         logger.info(
-            f"Ciclo ({origem}) concluído. Mecânico={len(ofertas_mecanico)}, ML={len(ofertas_meli)}, "
-            f"Shopee={len(ofertas_shopee)} | Novas={len(novas)} | Publicadas={enviadas_agora}"
+            f"Ciclo ({origem}) concluído. Amazon={len(ofertas_amazon)}, ML={len(ofertas_meli)}, "
+            f"Mecânico={len(ofertas_mecanico)}, Shopee={len(ofertas_shopee)} | Novas={len(novas)} | Publicadas={enviadas_agora}"
         )
         return {
             "ok": enviadas_agora > 0 or ultimo_erro is None,
@@ -868,6 +1007,7 @@ async def handle_status(request):
                 "canal_id_usado": chat_id_norm,
                 "gemini_ok": bool(GEMINI_API_KEY),
                 "scraper_api_ok": bool(SCRAPER_API_KEY),
+                "amazon_tag": AMAZON_TAG or None,
                 "loja_mecanico_ok": bool(extrair_codigo_mecanico(LOJA_MECANICO_ID_RAW)),
                 "meli_affiliate_ok": bool(meli_word),
                 "meli_tool_ok": bool(meli_tool),
