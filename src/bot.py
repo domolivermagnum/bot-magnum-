@@ -39,6 +39,7 @@ TICKET_CURVA_A = float(os.getenv("TICKET_CURVA_A", "300.0"))
 INTERVALO_MINUTOS = int(os.getenv("INTERVALO_MINUTOS", "60"))
 MAX_POSTS_POR_CICLO = int(os.getenv("MAX_POSTS_POR_CICLO", "3"))
 
+MAGALU_SCRAPER_ATIVO = os.getenv("MAGALU_SCRAPER_ATIVO", "false").lower() == "true"
 SHOPEE_SCRAPER_PREMIUM = os.getenv("SHOPEE_SCRAPER_PREMIUM", "false").lower() == "true"
 
 _raw_amz = os.getenv("AMAZON_TAG", "domoliver7-20").strip()
@@ -82,6 +83,10 @@ TERMOS_MECANICO = [
     "esmerilhadeira",
     "lavadora alta pressao",
     "chave catraca",
+    "gerador energia",
+    "macaco jacare",
+    "aspirador po agua",
+    "serra circular",
 ]
 
 TERMOS_MAGALU = [
@@ -91,19 +96,28 @@ TERMOS_MAGALU = [
     "esmerilhadeira",
     "smart tv",
     "furadeira impacto",
-    "microondas",
-    "compressor ar",
 ]
 
 URLS_AMAZON_ROTACAO = [
     "https://www.amazon.com.br/gp/bestsellers/hi",
-    "https://www.amazon.com.br/gp/movers-and-shakers/hi",
+    "https://www.amazon.com.br/gp/bestsellers/beauty",
     "https://www.amazon.com.br/gp/bestsellers/automotive",
     "https://www.amazon.com.br/gp/bestsellers/kitchen",
     "https://www.amazon.com.br/gp/bestsellers/electronics",
     "https://www.amazon.com.br/gp/bestsellers/computers",
     "https://www.amazon.com.br/gp/bestsellers/lawn-and-garden",
     "https://www.amazon.com.br/gp/bestsellers/appliances",
+    "https://www.amazon.com.br/gp/bestsellers/sports",
+    "https://www.amazon.com.br/gp/bestsellers/pet-supplies",
+    "https://www.amazon.com.br/gp/bestsellers/hpc",
+]
+
+ANGULOS_COPY = [
+    "Foque em potência real e resistência para quem não quer ferramenta/equipamento arriando no meio do uso.",
+    "Foque em independência e economia prática: ter o item certo resolve o problema na hora sem gastar com terceiros.",
+    "Foque em custo-benefício raro no valor à vista e durabilidade de longo prazo para casa, carro ou trabalho.",
+    "Foque em desejo imediato e padrão elevado (ótimo para uso próprio exigente ou presente marcante sem errar).",
+    "Foque em eficiência e agilidade na rotina: faz o serviço render na metade do tempo com acabamento limpo.",
 ]
 
 BeautifulSoup = None
@@ -426,6 +440,9 @@ async def raspar_amazon_br(session: ClientSession, ciclo_idx: int, urls_enviadas
 
 
 async def raspar_magalu(session: ClientSession, ciclo_idx: int) -> list[dict]:
+    if not PROXY_URL and not MAGALU_SCRAPER_ATIVO:
+        logger.info("[Magalu] Em standby (economizando créditos até proxy/API).")
+        return []
     if not MAGALU_LOJA:
         return []
 
@@ -433,7 +450,7 @@ async def raspar_magalu(session: ClientSession, ciclo_idx: int) -> list[dict]:
     termo = TERMOS_MAGALU[ciclo_idx % len(TERMOS_MAGALU)]
     url = f"https://www.magazinevoce.com.br/{MAGALU_LOJA}/busca/{quote_plus(termo)}/"
 
-    status, html_text = await fetch_html(session, url, usar_scraperapi=bool(SCRAPER_API_KEY))
+    status, html_text = await fetch_html(session, url, usar_scraperapi=bool(SCRAPER_API_KEY) and not PROXY_URL)
     if status != 200 or not html_text:
         logger.info(f"[Magalu] {url} -> HTTP {status}")
         return ofertas
@@ -446,98 +463,50 @@ async def raspar_magalu(session: ClientSession, ciclo_idx: int) -> list[dict]:
 
     vistos_pagina = set()
     validas = 0
-
-    # 1. Tentativa via JSON estruturado (__NEXT_DATA__) se presente
-    script_next = soup.find("script", id="__NEXT_DATA__")
-    if script_next and script_next.string:
-        try:
-            data = json.loads(script_next.string)
-
-            def _caminhar(obj):
-                if isinstance(obj, dict):
-                    path_val = obj.get("url") or obj.get("path") or ""
-                    title_val = obj.get("title") or obj.get("name") or ""
-                    price_obj = obj.get("price") or obj.get("prices") or {}
-                    preco_num = None
-                    if isinstance(price_obj, dict):
-                        raw_p = price_obj.get("bestPrice") or price_obj.get("cashPrice") or price_obj.get("price")
-                        if isinstance(raw_p, (int, float)):
-                            preco_num = float(raw_p)
-                        elif isinstance(raw_p, str):
-                            preco_num = parse_preco_brl_estrito(raw_p)
-                    elif isinstance(price_obj, (int, float)):
-                        preco_num = float(price_obj)
-
-                    if title_val and path_val and "/p/" in str(path_val) and preco_num and preco_num >= TICKET_MINIMO:
-                        full_u = garantir_url_vitrine_magalu(str(path_val))
-                        if full_u and full_u not in vistos_pagina:
-                            vistos_pagina.add(full_u)
-                            ofertas.append(
-                                {
-                                    "loja": "Magalu",
-                                    "titulo": limpar_titulo_produto(str(title_val))[:130],
-                                    "preco": preco_num,
-                                    "url": full_u,
-                                    "url_canonica": normalizar_url_canonica(full_u),
-                                }
-                            )
-                    for v in obj.values():
-                        _caminhar(v)
-                elif isinstance(obj, list):
-                    for it in obj:
-                        _caminhar(it)
-
-            _caminhar(data)
-            validas = len(ofertas)
-        except Exception:
-            pass
-
-    # 2. Fallback HTML direto nos cards a[href*="/p/"]
     links = soup.select('a[href*="/p/"]')
-    if not ofertas and links:
-        for a_tag in links:
-            href = a_tag.get("href", "").strip()
-            full_url = garantir_url_vitrine_magalu(href)
-            if not full_url or full_url in vistos_pagina:
-                continue
+    for a_tag in links:
+        href = a_tag.get("href", "").strip()
+        full_url = garantir_url_vitrine_magalu(href)
+        if not full_url or full_url in vistos_pagina:
+            continue
 
-            container = a_tag
-            for _ in range(5):
-                parent = container.parent
-                if parent is None:
-                    break
-                urls_no_bloco = {
-                    garantir_url_vitrine_magalu(l.get("href", ""))
-                    for l in parent.select('a[href*="/p/"]')
-                    if l.get("href")
-                }
-                urls_no_bloco.discard("")
-                if len(urls_no_bloco) > 1:
-                    break
-                container = parent
+        container = a_tag
+        for _ in range(5):
+            parent = container.parent
+            if parent is None:
+                break
+            urls_no_bloco = {
+                garantir_url_vitrine_magalu(l.get("href", ""))
+                for l in parent.select('a[href*="/p/"]')
+                if l.get("href")
+            }
+            urls_no_bloco.discard("")
+            if len(urls_no_bloco) > 1:
+                break
+            container = parent
 
-            preco = parse_preco_brl_estrito(container.get_text(" ", strip=True))
-            if not preco or preco < TICKET_MINIMO:
-                continue
+        preco = parse_preco_brl_estrito(container.get_text(" ", strip=True))
+        if not preco or preco < TICKET_MINIMO:
+            continue
 
-            titulo_el = container.select_one('h2, h3, [data-testid="product-title"]')
-            titulo = limpar_titulo_produto(titulo_el.get_text(" ", strip=True) if titulo_el else a_tag.get_text(" ", strip=True))
-            if len(titulo) < 10:
-                continue
+        titulo_el = container.select_one('h2, h3, [data-testid="product-title"]')
+        titulo = limpar_titulo_produto(titulo_el.get_text(" ", strip=True) if titulo_el else a_tag.get_text(" ", strip=True))
+        if len(titulo) < 10:
+            continue
 
-            vistos_pagina.add(full_url)
-            validas += 1
-            ofertas.append(
-                {
-                    "loja": "Magalu",
-                    "titulo": titulo[:130],
-                    "preco": preco,
-                    "url": full_url,
-                    "url_canonica": normalizar_url_canonica(full_url),
-                }
-            )
+        vistos_pagina.add(full_url)
+        validas += 1
+        ofertas.append(
+            {
+                "loja": "Magalu",
+                "titulo": titulo[:130],
+                "preco": preco,
+                "url": full_url,
+                "url_canonica": normalizar_url_canonica(full_url),
+            }
+        )
 
-    logger.info(f"[Magalu] {url} -> HTTP {status} | links={len(links)} | validas={validas} | title='{page_title[:45]}'")
+    logger.info(f"[Magalu] {url} -> HTTP {status} | links={len(links)} | validas={validas}")
     return ofertas
 
 
@@ -556,7 +525,7 @@ async def raspar_shopee(session: ClientSession) -> list[dict]:
 
 
 # ==============================================================================
-# INTELIGÊNCIA GEMINI (Curadoria de Ofertas + Copy Técnica)
+# INTELIGÊNCIA GEMINI (Curadoria de Ofertas + Copy de Alto Impacto)
 # ==============================================================================
 def distribuir_por_loja(candidatas: list[dict], limite: int) -> list[dict]:
     grupos: dict[str, list[dict]] = {}
@@ -576,18 +545,17 @@ async def curar_ofertas_com_gemini(candidatas: list[dict], limite: int) -> list[
 
     try:
         client = genai.Client(api_key=GEMINI_API_KEY)
-        # Monta amostra equilibrada entre as lojas disponíveis
         amostra = distribuir_por_loja(candidatas, 24)
         lista_txt = "\n".join(
             f"{i} | {o['loja']} | {o['titulo']} | {formatar_brl(o['preco'])}"
             for i, o in enumerate(amostra)
         )
         prompt = (
-            f"Você é o curador comercial do canal Achados Magnum (ferramentas, oficina, casa, eletrônico e utilidades).\n"
+            f"Você é o curador comercial do canal Achados Magnum (ferramentas, casa, tecnologia, automotivo, beleza e utilidades).\n"
             f"Escolha exatamente {limite} índices da lista abaixo para publicar agora.\n"
             f"Regras:\n"
-            f"- Misture obrigatoriamente as lojas disponíveis (se houver Amazon Brasil, Loja do Mecânico e Magalu, pegue 1 de cada).\n"
-            f"- Varie categorias e prefira produtos principais a acessórios simples.\n"
+            f"- Misture obrigatoriamente as lojas disponíveis (se houver mais de uma loja, pegue itens de lojas diferentes).\n"
+            f"- Varie categorias e prefira produtos fortes de alto desejo a acessórios simples.\n"
             f"- Responda APENAS um JSON com os índices escolhidos, exemplo: [0, 1, 2]\n\n"
             f"LISTA:\n{lista_txt}"
         )
@@ -615,36 +583,47 @@ async def curar_ofertas_com_gemini(candidatas: list[dict], limite: int) -> list[
     return distribuir_por_loja(candidatas, limite)
 
 
-async def gerar_gancho_tecnico(titulo: str, preco: float, loja: str) -> str:
-    fallback = "Produto selecionado de alta demanda com excelente custo-benefício à vista."
+async def gerar_gancho_impacto(titulo: str, preco: float, loja: str, idx: int) -> str:
+    fallback = "Equipamento de alta demanda filtrado no menor valor à vista — oportunidade forte antes de virar estoque."
     if not GEMINI_API_KEY:
         return fallback
+    angulo = ANGULOS_COPY[idx % len(ANGULOS_COPY)]
     try:
         client = genai.Client(api_key=GEMINI_API_KEY)
         prompt = (
-            f"Escreva EXATAMENTE 1 frase curta e direta em português (máximo 18 palavras), "
-            f"destacando a aplicação prática e o benefício técnico deste produto. "
-            f"Não mencione preço, loja, links, emojis nem HTML.\n"
-            f"Produto: {titulo} ({loja})"
+            f"Você é um copywriter afiado de ofertas para o canal Achados Magnum.\n"
+            f"Escreva 1 frase de impacto forte, direta e magnética em português (entre 12 e 22 palavras) que desperte vontade imediata de clicar.\n"
+            f"Diretriz deste post: {angulo}\n"
+            f"Proibições: NÃO use frases genéricas tipo 'oferece praticidade', NÃO cite preço, loja, links, emojis, aspas ou HTML, e NÃO invente descontos falsos.\n"
+            f"Produto: {titulo}"
         )
         resp = await asyncio.to_thread(
             client.models.generate_content,
             model=GEMINI_MODEL,
             contents=prompt,
         )
-        frase = limpar_texto_puro(resp.text or "")
-        return frase if len(frase) >= 12 else fallback
+        frase = limpar_texto_puro(resp.text or "").strip(' "\'')
+        return frase if len(frase) >= 14 else fallback
     except Exception as exc:
         logger.warning(f"Gemini hook falhou: {exc}")
         return fallback
 
 
-def montar_mensagem_telegram(oferta: dict, gancho: str) -> str:
-    selo = (
-        "🔥 <b>CURVA A · TICKET ALTO</b>"
-        if oferta["preco"] >= TICKET_CURVA_A
-        else "⚡ <b>ACHADO DE ALTO GIRO</b>"
-    )
+def montar_mensagem_telegram(oferta: dict, gancho: str, idx: int) -> str:
+    if oferta["preco"] >= TICKET_CURVA_A:
+        selos = [
+            "🔥 <b>CURVA A · PESO PESADO</b>",
+            "💎 <b>CURVA A · TICKET ALTO</b>",
+            "🎯 <b>CURVA A · ESCOLHA PRO</b>",
+        ]
+    else:
+        selos = [
+            "⚡ <b>ACHADO DE ALTO GIRO</b>",
+            "🚀 <b>GIRO RÁPIDO · OPORTUNIDADE</b>",
+            "💥 <b>RADAR MAGNUM · DESTAQUE</b>",
+        ]
+    selo = selos[idx % len(selos)]
+
     titulo_seguro = html.escape(oferta["titulo"])
     gancho_seguro = html.escape(gancho)
     loja_segura = html.escape(oferta["loja"])
@@ -654,10 +633,10 @@ def montar_mensagem_telegram(oferta: dict, gancho: str) -> str:
     return (
         f"{selo}\n"
         f"<b>{titulo_seguro}</b>\n\n"
-        f"🛠️ {gancho_seguro}\n\n"
-        f"💰 <b>Por apenas: {preco_txt}</b>\n"
-        f"🏪 Loja: {loja_segura}\n\n"
-        f"🔗 <a href=\"{url_segura}\">Garantir oferta na {loja_segura}</a>"
+        f"🎯 {gancho_seguro}\n\n"
+        f"💰 <b>À vista: {preco_txt}</b>\n"
+        f"🏪 Loja oficial: {loja_segura}\n\n"
+        f"👉 <a href=\"{url_segura}\">Ver preço e garantir na {loja_segura}</a>"
     )
 
 
@@ -683,7 +662,6 @@ async def executar_ciclo(origem: str = "agendado"):
             amz = await raspar_amazon_br(session, ciclo_idx, urls_enviadas)
             await asyncio.sleep(2)
             mec = await raspar_loja_mecanico(session, ciclo_idx)
-            await asyncio.sleep(2)
             mag = await raspar_magalu(session, ciclo_idx)
             ml = await raspar_mercado_livre(session)
             shp = await raspar_shopee(session)
@@ -705,9 +683,10 @@ async def executar_ciclo(origem: str = "agendado"):
 
         if selecionadas and TELEGRAM_TOKEN:
             bot = Bot(token=TELEGRAM_TOKEN)
-            for oferta in selecionadas:
-                gancho = await gerar_gancho_tecnico(oferta["titulo"], oferta["preco"], oferta["loja"])
-                msg = montar_mensagem_telegram(oferta, gancho)
+            for pos, oferta in enumerate(selecionadas):
+                idx_global = ciclo_idx * MAX_POSTS_POR_CICLO + pos
+                gancho = await gerar_gancho_impacto(oferta["titulo"], oferta["preco"], oferta["loja"], idx_global)
+                msg = montar_mensagem_telegram(oferta, gancho, idx_global)
                 try:
                     await bot.send_message(
                         chat_id=CANAL_ID,
