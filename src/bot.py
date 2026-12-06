@@ -101,23 +101,25 @@ TERMOS_MAGALU = [
 URLS_AMAZON_ROTACAO = [
     "https://www.amazon.com.br/gp/bestsellers/hi",
     "https://www.amazon.com.br/gp/bestsellers/beauty",
-    "https://www.amazon.com.br/gp/bestsellers/automotive",
     "https://www.amazon.com.br/gp/bestsellers/kitchen",
+    "https://www.amazon.com.br/gp/bestsellers/appliances",
+    "https://www.amazon.com.br/gp/bestsellers/home",
+    "https://www.amazon.com.br/gp/bestsellers/furniture",
     "https://www.amazon.com.br/gp/bestsellers/electronics",
     "https://www.amazon.com.br/gp/bestsellers/computers",
+    "https://www.amazon.com.br/gp/bestsellers/automotive",
     "https://www.amazon.com.br/gp/bestsellers/lawn-and-garden",
-    "https://www.amazon.com.br/gp/bestsellers/appliances",
     "https://www.amazon.com.br/gp/bestsellers/sports",
     "https://www.amazon.com.br/gp/bestsellers/pet-supplies",
     "https://www.amazon.com.br/gp/bestsellers/hpc",
 ]
 
 ANGULOS_COPY = [
-    "Foque em potência real e resistência para quem não quer ferramenta/equipamento arriando no meio do uso.",
-    "Foque em independência e economia prática: ter o item certo resolve o problema na hora sem gastar com terceiros.",
+    "Foque em potência real e resistência para quem não quer ferramenta ou aparelho arriando no meio do uso.",
+    "Foque em independência e economia prática: ter o item certo resolve o problema na hora sem depender de ninguém.",
     "Foque em custo-benefício raro no valor à vista e durabilidade de longo prazo para casa, carro ou trabalho.",
     "Foque em desejo imediato e padrão elevado (ótimo para uso próprio exigente ou presente marcante sem errar).",
-    "Foque em eficiência e agilidade na rotina: faz o serviço render na metade do tempo com acabamento limpo.",
+    "Foque em eficiência e agilidade na rotina: faz o dia render muito mais com resultado profissional.",
 ]
 
 BeautifulSoup = None
@@ -551,7 +553,7 @@ async def curar_ofertas_com_gemini(candidatas: list[dict], limite: int) -> list[
             for i, o in enumerate(amostra)
         )
         prompt = (
-            f"Você é o curador comercial do canal Achados Magnum (ferramentas, casa, tecnologia, automotivo, beleza e utilidades).\n"
+            f"Você é o curador comercial do canal Achados Magnum (casa, eletrodomésticos, ferramentas, tech, beleza, cama mesa e banho).\n"
             f"Escolha exatamente {limite} índices da lista abaixo para publicar agora.\n"
             f"Regras:\n"
             f"- Misture obrigatoriamente as lojas disponíveis (se houver mais de uma loja, pegue itens de lojas diferentes).\n"
@@ -584,7 +586,7 @@ async def curar_ofertas_com_gemini(candidatas: list[dict], limite: int) -> list[
 
 
 async def gerar_gancho_impacto(titulo: str, preco: float, loja: str, idx: int) -> str:
-    fallback = "Equipamento de alta demanda filtrado no menor valor à vista — oportunidade forte antes de virar estoque."
+    fallback = "Item de alta procura filtrado no menor valor à vista — oportunidade forte antes de virar estoque."
     if not GEMINI_API_KEY:
         return fallback
     angulo = ANGULOS_COPY[idx % len(ANGULOS_COPY)]
