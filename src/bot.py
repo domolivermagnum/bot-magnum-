@@ -30,6 +30,7 @@ RENDER_URL = os.getenv("RENDER_EXTERNAL_URL", "https://bot-magnum.onrender.com")
 
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN", "").strip()
 CANAL_ID = os.getenv("CANAL_ID", "-1005729333678").strip()
+ADMIN_CHAT_ID = os.getenv("ADMIN_CHAT_ID", "").strip()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
 
@@ -45,8 +46,10 @@ INTERVALO_DIA_MIN = int(os.getenv("INTERVALO_DIA_MIN", "30"))
 INTERVALO_MADRUGADA_MIN = int(os.getenv("INTERVALO_MADRUGADA_MIN", "90"))
 MAX_POSTS_DIA = int(os.getenv("MAX_POSTS_DIA", "2"))
 MAX_POSTS_MADRUGADA = int(os.getenv("MAX_POSTS_MADRUGADA", "1"))
-CACHE_TTL_SEGUNDOS = int(os.getenv("CACHE_TTL_SEGUNDOS", "10800"))       # 3 horas vitrine válida
-CACHE_VAZIO_TTL_SEGUNDOS = int(os.getenv("CACHE_VAZIO_TTL_SEGUNDOS", "21600"))  # 6 horas se só tiver < R$120
+PAUSA_ENTRE_POSTS_SEG = int(os.getenv("PAUSA_ENTRE_POSTS_SEG", "65"))
+ALERTA_ADMIN_COOLDOWN_SEG = int(os.getenv("ALERTA_ADMIN_COOLDOWN_SEG", "14400"))  # 4 horas
+CACHE_TTL_SEGUNDOS = int(os.getenv("CACHE_TTL_SEGUNDOS", "10800"))             # 3 horas vitrine válida
+CACHE_VAZIO_TTL_SEGUNDOS = int(os.getenv("CACHE_VAZIO_TTL_SEGUNDOS", "21600")) # 6 horas se só tiver < R$120
 MAX_CHAMADAS_SCRAPER_CICLO = int(os.getenv("MAX_CHAMADAS_SCRAPER_CICLO", "2"))
 
 MAGALU_SCRAPER_ATIVO = os.getenv("MAGALU_SCRAPER_ATIVO", "false").lower() == "true"
@@ -97,15 +100,6 @@ TERMOS_MECANICO = [
     "macaco jacare",
     "aspirador po agua",
     "serra circular",
-]
-
-TERMOS_MAGALU = [
-    "parafusadeira",
-    "lavadora alta pressao",
-    "air fryer",
-    "esmerilhadeira",
-    "smart tv",
-    "furadeira impacto",
 ]
 
 # Intercala Loja do Mecânico e Amazon na divisão de Ferramentas
@@ -193,10 +187,11 @@ _ciclo_contador = 0
 _ciclo_lock = asyncio.Lock()
 _fonte_cursor: dict[str, int] = {}
 _cache_vitrine: dict[str, tuple[float, list[dict], int]] = {}
+_ultimo_alerta_admin_ts: float = 0.0
 
 
 # ==============================================================================
-# UTILITÁRIOS DE TEXTO, PREÇO, URL, TURNO E PERSISTÊNCIA
+# UTILITÁRIOS DE TEXTO, PREÇO, DESCONTO REAL, URL E PERSISTÊNCIA
 # ==============================================================================
 def carregar_dependencias():
     global BeautifulSoup, genai, Bot
@@ -268,19 +263,6 @@ def normalizar_url_canonica(url: str) -> str:
     return urlunparse((p.scheme or "https", p.netloc.lower(), p.path.rstrip("/"), "", "", ""))
 
 
-def garantir_url_vitrine_magalu(href: str) -> str:
-    p = urlparse(urljoin("https://www.magazinevoce.com.br", href))
-    path = p.path.strip("/")
-    if path.startswith("magazine"):
-        partes = path.split("/", 1)
-        resto = partes[1] if len(partes) > 1 else ""
-    else:
-        resto = path
-    if not resto or "/p/" not in f"/{resto}":
-        return ""
-    return f"https://www.magazinevoce.com.br/{MAGALU_LOJA}/{resto}".rstrip("/") + "/"
-
-
 def parse_preco_brl_estrito(texto: str) -> float | None:
     if not texto:
         return None
@@ -308,6 +290,68 @@ def parse_preco_brl_estrito(texto: str) -> float | None:
     if not valores:
         return None
     return min(valores)
+
+
+def extrair_precos_e_desconto(
+    texto: str,
+    preco_riscado_html: float | None = None,
+    preco_forcado: float | None = None,
+) -> tuple[float | None, float | None, int]:
+    """Extrai preço atual à vista, preço antigo real (se houver) e % de desconto verificado."""
+    limpo = re.sub(
+        r"\b\d{1,2}\s*x\s*(?:de\s*)?R\$\s*[\d\.]+,\d{2}(?:\s*(?:s/|sem|com)?\s*juros)?",
+        " ",
+        texto or "",
+        flags=re.IGNORECASE,
+    )
+    limpo = re.sub(
+        r"em\s+at[eé]\s+\d{1,2}\s*x[^R\n]{0,25}R\$\s*[\d\.]+,\d{2}",
+        " ",
+        limpo,
+        flags=re.IGNORECASE,
+    )
+    encontrados = re.findall(r"R\$\s*([\d]{1,3}(?:\.[\d]{3})*,[\d]{2}|[\d]+,[\d]{2})", limpo)
+    valores = []
+    for raw in encontrados:
+        try:
+            v = float(raw.replace(".", "").replace(",", "."))
+            if v >= 50.0:
+                valores.append(v)
+        except ValueError:
+            continue
+
+    preco_atual = preco_forcado or (min(valores) if valores else None)
+    if not preco_atual:
+        return None, None, 0
+
+    preco_antigo = None
+    if preco_riscado_html and 1.10 <= (preco_riscado_html / preco_atual) <= 2.50:
+        preco_antigo = preco_riscado_html
+    else:
+        m_de = re.search(r"\bDe:?\s*R\$\s*([\d]{1,3}(?:\.[\d]{3})*,[\d]{2}|[\d]+,[\d]{2})", limpo, flags=re.IGNORECASE)
+        if m_de:
+            try:
+                v_de = float(m_de.group(1).replace(".", "").replace(",", "."))
+                if 1.10 <= (v_de / preco_atual) <= 2.50:
+                    preco_antigo = v_de
+            except ValueError:
+                pass
+        if not preco_antigo and len(valores) >= 2:
+            maior = max(valores)
+            if 1.12 <= (maior / preco_atual) <= 2.20:
+                preco_antigo = maior
+
+    desconto_pct = 0
+    if preco_antigo and preco_antigo > preco_atual:
+        desconto_pct = round((1.0 - (preco_atual / preco_antigo)) * 100)
+    else:
+        m_pct = re.search(r"\b(\d{1,2})\s*%\s*(?:off|de\s*desconto|desc)\b", texto or "", flags=re.IGNORECASE)
+        if m_pct:
+            pct_val = int(m_pct.group(1))
+            if 10 <= pct_val <= 65:
+                desconto_pct = pct_val
+
+    return preco_atual, preco_antigo, desconto_pct
 
 
 def formatar_brl(valor: float) -> str:
@@ -389,6 +433,7 @@ async def raspar_termo_mecanico(session: ClientSession, termo: str) -> tuple[lis
     soup = BeautifulSoup(html_text, "html.parser")
     links = soup.select('a[href*="/produto/"]')
     validas = 0
+    com_desconto = 0
     vistos_pagina = set()
 
     for a_tag in links:
@@ -413,8 +458,16 @@ async def raspar_termo_mecanico(session: ClientSession, termo: str) -> tuple[lis
                 break
             container = parent
 
+        preco_riscado = None
+        for sel_old in ("del", "s", "[class*='old']", "[class*='before']", "[class*='de']"):
+            el_old = container.select_one(sel_old)
+            if el_old:
+                preco_riscado = parse_preco_brl_estrito(el_old.get_text(" ", strip=True))
+                if preco_riscado:
+                    break
+
         texto_card = container.get_text(" ", strip=True)
-        preco = parse_preco_brl_estrito(texto_card)
+        preco, preco_antigo, desconto_pct = extrair_precos_e_desconto(texto_card, preco_riscado_html=preco_riscado)
         if not preco or preco < TICKET_MINIMO:
             continue
 
@@ -431,17 +484,21 @@ async def raspar_termo_mecanico(session: ClientSession, termo: str) -> tuple[lis
 
         vistos_pagina.add(full_url)
         validas += 1
+        if desconto_pct >= 10:
+            com_desconto += 1
         ofertas.append(
             {
                 "loja": "Loja do Mecânico",
                 "titulo": titulo[:130],
                 "preco": preco,
+                "preco_antigo": preco_antigo,
+                "desconto_pct": desconto_pct,
                 "url": montar_link_afiliado(full_url, "Loja do Mecânico"),
                 "url_canonica": full_url,
             }
         )
 
-    logger.info(f"[Loja do Mecânico] '{termo}' -> HTTP {status} | links={len(links)} | validas={validas}")
+    logger.info(f"[Loja do Mecânico] '{termo}' -> HTTP {status} | links={len(links)} | validas={validas} | com_desconto={com_desconto}")
     return ofertas, len(links) > 0
 
 
@@ -461,6 +518,7 @@ async def raspar_url_amazon(session: ClientSession, url: str) -> tuple[list[dict
         return ofertas, False
 
     validas = 0
+    com_desconto = 0
     vistos_pagina = set()
     for card in cards:
         a_tag = card.select_one('a[href*="/dp/"]')
@@ -473,15 +531,25 @@ async def raspar_url_amazon(session: ClientSession, url: str) -> tuple[list[dict
         if url_prod in vistos_pagina:
             continue
 
-        preco = None
-        for p_sel in ("span.a-price span.a-offscreen", "span.p13n-sc-price", "span[class*='p13n-sc-price']"):
+        preco_forcado = None
+        for p_sel in ("span.a-price:not(.a-text-price) span.a-offscreen", "span.p13n-sc-price", "span[class*='p13n-sc-price']"):
             el_p = card.select_one(p_sel)
             if el_p:
-                preco = parse_preco_brl_estrito(el_p.get_text(" ", strip=True))
-                if preco:
+                preco_forcado = parse_preco_brl_estrito(el_p.get_text(" ", strip=True))
+                if preco_forcado:
                     break
-        if not preco:
-            preco = parse_preco_brl_estrito(card.get_text(" ", strip=True))
+
+        preco_riscado = None
+        el_old = card.select_one("span.a-text-price span.a-offscreen")
+        if el_old:
+            preco_riscado = parse_preco_brl_estrito(el_old.get_text(" ", strip=True))
+
+        texto_card = card.get_text(" ", strip=True)
+        preco, preco_antigo, desconto_pct = extrair_precos_e_desconto(
+            texto_card,
+            preco_riscado_html=preco_riscado,
+            preco_forcado=preco_forcado,
+        )
         if not preco or preco < TICKET_MINIMO:
             continue
 
@@ -492,17 +560,21 @@ async def raspar_url_amazon(session: ClientSession, url: str) -> tuple[list[dict
 
         vistos_pagina.add(url_prod)
         validas += 1
+        if desconto_pct >= 10:
+            com_desconto += 1
         ofertas.append(
             {
                 "loja": "Amazon Brasil",
                 "titulo": titulo[:130],
                 "preco": preco,
+                "preco_antigo": preco_antigo,
+                "desconto_pct": desconto_pct,
                 "url": montar_link_afiliado(url_prod, "Amazon Brasil"),
                 "url_canonica": url_prod,
             }
         )
 
-    logger.info(f"[Amazon Brasil] {url} -> HTTP 200 | cards={len(cards)} | validas={validas}")
+    logger.info(f"[Amazon Brasil] {url} -> HTTP 200 | cards={len(cards)} | validas={validas} | com_desconto={com_desconto}")
     return ofertas, True
 
 
@@ -518,6 +590,19 @@ def filtrar_ineditas(itens: list[dict], urls_enviadas: set[str], titulos_enviado
         vistos.add(tk)
         novas.append(item)
     return novas
+
+
+def ordenar_por_potencial(itens: list[dict]) -> list[dict]:
+    return sorted(
+        itens,
+        key=lambda o: (
+            o.get("desconto_pct", 0) >= 15,
+            o.get("desconto_pct", 0),
+            o["preco"] >= TICKET_CURVA_A,
+            o["preco"],
+        ),
+        reverse=True,
+    )
 
 
 async def coletar_divisao(
@@ -539,7 +624,6 @@ async def coletar_divisao(
         cache_key = f"{tipo}:{valor}"
         agora = time.monotonic()
 
-        # 1. Tenta aproveitar cache da vitrine já paga (0 créditos)
         cached = _cache_vitrine.get(cache_key)
         if cached and (agora - cached[0]) < cached[2]:
             itens_cache = cached[1]
@@ -554,7 +638,6 @@ async def coletar_divisao(
                 coletadas.extend(ineditas_cache)
                 break
 
-        # 2. Se não houver cache útil, raspa gastando 1 crédito (respeitando o teto)
         if chamadas_feitas >= chamadas_restantes:
             break
 
@@ -580,15 +663,16 @@ async def coletar_divisao(
         elif pagina_ok:
             _cache_vitrine[cache_key] = (time.monotonic(), [], CACHE_VAZIO_TTL_SEGUNDOS)
 
-    return filtrar_ineditas(coletadas, urls_enviadas, titulos_enviados), chamadas_feitas
+    return ordenar_por_potencial(filtrar_ineditas(coletadas, urls_enviadas, titulos_enviados)), chamadas_feitas
 
 
 # ==============================================================================
-# INTELIGÊNCIA GEMINI (Curadoria por Divisão + Copy de Alto Impacto)
+# INTELIGÊNCIA GEMINI (Curadoria, Copy e Pauta Pronta de Vídeo)
 # ==============================================================================
 def distribuir_equilibrado(candidatas: list[dict], limite: int) -> list[dict]:
-    curva_a = [o for o in candidatas if o["preco"] >= TICKET_CURVA_A]
-    alto_giro = [o for o in candidatas if o["preco"] < TICKET_CURVA_A]
+    ordenadas = ordenar_por_potencial(candidatas)
+    curva_a = [o for o in ordenadas if o["preco"] >= TICKET_CURVA_A or o.get("desconto_pct", 0) >= 15]
+    alto_giro = [o for o in ordenadas if o not in curva_a]
     selecionadas = []
     while len(selecionadas) < limite and (curva_a or alto_giro):
         if curva_a and len(selecionadas) < limite:
@@ -599,14 +683,16 @@ def distribuir_equilibrado(candidatas: list[dict], limite: int) -> list[dict]:
 
 
 async def curar_ofertas_com_gemini(candidatas: list[dict], limite: int, divisao: dict) -> list[dict]:
-    if len(candidatas) <= limite or not GEMINI_API_KEY:
-        return distribuir_equilibrado(candidatas, limite)
+    ordenadas = ordenar_por_potencial(candidatas)
+    if len(ordenadas) <= limite or not GEMINI_API_KEY:
+        return distribuir_equilibrado(ordenadas, limite)
 
     try:
         client = genai.Client(api_key=GEMINI_API_KEY)
-        amostra = candidatas[:24]
+        amostra = ordenadas[:24]
         lista_txt = "\n".join(
             f"{i} | {o['loja']} | {o['titulo']} | {formatar_brl(o['preco'])}"
+            + (f" | -{o['desconto_pct']}% OFF" if o.get("desconto_pct", 0) >= 10 else "")
             for i, o in enumerate(amostra)
         )
         prompt = (
@@ -615,8 +701,8 @@ async def curar_ofertas_com_gemini(candidatas: list[dict], limite: int, divisao:
             f"Prioridade desta divisão: {divisao['foco_curadoria']}.\n"
             f"Escolha exatamente {limite} índices da lista abaixo para publicar agora.\n"
             f"Regras:\n"
-            f"- Dê preferência aos produtos que melhor representam a prioridade desta divisão e têm alto desejo de compra.\n"
-            f"- Se houver itens diferentes (ex.: um de ticket alto e um de alto giro), varie os tipos de produto.\n"
+            f"- Dê preferência MÁXIMA aos itens com desconto real (% OFF) e alto desejo de compra.\n"
+            f"- Varie entre item de ticket alto (Curva A) e giro rápido quando possível.\n"
             f"- Responda APENAS um JSON com os índices escolhidos, exemplo: [0, 3]\n\n"
             f"LISTA:\n{lista_txt}"
         )
@@ -641,7 +727,7 @@ async def curar_ofertas_com_gemini(candidatas: list[dict], limite: int, divisao:
     except Exception as exc:
         logger.warning(f"Curadoria Gemini falhou, usando distribuição padrão: {exc}")
 
-    return distribuir_equilibrado(candidatas, limite)
+    return distribuir_equilibrado(ordenadas, limite)
 
 
 async def gerar_gancho_impacto(titulo: str, preco: float, loja: str, divisao: dict, idx: int) -> str:
@@ -670,26 +756,122 @@ async def gerar_gancho_impacto(titulo: str, preco: float, loja: str, divisao: di
         return fallback
 
 
-def montar_mensagem_telegram(oferta: dict, gancho: str, divisao: dict) -> str:
-    tier = "🔥 CURVA A" if oferta["preco"] >= TICKET_CURVA_A else "⚡ ALTO GIRO"
-    cabecalho = f"{divisao['icone']} <b>{html.escape(divisao['nome'])} · {tier}</b>"
+async def gerar_roteiro_video_15s(oferta: dict, divisao: dict) -> str:
+    preco_txt = formatar_brl(oferta["preco"])
+    desconto_txt = f" (-{oferta['desconto_pct']}% OFF)" if oferta.get("desconto_pct", 0) >= 10 else ""
+    fallback = (
+        f"TELA: CAIU PRA {preco_txt}{desconto_txt}\n"
+        f"FALA: Olha quanto caiu isso aqui hoje em loja oficial: {oferta['titulo']} por apenas {preco_txt} à vista. "
+        f"O link direto já tá no canal Achados Magnum da minha bio.\n"
+        f"LEGENDA: Achado de hoje na {oferta['loja']} por {preco_txt} à vista! Link clicável no meu canal da bio."
+    )
+    if not GEMINI_API_KEY:
+        return fallback
+    try:
+        client = genai.Client(api_key=GEMINI_API_KEY)
+        prompt = (
+            f"Crie um Kit Rápido de Vídeo de 15 segundos (TikTok/Shorts/Reels) em português direto, sem enrolação.\n"
+            f"Produto: {oferta['titulo']}\n"
+            f"Preço à vista: {preco_txt}{desconto_txt}\n"
+            f"Loja oficial: {oferta['loja']} | Categoria: {divisao['nome']}\n"
+            f"Responda exatamente neste formato curto de 3 linhas sem markdown:\n"
+            f"TELA: (frase curta de 5 palavras para colocar gigante na tela)\n"
+            f"FALA: (texto exato de 15 segundos para ler ou jogar no Texto para Fala, mandando pro link do canal Achados Magnum na bio)\n"
+            f"LEGENDA: (1 frase + #achados #ofertas #promocao)"
+        )
+        resp = await asyncio.to_thread(
+            client.models.generate_content,
+            model=GEMINI_MODEL,
+            contents=prompt,
+        )
+        linhas = [limpar_texto_puro(l) for l in (resp.text or "").splitlines() if limpar_texto_puro(l)]
+        txt = "\n".join(linhas)
+        return txt if len(txt) >= 30 else fallback
+    except Exception as exc:
+        logger.warning(f"Gemini roteiro falhou: {exc}")
+        return fallback
 
+
+def montar_mensagem_telegram(oferta: dict, gancho: str, divisao: dict) -> str:
+    desconto_pct = oferta.get("desconto_pct", 0)
+    preco_antigo = oferta.get("preco_antigo")
+    preco_txt = formatar_brl(oferta["preco"])
+
+    if desconto_pct >= 15:
+        tier = f"🚨 QUEDA REAL (-{desconto_pct}% OFF)"
+    elif desconto_pct >= 10:
+        tier = f"💥 OFERTA -{desconto_pct}% OFF"
+    elif oferta["preco"] >= TICKET_CURVA_A:
+        tier = "🔥 CURVA A"
+    else:
+        tier = "⚡ ALTO GIRO"
+
+    if preco_antigo and desconto_pct >= 10:
+        bloco_preco = (
+            f"❌ De: <s>{formatar_brl(preco_antigo)}</s>\n"
+            f"💰 <b>Por: {preco_txt} à vista</b> (-{desconto_pct}%)"
+        )
+    elif desconto_pct >= 10:
+        bloco_preco = f"💰 <b>À vista: {preco_txt}</b> (-{desconto_pct}% OFF)"
+    else:
+        bloco_preco = f"💰 <b>À vista: {preco_txt}</b>"
+
+    tag_div = html.escape(divisao["hashtag"])
+    nome_div = html.escape(divisao["nome"])
     titulo_seguro = html.escape(oferta["titulo"])
     gancho_seguro = html.escape(gancho)
     loja_segura = html.escape(oferta["loja"])
+    loja_upper = html.escape(oferta["loja"].upper())
     url_segura = html.escape(oferta["url"], quote=True)
-    preco_txt = formatar_brl(oferta["preco"])
-    tag_div = html.escape(divisao["hashtag"])
 
     return (
-        f"{cabecalho}\n"
+        f"━━━━━━━━━━━━━━━━━━\n"
+        f"{divisao['icone']} <b>{nome_div}</b>\n"
+        f"<b>{tier}</b>  ·  {tag_div}\n"
+        f"━━━━━━━━━━━━━━━━━━\n\n"
         f"<b>{titulo_seguro}</b>\n\n"
-        f"🎯 {gancho_seguro}\n\n"
-        f"💰 <b>À vista: {preco_txt}</b>\n"
+        f"🎯 <i>{gancho_seguro}</i>\n\n"
+        f"{bloco_preco}\n"
         f"🏪 Loja oficial: {loja_segura}\n\n"
-        f"👉 <a href=\"{url_segura}\">Ver preço e garantir na {loja_segura}</a>\n\n"
-        f"{tag_div} #AchadosMagnum"
+        f"👉 <a href=\"{url_segura}\"><b>VER OFERTA NA {loja_upper}</b></a>\n\n"
+        f"━━━━━━━━━━━━━━━━━━"
     )
+
+
+async def enviar_pauta_video_admin(bot, oferta: dict, divisao: dict):
+    global _ultimo_alerta_admin_ts
+    if not ADMIN_CHAT_ID:
+        return
+    agora = time.monotonic()
+    if _ultimo_alerta_admin_ts > 0 and (agora - _ultimo_alerta_admin_ts) < ALERTA_ADMIN_COOLDOWN_SEG:
+        return
+    if oferta.get("desconto_pct", 0) < 15 and oferta["preco"] < TICKET_CURVA_A:
+        return
+
+    roteiro = await gerar_roteiro_video_15s(oferta, divisao)
+    motivo = (
+        f"Desconto real de -{oferta['desconto_pct']}% OFF"
+        if oferta.get("desconto_pct", 0) >= 15
+        else f"Curva A de alto apelo ({formatar_brl(oferta['preco'])})"
+    )
+    msg_admin = (
+        f"🎬 <b>PAUTA PRONTA PARA VÍDEO (15s)</b>\n"
+        f"📌 Motivo: <b>{html.escape(motivo)}</b>\n"
+        f"📦 {html.escape(oferta['titulo'])}\n"
+        f"🔗 <a href=\"{html.escape(oferta['url'], quote=True)}\">Abrir oferta para tirar print</a>\n\n"
+        f"<code>{html.escape(roteiro)}</code>"
+    )
+    try:
+        await bot.send_message(
+            chat_id=ADMIN_CHAT_ID,
+            text=msg_admin,
+            parse_mode="HTML",
+            disable_web_page_preview=True,
+        )
+        _ultimo_alerta_admin_ts = agora
+        logger.info(f"[Pauta Admin] Enviada pauta de vídeo para ADMIN_CHAT_ID ({motivo}).")
+    except Exception as exc:
+        logger.warning(f"[Pauta Admin] Não foi possível enviar no privado (dê /start no seu bot): {exc}")
 
 
 # ==============================================================================
@@ -733,6 +915,7 @@ async def executar_ciclo(origem: str = "agendado", limite_posts: int = 2, turno:
 
         selecionadas = await curar_ofertas_com_gemini(novas, limite_posts, divisao_ativa)
         publicadas = 0
+        melhor_publicada = None
 
         if selecionadas and TELEGRAM_TOKEN:
             bot = Bot(token=TELEGRAM_TOKEN)
@@ -756,11 +939,21 @@ async def executar_ciclo(origem: str = "agendado", limite_posts: int = 2, turno:
                     hist["urls"].append(oferta["url_canonica"])
                     hist["titulos"].append(normalizar_titulo_chave(oferta["titulo"]))
                     publicadas += 1
-                    await asyncio.sleep(2)
+                    salvar_historico(hist)
+
+                    if melhor_publicada is None or (
+                        (oferta.get("desconto_pct", 0), oferta["preco"])
+                        > (melhor_publicada.get("desconto_pct", 0), melhor_publicada["preco"])
+                    ):
+                        melhor_publicada = oferta
+
+                    if pos < len(selecionadas) - 1:
+                        await asyncio.sleep(PAUSA_ENTRE_POSTS_SEG)
                 except Exception as exc:
                     logger.error(f"Erro ao enviar no Telegram: {exc}")
 
-            salvar_historico(hist)
+            if melhor_publicada and "DIA" in turno:
+                await enviar_pauta_video_admin(bot, melhor_publicada, divisao_ativa)
 
         logger.info(
             f"Ciclo ({origem} | {turno}) | Divisão={divisao_ativa['id']} | "
