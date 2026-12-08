@@ -37,8 +37,9 @@ GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
 SCRAPER_API_KEY = os.getenv("SCRAPER_API_KEY", "").strip()
 PROXY_URL = os.getenv("PROXY_URL", "").strip() or None
 
-TICKET_MINIMO = float(os.getenv("TICKET_MINIMO", "120.0"))
-TICKET_CURVA_A = float(os.getenv("TICKET_CURVA_A", "300.0"))
+# R$ 59 libera campeões de giro rápido (creatina, fone, jogo de chaves, aparador) sem lixo barato
+TICKET_MINIMO = float(os.getenv("TICKET_MINIMO", "59.0"))
+TICKET_CURVA_A = float(os.getenv("TICKET_CURVA_A", "280.0"))
 
 # Ritmo inteligente (Horário de Brasília UTC-3)
 BRT_TZ = timezone(timedelta(hours=-3))
@@ -49,11 +50,8 @@ MAX_POSTS_MADRUGADA = int(os.getenv("MAX_POSTS_MADRUGADA", "1"))
 PAUSA_ENTRE_POSTS_SEG = int(os.getenv("PAUSA_ENTRE_POSTS_SEG", "65"))
 ALERTA_ADMIN_COOLDOWN_SEG = int(os.getenv("ALERTA_ADMIN_COOLDOWN_SEG", "14400"))  # 4 horas
 CACHE_TTL_SEGUNDOS = int(os.getenv("CACHE_TTL_SEGUNDOS", "10800"))             # 3 horas vitrine válida
-CACHE_VAZIO_TTL_SEGUNDOS = int(os.getenv("CACHE_VAZIO_TTL_SEGUNDOS", "21600")) # 6 horas se só tiver < R$120
+CACHE_VAZIO_TTL_SEGUNDOS = int(os.getenv("CACHE_VAZIO_TTL_SEGUNDOS", "21600")) # 6 horas se sem itens válidos
 MAX_CHAMADAS_SCRAPER_CICLO = int(os.getenv("MAX_CHAMADAS_SCRAPER_CICLO", "2"))
-
-MAGALU_SCRAPER_ATIVO = os.getenv("MAGALU_SCRAPER_ATIVO", "false").lower() == "true"
-SHOPEE_SCRAPER_PREMIUM = os.getenv("SHOPEE_SCRAPER_PREMIUM", "false").lower() == "true"
 
 _raw_amz = os.getenv("AMAZON_TAG", "domoliver7-20").strip()
 AMAZON_TAG = _raw_amz.split()[0] if _raw_amz else "domoliver7-20"
@@ -67,10 +65,6 @@ if "parceiro=" in _raw_mec:
     LOJA_MECANICO_ID = _qs.get("parceiro", _raw_mec)
 else:
     LOJA_MECANICO_ID = _raw_mec
-
-MAGALU_LOJA = os.getenv("MAGALU_LOJA", "magazinein_33035").strip().strip("/")
-if "/" in MAGALU_LOJA:
-    MAGALU_LOJA = [p for p in urlparse(MAGALU_LOJA).path.split("/") if p][0] if "http" in MAGALU_LOJA else MAGALU_LOJA.split("/")[-1]
 
 SHOPEE_AFFILIATE_ID = (
     os.getenv("SHOPEE_AFFILIATE_ID", "").strip()
@@ -100,14 +94,20 @@ TERMOS_MECANICO = [
     "macaco jacare",
     "aspirador po agua",
     "serra circular",
+    "nivel laser",
+    "multimetro",
 ]
 
-# Intercala Loja do Mecânico e Amazon na divisão de Ferramentas
+# Intercala Loja do Mecânico e buscas/bestsellers da Amazon na divisão de Ferramentas & Auto
 _FONTES_FERRAMENTAS = []
 _amz_ferr = [
+    "https://www.amazon.com.br/s?k=parafusadeira+furadeira+bosch+makita+dewalt&s=exact-aware-popularity-rank",
+    "https://www.amazon.com.br/s?k=jogo+ferramentas+chave+catraca+soquete&s=exact-aware-popularity-rank",
+    "https://www.amazon.com.br/s?k=lavadora+alta+pressao+wap+karcher&s=exact-aware-popularity-rank",
+    "https://www.amazon.com.br/s?k=aspirador+portatil+carro+calibrador+pneu&s=exact-aware-popularity-rank",
     "https://www.amazon.com.br/gp/bestsellers/hi",
     "https://www.amazon.com.br/gp/bestsellers/automotive",
-    "https://www.amazon.com.br/gp/bestsellers/lawn-and-garden",
+    "https://www.amazon.com.br/gp/bestsellers/hi?pg=2",
 ]
 for _i, _termo in enumerate(TERMOS_MECANICO):
     _FONTES_FERRAMENTAS.append(("mecanico", _termo))
@@ -116,10 +116,10 @@ for _i, _termo in enumerate(TERMOS_MECANICO):
 DIVISOES = [
     {
         "id": "ferramentas",
-        "nome": "DIVISÃO FERRAMENTAS & OFICINA",
+        "nome": "DIVISÃO FERRAMENTAS & CARRO",
         "icone": "🔧",
         "hashtag": "#Ferramentas",
-        "foco_curadoria": "ferramentas elétricas, jogos de chaves, solda, compressores, oficina e automotivo",
+        "foco_curadoria": "ferramentas elétricas, jogos de chaves, lavadora de alta pressão, solda, compressores e acessórios automotivos",
         "fontes": _FONTES_FERRAMENTAS,
     },
     {
@@ -127,47 +127,69 @@ DIVISOES = [
         "nome": "DIVISÃO ELETRO & COZINHA",
         "icone": "🍳",
         "hashtag": "#Eletrodomesticos",
-        "foco_curadoria": "fogões, geladeiras, airfryers, liquidificadores, cafeteiras e eletrodomésticos fortes",
+        "foco_curadoria": "air fryer, jogo de panelas Tramontina, cafeteira, ventilador, liquidificador, aspirador e garrafa térmica",
         "fontes": [
-            ("amazon", "https://www.amazon.com.br/gp/bestsellers/appliances"),
+            ("amazon", "https://www.amazon.com.br/s?k=air+fryer+mondial+arno+philips&s=exact-aware-popularity-rank"),
+            ("amazon", "https://www.amazon.com.br/s?k=jogo+panelas+tramontina+brinox&s=exact-aware-popularity-rank"),
             ("amazon", "https://www.amazon.com.br/gp/bestsellers/kitchen"),
+            ("amazon", "https://www.amazon.com.br/s?k=cafeteira+eletrica+nespresso+dolce+gusto&s=exact-aware-popularity-rank"),
+            ("amazon", "https://www.amazon.com.br/s?k=ventilador+liquidificador+mondial+arno&s=exact-aware-popularity-rank"),
+            ("amazon", "https://www.amazon.com.br/gp/bestsellers/appliances"),
+            ("amazon", "https://www.amazon.com.br/s?k=aspirador+po+vertical+robo+wap&s=exact-aware-popularity-rank"),
+            ("amazon", "https://www.amazon.com.br/s?k=garrafa+termica+stanley+termolar+panela+pressao&s=exact-aware-popularity-rank"),
+            ("amazon", "https://www.amazon.com.br/gp/bestsellers/kitchen?pg=2"),
         ],
     },
     {
         "id": "beleza",
-        "nome": "DIVISÃO PERFUMES & BELEZA",
+        "nome": "DIVISÃO CUIDADOS & BELEZA",
         "icone": "✨",
-        "hashtag": "#Perfumes",
-        "foco_curadoria": "perfumes, fragrâncias, secadores de cabelo, chapinhas, kits capilares profissionais e cuidados pessoais premium",
+        "hashtag": "#CuidadosPessoais",
+        "foco_curadoria": "aparadores de barba, máquinas de cabelo, secadores, perfumes, cuidados pessoais e recompra de alta saída",
         "fontes": [
-            ("amazon", "https://www.amazon.com.br/gp/bestsellers/beauty/16754347011"),
-            ("amazon", "https://www.amazon.com.br/gp/bestsellers/beauty/16754346011"),
-            ("amazon", "https://www.amazon.com.br/gp/bestsellers/beauty/16754344011"),
+            ("amazon", "https://www.amazon.com.br/s?k=barbeador+aparador+pelos+philips+oneblade&s=exact-aware-popularity-rank"),
             ("amazon", "https://www.amazon.com.br/gp/bestsellers/hpc"),
+            ("amazon", "https://www.amazon.com.br/gp/bestsellers/beauty/16754347011"),
+            ("amazon", "https://www.amazon.com.br/s?k=secador+cabelo+escova+secadora+taiff+mondial&s=exact-aware-popularity-rank"),
+            ("amazon", "https://www.amazon.com.br/s?k=perfume+masculino+feminino+importado+original&s=exact-aware-popularity-rank"),
+            ("amazon", "https://www.amazon.com.br/gp/bestsellers/beauty/16754346011"),
+            ("amazon", "https://www.amazon.com.br/gp/bestsellers/hpc?pg=2"),
         ],
     },
     {
         "id": "tech",
-        "nome": "DIVISÃO TECH & INFORMÁTICA",
+        "nome": "DIVISÃO TECH & CELULAR",
         "icone": "💻",
         "hashtag": "#Tech",
-        "foco_curadoria": "TVs, notebooks, monitores, computadores, SSDs, periféricos e eletrônicos desejados",
+        "foco_curadoria": "fones bluetooth, caixa de som JBL, smartwatch, câmera Wi-Fi, power bank, Alexa, SSDs e periféricos",
         "fontes": [
-            ("amazon", "https://www.amazon.com.br/gp/bestsellers/computers"),
+            ("amazon", "https://www.amazon.com.br/s?k=fone+bluetooth+jbl+qcy+anker&s=exact-aware-popularity-rank"),
+            ("amazon", "https://www.amazon.com.br/s?k=caixa+som+bluetooth+jbl+smartwatch+xiaomi&s=exact-aware-popularity-rank"),
             ("amazon", "https://www.amazon.com.br/gp/bestsellers/electronics"),
+            ("amazon", "https://www.amazon.com.br/s?k=camera+seguranca+wifi+intelbras+tplink&s=exact-aware-popularity-rank"),
+            ("amazon", "https://www.amazon.com.br/s?k=power+bank+carregador+turbo+anker+baseus&s=exact-aware-popularity-rank"),
+            ("amazon", "https://www.amazon.com.br/gp/bestsellers/computers"),
+            ("amazon", "https://www.amazon.com.br/s?k=lampada+tomada+inteligente+alexa+echo&s=exact-aware-popularity-rank"),
+            ("amazon", "https://www.amazon.com.br/s?k=ssd+mouse+teclado+sem+fio+logitech&s=exact-aware-popularity-rank"),
+            ("amazon", "https://www.amazon.com.br/gp/bestsellers/electronics?pg=2"),
         ],
     },
     {
         "id": "casa",
-        "nome": "DIVISÃO CASA, MESA & BANHO",
+        "nome": "DIVISÃO CASA, ESPORTE & PET",
         "icone": "🏠",
         "hashtag": "#Casa",
-        "foco_curadoria": "jogos de cama mesa e banho, organização, móveis, utilidades domésticas e esporte",
+        "foco_curadoria": "creatina e whey de marca, cama mesa e banho, organização, mop giratório, mochilas e itens pet",
         "fontes": [
-            ("amazon", "https://www.amazon.com.br/gp/bestsellers/home"),
-            ("amazon", "https://www.amazon.com.br/gp/bestsellers/furniture"),
+            ("amazon", "https://www.amazon.com.br/s?k=creatina+whey+protein+max+titanium+integralmedica&s=exact-aware-popularity-rank"),
+            ("amazon", "https://www.amazon.com.br/s?k=jogo+lencol+casal+travesseiro+nasa+toalha+banho&s=exact-aware-popularity-rank"),
             ("amazon", "https://www.amazon.com.br/gp/bestsellers/sports"),
+            ("amazon", "https://www.amazon.com.br/s?k=mop+giratorio+kit+potes+hermeticos+organizadores&s=exact-aware-popularity-rank"),
+            ("amazon", "https://www.amazon.com.br/gp/bestsellers/home"),
+            ("amazon", "https://www.amazon.com.br/s?k=mochila+impermeavel+notebook+garrafa+esportiva&s=exact-aware-popularity-rank"),
             ("amazon", "https://www.amazon.com.br/gp/bestsellers/pet-supplies"),
+            ("amazon", "https://www.amazon.com.br/gp/bestsellers/furniture"),
+            ("amazon", "https://www.amazon.com.br/gp/bestsellers/sports?pg=2"),
         ],
     },
 ]
@@ -183,7 +205,10 @@ ANGULOS_COPY = [
 BeautifulSoup = None
 genai = None
 Bot = None
-_ciclo_contador = 0
+
+# Seed baseada no relógio impede o robô de recomeçar do índice 0 após cada deploy no Render
+_boot_seed = int(time.time() // 1800)
+_ciclo_contador = _boot_seed
 _ciclo_lock = asyncio.Lock()
 _fonte_cursor: dict[str, int] = {}
 _cache_vitrine: dict[str, tuple[float, list[dict], int]] = {}
@@ -218,8 +243,8 @@ def carregar_historico() -> dict:
         try:
             data = json.loads(HISTORICO_PATH.read_text(encoding="utf-8"))
             return {
-                "urls": list(data.get("urls", []))[-1500:],
-                "titulos": list(data.get("titulos", []))[-1500:],
+                "urls": list(data.get("urls", []))[-2000:],
+                "titulos": list(data.get("titulos", []))[-2000:],
             }
         except Exception:
             pass
@@ -229,8 +254,8 @@ def carregar_historico() -> dict:
 def salvar_historico(hist: dict):
     try:
         payload = {
-            "urls": hist["urls"][-1500:],
-            "titulos": hist["titulos"][-1500:],
+            "urls": hist["urls"][-2000:],
+            "titulos": hist["titulos"][-2000:],
         }
         HISTORICO_PATH.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     except Exception as exc:
@@ -270,8 +295,16 @@ def limpar_nome_falado(titulo: str, max_palavras: int = 3) -> str:
 
 
 def normalizar_titulo_chave(titulo: str) -> str:
-    limpo = re.sub(r"[^a-z0-9]", "", limpar_titulo_produto(titulo).lower())
-    return limpo[:65]
+    """Padroniza o nome removendo voltagem e cores para evitar irmãos gêmeos (110V x 220V)."""
+    t = limpar_titulo_produto(titulo).lower()
+    t = re.sub(r"\b(?:110v|127v|220v|bivolt|110/220v|127/220v)\b", " ", t)
+    t = re.sub(
+        r"\b(?:preto|preta|branco|branca|azul|vermelho|vermelha|cinza|prata|inox|amarelo|amarela|verde|rosa|dourado|laranja)\b",
+        " ",
+        t,
+    )
+    limpo = re.sub(r"[^a-z0-9]", "", t)
+    return limpo[:50]
 
 
 def normalizar_url_canonica(url: str) -> str:
@@ -299,7 +332,7 @@ def parse_preco_brl_estrito(texto: str) -> float | None:
     for raw in encontrados:
         try:
             v = float(raw.replace(".", "").replace(",", "."))
-            if v >= 50.0:
+            if v >= 40.0:
                 valores.append(v)
         except ValueError:
             continue
@@ -331,7 +364,7 @@ def extrair_precos_e_desconto(
     for raw in encontrados:
         try:
             v = float(raw.replace(".", "").replace(",", "."))
-            if v >= 50.0:
+            if v >= 40.0:
                 valores.append(v)
         except ValueError:
             continue
@@ -537,6 +570,8 @@ async def raspar_url_amazon(session: ClientSession, url: str) -> tuple[list[dict
     com_desconto = 0
     vistos_pagina = set()
     for card in cards:
+        if "AdHolder" in (card.get("class") or []):
+            continue
         a_tag = card.select_one('a[href*="/dp/"]')
         if not a_tag:
             continue
@@ -569,8 +604,17 @@ async def raspar_url_amazon(session: ClientSession, url: str) -> tuple[list[dict
         if not preco or preco < TICKET_MINIMO:
             continue
 
-        titulo_el = card.select_one("h2, ._cDEzb_p13n-sc-css-line-clamp-3_g3dy1, span.a-size-base-plus")
+        titulo_el = (
+            card.select_one("a[href*='/dp/'] h2")
+            or card.select_one("h2 a")
+            or card.select_one("._cDEzb_p13n-sc-css-line-clamp-3_g3dy1")
+            or card.select_one("h2 span.a-text-normal")
+            or card.select_one("h2")
+            or card.select_one("span.a-size-base-plus")
+        )
         titulo = limpar_titulo_produto(titulo_el.get_text(" ", strip=True) if titulo_el else a_tag.get_text(" ", strip=True))
+        if len(titulo) < 10:
+            titulo = limpar_titulo_produto(a_tag.get_text(" ", strip=True))
         if len(titulo) < 10:
             continue
 
@@ -613,6 +657,7 @@ def ordenar_por_potencial(itens: list[dict]) -> list[dict]:
         itens,
         key=lambda o: (
             o.get("desconto_pct", 0) >= 15,
+            o.get("desconto_pct", 0) >= 10,
             o.get("desconto_pct", 0),
             o["preco"] >= TICKET_CURVA_A,
             o["preco"],
@@ -630,7 +675,9 @@ async def coletar_divisao(
 ) -> tuple[list[dict], int]:
     fontes = divisao["fontes"]
     total_fontes = len(fontes)
-    start_pos = _fonte_cursor.get(divisao["id"], 0)
+    if divisao["id"] not in _fonte_cursor:
+        _fonte_cursor[divisao["id"]] = _boot_seed % total_fontes
+    start_pos = _fonte_cursor[divisao["id"]]
     coletadas: list[dict] = []
     chamadas_feitas = 0
 
@@ -685,16 +732,35 @@ async def coletar_divisao(
 # ==============================================================================
 # INTELIGÊNCIA GEMINI (Curadoria, Copy Persuasiva e Kit 15s com Leve Humor)
 # ==============================================================================
+def prefixo_produto(titulo: str) -> str:
+    palavras = [p.lower() for p in re.findall(r"[a-zA-ZÀ-ÿ0-9]+", titulo) if len(p) >= 3]
+    return " ".join(palavras[:2])
+
+
 def distribuir_equilibrado(candidatas: list[dict], limite: int) -> list[dict]:
     ordenadas = ordenar_por_potencial(candidatas)
     curva_a = [o for o in ordenadas if o["preco"] >= TICKET_CURVA_A or o.get("desconto_pct", 0) >= 15]
     alto_giro = [o for o in ordenadas if o not in curva_a]
     selecionadas = []
+    prefixos_usados = set()
+
+    def tentar_pegar(fila: list[dict]) -> bool:
+        for idx, item in enumerate(fila):
+            pref = prefixo_produto(item["titulo"])
+            if pref not in prefixos_usados:
+                prefixos_usados.add(pref)
+                selecionadas.append(fila.pop(idx))
+                return True
+        if fila:
+            selecionadas.append(fila.pop(0))
+            return True
+        return False
+
     while len(selecionadas) < limite and (curva_a or alto_giro):
         if curva_a and len(selecionadas) < limite:
-            selecionadas.append(curva_a.pop(0))
+            tentar_pegar(curva_a)
         if alto_giro and len(selecionadas) < limite:
-            selecionadas.append(alto_giro.pop(0))
+            tentar_pegar(alto_giro)
     return selecionadas
 
 
@@ -717,9 +783,10 @@ async def curar_ofertas_com_gemini(candidatas: list[dict], limite: int, divisao:
             f"Prioridade desta divisão: {divisao['foco_curadoria']}.\n"
             f"Escolha exatamente {limite} índices da lista abaixo para publicar agora.\n"
             f"Regras:\n"
-            f"- Dê preferência MÁXIMA aos itens com desconto real (% OFF) e alto desejo de compra.\n"
-            f"- Varie entre item de ticket alto (Curva A) e giro rápido quando possível.\n"
-            f"- Responda APENAS um JSON com os índices escolhidos, exemplo: [0, 3]\n\n"
+            f"- Dê preferência MÁXIMA aos itens com desconto real (% OFF) e campeões de desejo popular.\n"
+            f"- NUNCA escolha 2 produtos parecidos ou da mesma marca na mesma rodada (varie tipos!).\n"
+            f"- Misture 1 item de valor maior/desconto forte com 1 de giro rápido (R$ 59 a R$ 220) quando houver.\n"
+            f"- Responda APENAS um JSON com os índices escolhidos, exemplo: [0, 5]\n\n"
             f"LISTA:\n{lista_txt}"
         )
         resp = await asyncio.to_thread(
