@@ -253,9 +253,20 @@ def limpar_titulo_produto(titulo: str) -> str:
     return t.strip(" -|·")
 
 
-def nome_curto_produto(titulo: str, max_palavras: int = 5) -> str:
-    palavras = [p for p in limpar_titulo_produto(titulo).split() if p]
-    return " ".join(palavras[:max_palavras])
+def limpar_nome_falado(titulo: str, max_palavras: int = 3) -> str:
+    """Remove especificações técnicas (watts, voltagem, polegadas, códigos) para soar natural na fala."""
+    t = limpar_titulo_produto(titulo)
+    t = re.sub(r"\b\d+(?:[.,/]\d+)*\s*(?:pol|w|v|ml|l|g|kg|rpm|bar|psi|mm|cm|m|mah|gb|tb|hz)\b", " ", t, flags=re.IGNORECASE)
+    t = re.sub(r"\b(?:110v|127v|220v|bivolt|edp|edt|pro|max|plus)\b", " ", t, flags=re.IGNORECASE)
+    palavras = [p for p in re.split(r"[\s\-–/|,]+", t) if len(p) >= 2 and not p.isdigit()]
+    limpas = []
+    for p in palavras:
+        if re.match(r"^[A-Z]{2,}\d+$", p) or re.match(r"^\d+[A-Z]+$", p):
+            continue
+        limpas.append(p)
+        if len(limpas) >= max_palavras:
+            break
+    return " ".join(limpas) if limpas else " ".join(limpar_titulo_produto(titulo).split()[:3])
 
 
 def normalizar_titulo_chave(titulo: str) -> str:
@@ -739,7 +750,7 @@ async def gerar_gancho_impacto(oferta: dict, divisao: dict, idx: int) -> str:
     titulo = oferta["titulo"]
     preco = oferta["preco"]
     desconto_pct = oferta.get("desconto_pct", 0)
-    curto = nome_curto_produto(titulo, 4)
+    curto = limpar_nome_falado(titulo, 3)
 
     if desconto_pct >= 15:
         fallback = f"Baixou {desconto_pct}% de verdade — oportunidade rara de garantir {curto} antes que o estoque gire e volte ao preço cheio."
@@ -782,36 +793,37 @@ async def gerar_gancho_impacto(oferta: dict, divisao: dict, idx: int) -> str:
 
 async def gerar_roteiro_video_15s(oferta: dict, divisao: dict) -> dict[str, str]:
     preco_txt = formatar_brl(oferta["preco"])
+    preco_inteiro = f"R$ {int(oferta['preco']):,}".replace(",", ".")
     preco_antigo = oferta.get("preco_antigo")
     desconto_pct = oferta.get("desconto_pct", 0)
-    curto = nome_curto_produto(oferta["titulo"], 5)
+    curto_falado = limpar_nome_falado(oferta["titulo"], 3)
     tag_div_clean = divisao["hashtag"].lower()
 
     if preco_antigo and desconto_pct >= 10:
         economia = formatar_brl(preco_antigo - oferta["preco"])
-        tela_fb = f"CAIU {desconto_pct}%! DE {formatar_brl(preco_antigo)} POR {preco_txt}"
+        tela_fb = f"{curto_falado.upper()} CAIU {desconto_pct}% ({preco_inteiro}!)"
         fala_fb = (
-            f"Olha o tombo de preço que acabou de cair na {oferta['loja']}: {curto} baixou {economia} e saiu por {preco_txt} à vista. "
-            f"Não sei até que horas segura. O link direto já tá no meu canal do Telegram — clica aqui na minha bio agora!"
+            f"Olha essa {curto_falado} que baixou {economia} hoje na {oferta['loja']} e saiu por {preco_txt} à vista. "
+            f"O link oficial já tá lá dentro do nosso canal do Telegram — deixei tudo explicado no primeiro comentário e o link fixado no topo da bio!"
         )
         com_fb = (
-            f"👇 O link direto da {curto} (economizando {economia} hoje) já tá no Telegram oficial! "
-            f"Clica na minha foto e entra pelo link azul da bio ⚡"
+            f"👇 Quer o link oficial dessa {curto_falado} (economizando {economia})? "
+            f"Clica na minha foto e entra pelo link azul do canal fixado no topo da bio — a oferta já tá lá dentro! ⚡"
         )
     else:
-        tela_fb = f"{curto.upper()} POR {preco_txt} À VISTA"
+        tela_fb = f"{curto_falado.upper()} POR {preco_inteiro}!"
         fala_fb = (
-            f"Se você tava esperando baixar pra pegar {curto}, olha esse valor na {oferta['loja']}: {preco_txt} à vista. "
-            f"Pra não perder o link oficial, já deixei tudo pronto no meu canal do Telegram — clica aqui na bio!"
+            f"Olha essa {curto_falado} que apareceu por {preco_txt} à vista na {oferta['loja']}. "
+            f"O link oficial dela já tá dentro do nosso canal do Telegram — confere no primeiro comentário e entra pelo link fixado no topo da bio!"
         )
         com_fb = (
-            f"👇 O link direto da {curto} por {preco_txt} + as quedas de hoje já estão no Telegram oficial! "
-            f"Clica na minha foto e entra pelo link azul da bio ⚡"
+            f"👇 Quer o link oficial dessa {curto_falado} por {preco_txt}? "
+            f"Clica na minha foto e entra pelo link azul do canal fixado no topo da bio — já tá postado lá dentro! ⚡"
         )
 
     legenda_fb = (
-        f"Achado de hoje na {oferta['loja']}: {curto} por {preco_txt} à vista! "
-        f"Link direto no canal da minha bio 👆 #achados #ofertas #promocao {tag_div_clean}"
+        f"Achado de hoje na {oferta['loja']}: {curto_falado} por {preco_txt} à vista! "
+        f"O link da oferta tá no canal do Telegram (link fixado no topo da bio + 1º comentário) 👆 #achados #ofertas #promocao {tag_div_clean}"
     )
 
     fallback = {
@@ -830,20 +842,23 @@ async def gerar_roteiro_video_15s(oferta: dict, divisao: dict) -> dict[str, str]
         else f"{preco_txt} à vista" + (f" (-{desconto_pct}% OFF)" if desconto_pct >= 10 else "")
     )
 
+    raw = ""
     try:
         client = genai.Client(api_key=GEMINI_API_KEY)
         prompt = (
-            f"Você é estrategista viral de TikTok, Reels e YouTube Shorts para o canal Achados Magnum.\n"
-            f"Crie um kit completo 100% personalizado para ESTE produto, usando gatilhos de retenção nos 2 primeiros segundos, choque de valor e CTA para clicar na bio.\n"
-            f"Produto: {oferta['titulo']}\n"
+            f"Você é roteirista especialista em conversão para TikTok, Reels e Shorts do canal Achados Magnum.\n"
+            f"Crie um kit 100% natural, humano e persuasivo para ESTE produto (NUNCA copie código técnico como '4.1/2POL', '710W', 'GWS 700', '220V' na fala — use só o nome popular curto, ex: 'Esmerilhadeira Bosch' ou 'Air Fryer Mondial').\n"
+            f"REGRA DE OURO DA CONVERSÃO: O link clicável do CANAL Achados Magnum já está fixado no topo da bio do criador (e lá dentro do canal estão os links das ofertas). Na fala, oriente olhar o 1º comentário e entrar pelo link fixado no topo da bio. No 1º comentário fixado, instrua tocar na foto do perfil e clicar no link azul fixado no topo da bio.\n\n"
+            f"Produto original: {oferta['titulo']}\n"
+            f"Nome popular curto sugerido: {curto_falado}\n"
             f"Valor: {desconto_info}\n"
             f"Loja oficial: {oferta['loja']} | Categoria: {divisao['nome']}\n\n"
-            f"Responda APENAS um JSON válido com exatamente estas 4 chaves:\n"
+            f"Responda APENAS um JSON puro válido com exatamente estas 4 chaves (sem texto fora do JSON):\n"
             f"{{\n"
-            f'  "tela": "Texto curto em CAIXA ALTA (máx 7 palavras) para colocar gigante na capa/tela logo no segundo 0, citando preço ou queda real.",\n'
-            f'  "fala": "Roteiro exato de 15 segundos (32 a 42 palavras) em português natural falado: comece SEM dizer oi/pessoal, prenda atenção citando o problema/desejo deste produto específico, diga o preço e mande clicar no link do Telegram na bio antes que mude.",\n'
-            f'  "legenda": "1 frase magnética citando o produto + chamada pro link da bio + 4 hashtags (#achados #ofertas #promocao {tag_div_clean})",\n'
-            f'  "comentario": "Texto pronto de 1º comentário para fixar no TikTok/Reels citando o nome curto do produto e instruindo: clica na minha foto e entra no link azul da bio (use 1 emoji chamativo no início)."\n'
+            f'  "tela": "Texto curto em CAIXA ALTA (máx 6 palavras) para colocar gigante na tela no segundo 0, com nome popular e preço/queda.",\n'
+            f'  "fala": "Roteiro natural de 15 segundos (30 a 40 palavras) como se um amigo estivesse mostrando a tela: comece SEM oi/pessoal, cite um benefício ou choque real do preço com nome popular, diga o valor e feche dizendo que o link do canal tá fixado no topo da bio e explicado no primeiro comentário.",\n'
+            f'  "legenda": "1 frase magnética citando o produto popular + deixando claro que o link está no canal do Telegram (link fixado no topo da bio + 1º comentário) + 4 hashtags (#achados #ofertas #promocao {tag_div_clean})",\n'
+            f'  "comentario": "1º comentário pronto para fixar no vídeo citando o produto popular e dizendo: Clica na minha foto e entra no link azul do canal fixado no topo da bio — a oferta já tá lá dentro! (use emoji 👇 no início e ⚡ no fim)."\n'
             f"}}"
         )
         resp = await asyncio.to_thread(
@@ -852,10 +867,12 @@ async def gerar_roteiro_video_15s(oferta: dict, divisao: dict) -> dict[str, str]
             contents=prompt,
         )
         raw = (resp.text or "").strip()
-        m = re.search(r"\{.*\}", raw, flags=re.DOTALL)
+        raw_sem_fence = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE | re.DOTALL).strip()
+        m = re.search(r"\{.*\}", raw_sem_fence, flags=re.DOTALL)
         if not m:
+            logger.warning(f"Gemini kit vídeo sem JSON detectado; raw='{raw[:120]}'")
             return fallback
-        parsed = json.loads(m.group(0))
+        parsed = json.loads(m.group(0), strict=False)
         resultado = {
             "tela": limpar_texto_puro(parsed.get("tela", "")) or tela_fb,
             "fala": limpar_texto_puro(parsed.get("fala", "")) or fala_fb,
@@ -864,7 +881,7 @@ async def gerar_roteiro_video_15s(oferta: dict, divisao: dict) -> dict[str, str]
         }
         return resultado
     except Exception as exc:
-        logger.warning(f"Gemini kit vídeo falhou, usando fallback personalizado: {exc}")
+        logger.warning(f"Gemini kit vídeo falhou ({exc}); raw='{raw[:120]}'")
         return fallback
 
 
