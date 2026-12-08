@@ -173,11 +173,11 @@ DIVISOES = [
 ]
 
 ANGULOS_COPY = [
-    "Foque em potência real e resistência para quem não quer ferramenta ou aparelho arriando no meio do uso.",
-    "Foque em independência e economia prática: ter o item certo resolve o problema na hora sem depender de ninguém.",
-    "Foque em custo-benefício raro no valor à vista e durabilidade de longo prazo para casa, carro ou trabalho.",
-    "Foque em desejo imediato e padrão elevado (ótimo para uso próprio exigente ou presente marcante sem errar).",
-    "Foque em eficiência e agilidade na rotina: faz o dia render muito mais com resultado profissional.",
+    "Ative desejo pela força e robustez: mostre como esse item resolve trabalho pesado ou uso intenso sem deixar na mão.",
+    "Ative economia inteligente: compare o valor à vista com o gasto de depender de terceiros ou comprar item fraco duas vezes.",
+    "Ative sensação de oportunidade rara: preço forte numa peça de alta saída antes que o estoque gire e volte ao valor cheio.",
+    "Ative status e prazer no uso diário: item que entrega padrão superior para casa, rotina ou presente que impressiona na hora.",
+    "Ative ganho de tempo imediato: mostra como resolve em minutos o que antes tomava esforço e paciência no dia a dia.",
 ]
 
 BeautifulSoup = None
@@ -251,6 +251,11 @@ def limpar_titulo_produto(titulo: str) -> str:
     t = re.sub(r"\s+Entrega\s+Frete.*$", "", t, flags=re.IGNORECASE)
     t = re.sub(r"\s+Frete\s+Gr[aá]t(?:is)?.*$", "", t, flags=re.IGNORECASE)
     return t.strip(" -|·")
+
+
+def nome_curto_produto(titulo: str, max_palavras: int = 5) -> str:
+    palavras = [p for p in limpar_titulo_produto(titulo).split() if p]
+    return " ".join(palavras[:max_palavras])
 
 
 def normalizar_titulo_chave(titulo: str) -> str:
@@ -667,7 +672,7 @@ async def coletar_divisao(
 
 
 # ==============================================================================
-# INTELIGÊNCIA GEMINI (Curadoria, Copy e Pauta Pronta de Vídeo)
+# INTELIGÊNCIA GEMINI (Curadoria, Copy Persuasiva e Kit Completo de Vídeo + 1º Comentário)
 # ==============================================================================
 def distribuir_equilibrado(candidatas: list[dict], limite: int) -> list[dict]:
     ordenadas = ordenar_por_potencial(candidatas)
@@ -730,19 +735,38 @@ async def curar_ofertas_com_gemini(candidatas: list[dict], limite: int, divisao:
     return distribuir_equilibrado(ordenadas, limite)
 
 
-async def gerar_gancho_impacto(titulo: str, preco: float, loja: str, divisao: dict, idx: int) -> str:
-    fallback = "Item de alta procura filtrado no menor valor à vista — oportunidade forte antes de virar estoque."
+async def gerar_gancho_impacto(oferta: dict, divisao: dict, idx: int) -> str:
+    titulo = oferta["titulo"]
+    preco = oferta["preco"]
+    desconto_pct = oferta.get("desconto_pct", 0)
+    curto = nome_curto_produto(titulo, 4)
+
+    if desconto_pct >= 15:
+        fallback = f"Baixou {desconto_pct}% de verdade — oportunidade rara de garantir {curto} antes que o estoque gire e volte ao preço cheio."
+    elif preco >= TICKET_CURVA_A:
+        fallback = f"Padrão superior para quem não quer comprar duas vezes — valor à vista competitivo em {curto} na loja oficial."
+    else:
+        fallback = f"Um dos mais procurados da categoria agora com valor enxuto à vista — quem precisa de {curto} fecha hoje."
+
     if not GEMINI_API_KEY:
         return fallback
+
     angulo = ANGULOS_COPY[idx % len(ANGULOS_COPY)]
+    ctx_desconto = f"com queda verificada de {desconto_pct}% OFF" if desconto_pct >= 10 else f"com valor à vista de {formatar_brl(preco)}"
+
     try:
         client = genai.Client(api_key=GEMINI_API_KEY)
         prompt = (
-            f"Você é um copywriter afiado de ofertas para o canal Achados Magnum ({divisao['nome']}).\n"
-            f"Escreva 1 frase de impacto forte, direta e magnética em português (entre 12 e 22 palavras) que desperte vontade imediata de clicar.\n"
-            f"Diretriz deste post: {angulo}\n"
-            f"Proibições: NÃO use frases genéricas tipo 'oferece praticidade', NÃO cite preço, loja, links, emojis, aspas ou HTML, e NÃO invente descontos falsos.\n"
-            f"Produto: {titulo}"
+            f"Você é um copywriter especialista em conversão para o canal Achados Magnum ({divisao['nome']}).\n"
+            f"Escreva 1 frase magnética e específica em português (14 a 24 palavras) que faça o leitor querer clicar imediatamente.\n"
+            f"Produto: {titulo}\n"
+            f"Contexto de preço: {ctx_desconto} na {oferta['loja']}.\n"
+            f"Ângulo obrigatório: {angulo}\n"
+            f"Regras rígidas:\n"
+            f"- Fale do benefício real DESTE produto específico (nada genérico).\n"
+            f"- PROIBIDO usar clichês tipo 'oferece praticidade', 'excelente custo-benefício', 'alta qualidade', 'ideal para o dia a dia'.\n"
+            f"- NÃO repita o título completo, NÃO coloque links, emojis, aspas ou HTML, e NÃO invente porcentagem que não existe.\n"
+            f"Responda apenas com a frase pronta."
         )
         resp = await asyncio.to_thread(
             client.models.generate_content,
@@ -750,45 +774,97 @@ async def gerar_gancho_impacto(titulo: str, preco: float, loja: str, divisao: di
             contents=prompt,
         )
         frase = limpar_texto_puro(resp.text or "").strip(' "\'')
-        return frase if len(frase) >= 14 else fallback
+        return frase if len(frase) >= 16 else fallback
     except Exception as exc:
         logger.warning(f"Gemini hook falhou: {exc}")
         return fallback
 
 
-async def gerar_roteiro_video_15s(oferta: dict, divisao: dict) -> str:
+async def gerar_roteiro_video_15s(oferta: dict, divisao: dict) -> dict[str, str]:
     preco_txt = formatar_brl(oferta["preco"])
-    desconto_txt = f" (-{oferta['desconto_pct']}% OFF)" if oferta.get("desconto_pct", 0) >= 10 else ""
-    fallback = (
-        f"TELA: CAIU PRA {preco_txt}{desconto_txt}\n"
-        f"FALA: Olha quanto caiu isso aqui hoje em loja oficial: {oferta['titulo']} por apenas {preco_txt} à vista. "
-        f"O link direto já tá no canal Achados Magnum da minha bio.\n"
-        f"LEGENDA: Achado de hoje na {oferta['loja']} por {preco_txt} à vista! Link clicável no meu canal da bio."
+    preco_antigo = oferta.get("preco_antigo")
+    desconto_pct = oferta.get("desconto_pct", 0)
+    curto = nome_curto_produto(oferta["titulo"], 5)
+    tag_div_clean = divisao["hashtag"].lower()
+
+    if preco_antigo and desconto_pct >= 10:
+        economia = formatar_brl(preco_antigo - oferta["preco"])
+        tela_fb = f"CAIU {desconto_pct}%! DE {formatar_brl(preco_antigo)} POR {preco_txt}"
+        fala_fb = (
+            f"Olha o tombo de preço que acabou de cair na {oferta['loja']}: {curto} baixou {economia} e saiu por {preco_txt} à vista. "
+            f"Não sei até que horas segura. O link direto já tá no meu canal do Telegram — clica aqui na minha bio agora!"
+        )
+        com_fb = (
+            f"👇 O link direto da {curto} (economizando {economia} hoje) já tá no Telegram oficial! "
+            f"Clica na minha foto e entra pelo link azul da bio ⚡"
+        )
+    else:
+        tela_fb = f"{curto.upper()} POR {preco_txt} À VISTA"
+        fala_fb = (
+            f"Se você tava esperando baixar pra pegar {curto}, olha esse valor na {oferta['loja']}: {preco_txt} à vista. "
+            f"Pra não perder o link oficial, já deixei tudo pronto no meu canal do Telegram — clica aqui na bio!"
+        )
+        com_fb = (
+            f"👇 O link direto da {curto} por {preco_txt} + as quedas de hoje já estão no Telegram oficial! "
+            f"Clica na minha foto e entra pelo link azul da bio ⚡"
+        )
+
+    legenda_fb = (
+        f"Achado de hoje na {oferta['loja']}: {curto} por {preco_txt} à vista! "
+        f"Link direto no canal da minha bio 👆 #achados #ofertas #promocao {tag_div_clean}"
     )
+
+    fallback = {
+        "tela": tela_fb,
+        "fala": fala_fb,
+        "legenda": legenda_fb,
+        "comentario": com_fb,
+    }
+
     if not GEMINI_API_KEY:
         return fallback
+
+    desconto_info = (
+        f"De {formatar_brl(preco_antigo)} por {preco_txt} (-{desconto_pct}% OFF, economia de {formatar_brl(preco_antigo - oferta['preco'])})"
+        if (preco_antigo and desconto_pct >= 10)
+        else f"{preco_txt} à vista" + (f" (-{desconto_pct}% OFF)" if desconto_pct >= 10 else "")
+    )
+
     try:
         client = genai.Client(api_key=GEMINI_API_KEY)
         prompt = (
-            f"Crie um Kit Rápido de Vídeo de 15 segundos (TikTok/Shorts/Reels) em português direto, sem enrolação.\n"
+            f"Você é estrategista viral de TikTok, Reels e YouTube Shorts para o canal Achados Magnum.\n"
+            f"Crie um kit completo 100% personalizado para ESTE produto, usando gatilhos de retenção nos 2 primeiros segundos, choque de valor e CTA para clicar na bio.\n"
             f"Produto: {oferta['titulo']}\n"
-            f"Preço à vista: {preco_txt}{desconto_txt}\n"
-            f"Loja oficial: {oferta['loja']} | Categoria: {divisao['nome']}\n"
-            f"Responda exatamente neste formato curto de 3 linhas sem markdown:\n"
-            f"TELA: (frase curta de 5 palavras para colocar gigante na tela)\n"
-            f"FALA: (texto exato de 15 segundos para ler ou jogar no Texto para Fala, mandando pro link do canal Achados Magnum na bio)\n"
-            f"LEGENDA: (1 frase + #achados #ofertas #promocao)"
+            f"Valor: {desconto_info}\n"
+            f"Loja oficial: {oferta['loja']} | Categoria: {divisao['nome']}\n\n"
+            f"Responda APENAS um JSON válido com exatamente estas 4 chaves:\n"
+            f"{{\n"
+            f'  "tela": "Texto curto em CAIXA ALTA (máx 7 palavras) para colocar gigante na capa/tela logo no segundo 0, citando preço ou queda real.",\n'
+            f'  "fala": "Roteiro exato de 15 segundos (32 a 42 palavras) em português natural falado: comece SEM dizer oi/pessoal, prenda atenção citando o problema/desejo deste produto específico, diga o preço e mande clicar no link do Telegram na bio antes que mude.",\n'
+            f'  "legenda": "1 frase magnética citando o produto + chamada pro link da bio + 4 hashtags (#achados #ofertas #promocao {tag_div_clean})",\n'
+            f'  "comentario": "Texto pronto de 1º comentário para fixar no TikTok/Reels citando o nome curto do produto e instruindo: clica na minha foto e entra no link azul da bio (use 1 emoji chamativo no início)."\n'
+            f"}}"
         )
         resp = await asyncio.to_thread(
             client.models.generate_content,
             model=GEMINI_MODEL,
             contents=prompt,
         )
-        linhas = [limpar_texto_puro(l) for l in (resp.text or "").splitlines() if limpar_texto_puro(l)]
-        txt = "\n".join(linhas)
-        return txt if len(txt) >= 30 else fallback
+        raw = (resp.text or "").strip()
+        m = re.search(r"\{.*\}", raw, flags=re.DOTALL)
+        if not m:
+            return fallback
+        parsed = json.loads(m.group(0))
+        resultado = {
+            "tela": limpar_texto_puro(parsed.get("tela", "")) or tela_fb,
+            "fala": limpar_texto_puro(parsed.get("fala", "")) or fala_fb,
+            "legenda": limpar_texto_puro(parsed.get("legenda", "")) or legenda_fb,
+            "comentario": limpar_texto_puro(parsed.get("comentario", "")) or com_fb,
+        }
+        return resultado
     except Exception as exc:
-        logger.warning(f"Gemini roteiro falhou: {exc}")
+        logger.warning(f"Gemini kit vídeo falhou, usando fallback personalizado: {exc}")
         return fallback
 
 
@@ -802,14 +878,16 @@ def montar_mensagem_telegram(oferta: dict, gancho: str, divisao: dict) -> str:
     elif desconto_pct >= 10:
         tier = f"💥 OFERTA -{desconto_pct}% OFF"
     elif oferta["preco"] >= TICKET_CURVA_A:
-        tier = "🔥 CURVA A"
+        tier = "🔥 CURVA A · ALTO APELO"
     else:
-        tier = "⚡ ALTO GIRO"
+        tier = "⚡ ACHADO DO DIA"
 
     if preco_antigo and desconto_pct >= 10:
+        economia = formatar_brl(preco_antigo - oferta["preco"])
         bloco_preco = (
             f"❌ De: <s>{formatar_brl(preco_antigo)}</s>\n"
-            f"💰 <b>Por: {preco_txt} à vista</b> (-{desconto_pct}%)"
+            f"💰 <b>Por: {preco_txt} à vista</b> (-{desconto_pct}%)\n"
+            f"📉 Economia real de <b>{economia}</b>"
         )
     elif desconto_pct >= 10:
         bloco_preco = f"💰 <b>À vista: {preco_txt}</b> (-{desconto_pct}% OFF)"
@@ -833,9 +911,30 @@ def montar_mensagem_telegram(oferta: dict, gancho: str, divisao: dict) -> str:
         f"🎯 <i>{gancho_seguro}</i>\n\n"
         f"{bloco_preco}\n"
         f"🏪 Loja oficial: {loja_segura}\n\n"
-        f"👉 <a href=\"{url_segura}\"><b>VER OFERTA NA {loja_upper}</b></a>\n\n"
+        f"🛒 <a href=\"{url_segura}\"><b>PEGAR OFERTA NA {loja_upper} →</b></a>\n\n"
+        f"⚠️ <i>Preço verificado agora — sujeito a alteração pela loja.</i>\n"
         f"━━━━━━━━━━━━━━━━━━"
     )
+
+
+async def enviar_telegram_seguro(bot, **kwargs) -> bool:
+    for tentativa in range(2):
+        try:
+            await bot.send_message(
+                read_timeout=25,
+                write_timeout=25,
+                connect_timeout=15,
+                **kwargs,
+            )
+            return True
+        except Exception as exc:
+            if tentativa == 0:
+                logger.warning(f"Falha pontual no Telegram ({exc}); tentando novamente em 3s...")
+                await asyncio.sleep(3)
+                continue
+            logger.error(f"Erro ao enviar no Telegram: {exc}")
+            return False
+    return False
 
 
 async def enviar_pauta_video_admin(bot, oferta: dict, divisao: dict):
@@ -848,30 +947,37 @@ async def enviar_pauta_video_admin(bot, oferta: dict, divisao: dict):
     if oferta.get("desconto_pct", 0) < 15 and oferta["preco"] < TICKET_CURVA_A:
         return
 
-    roteiro = await gerar_roteiro_video_15s(oferta, divisao)
+    kit = await gerar_roteiro_video_15s(oferta, divisao)
     motivo = (
         f"Desconto real de -{oferta['desconto_pct']}% OFF"
         if oferta.get("desconto_pct", 0) >= 15
         else f"Curva A de alto apelo ({formatar_brl(oferta['preco'])})"
     )
     msg_admin = (
-        f"🎬 <b>PAUTA PRONTA PARA VÍDEO (15s)</b>\n"
+        f"🎬 <b>PAUTA COMPLETA PARA VÍDEO (15s)</b>\n"
         f"📌 Motivo: <b>{html.escape(motivo)}</b>\n"
         f"📦 {html.escape(oferta['titulo'])}\n"
-        f"🔗 <a href=\"{html.escape(oferta['url'], quote=True)}\">Abrir oferta para tirar print</a>\n\n"
-        f"<code>{html.escape(roteiro)}</code>"
+        f"🔗 <a href=\"{html.escape(oferta['url'], quote=True)}\">Abrir oferta para gravar a tela</a>\n"
+        f"<i>(Toque em qualquer bloco abaixo para copiar com 1 toque)</i>\n\n"
+        f"📱 <b>TEXTO NA TELA (0–2s):</b>\n"
+        f"<code>{html.escape(kit['tela'])}</code>\n\n"
+        f"🎙️ <b>FALA DE 15s:</b>\n"
+        f"<code>{html.escape(kit['fala'])}</code>\n\n"
+        f"📝 <b>LEGENDA:</b>\n"
+        f"<code>{html.escape(kit['legenda'])}</code>\n\n"
+        f"💬 <b>1º COMENTÁRIO FIXADO:</b>\n"
+        f"<code>{html.escape(kit['comentario'])}</code>"
     )
-    try:
-        await bot.send_message(
-            chat_id=ADMIN_CHAT_ID,
-            text=msg_admin,
-            parse_mode="HTML",
-            disable_web_page_preview=True,
-        )
+    ok = await enviar_telegram_seguro(
+        bot,
+        chat_id=ADMIN_CHAT_ID,
+        text=msg_admin,
+        parse_mode="HTML",
+        disable_web_page_preview=True,
+    )
+    if ok:
         _ultimo_alerta_admin_ts = agora
-        logger.info(f"[Pauta Admin] Enviada pauta de vídeo para ADMIN_CHAT_ID ({motivo}).")
-    except Exception as exc:
-        logger.warning(f"[Pauta Admin] Não foi possível enviar no privado (dê /start no seu bot): {exc}")
+        logger.info(f"[Pauta Admin] Kit completo enviado para ADMIN_CHAT_ID ({motivo}).")
 
 
 # ==============================================================================
@@ -922,20 +1028,19 @@ async def executar_ciclo(origem: str = "agendado", limite_posts: int = 2, turno:
             for pos, oferta in enumerate(selecionadas):
                 idx_global = ciclo_idx * max(limite_posts, 1) + pos
                 gancho = await gerar_gancho_impacto(
-                    oferta["titulo"],
-                    oferta["preco"],
-                    oferta["loja"],
+                    oferta,
                     divisao_ativa,
                     idx_global,
                 )
                 msg = montar_mensagem_telegram(oferta, gancho, divisao_ativa)
-                try:
-                    await bot.send_message(
-                        chat_id=CANAL_ID,
-                        text=msg,
-                        parse_mode="HTML",
-                        disable_web_page_preview=False,
-                    )
+                ok = await enviar_telegram_seguro(
+                    bot,
+                    chat_id=CANAL_ID,
+                    text=msg,
+                    parse_mode="HTML",
+                    disable_web_page_preview=False,
+                )
+                if ok:
                     hist["urls"].append(oferta["url_canonica"])
                     hist["titulos"].append(normalizar_titulo_chave(oferta["titulo"]))
                     publicadas += 1
@@ -949,8 +1054,6 @@ async def executar_ciclo(origem: str = "agendado", limite_posts: int = 2, turno:
 
                     if pos < len(selecionadas) - 1:
                         await asyncio.sleep(PAUSA_ENTRE_POSTS_SEG)
-                except Exception as exc:
-                    logger.error(f"Erro ao enviar no Telegram: {exc}")
 
             if melhor_publicada and "DIA" in turno:
                 await enviar_pauta_video_admin(bot, melhor_publicada, divisao_ativa)
