@@ -683,7 +683,7 @@ async def coletar_divisao(
 
 
 # ==============================================================================
-# INTELIGÊNCIA GEMINI (Curadoria, Copy Persuasiva e Kit Completo de Vídeo + 1º Comentário)
+# INTELIGÊNCIA GEMINI (Curadoria, Copy Persuasiva e Kit 15s com Leve Humor)
 # ==============================================================================
 def distribuir_equilibrado(candidatas: list[dict], limite: int) -> list[dict]:
     ordenadas = ordenar_por_potencial(candidatas)
@@ -803,27 +803,27 @@ async def gerar_roteiro_video_15s(oferta: dict, divisao: dict) -> dict[str, str]
         economia = formatar_brl(preco_antigo - oferta["preco"])
         tela_fb = f"{curto_falado.upper()} CAIU {desconto_pct}% ({preco_inteiro}!)"
         fala_fb = (
-            f"Olha essa {curto_falado} que baixou {economia} hoje na {oferta['loja']} e saiu por {preco_txt} à vista. "
-            f"O link oficial já tá lá dentro do nosso canal do Telegram — deixei tudo explicado no primeiro comentário e o link fixado no topo da bio!"
+            f"Chega de passar raiva ou improvisar na gambiarra — olha essa {curto_falado} que baixou {economia} hoje na {oferta['loja']} e saiu por {preco_txt} à vista! "
+            f"Corre pro primeiro comentário e entra no link fixado no topo da bio!"
         )
         com_fb = (
-            f"👇 Quer o link oficial dessa {curto_falado} (economizando {economia})? "
-            f"Clica na minha foto e entra pelo link azul do canal fixado no topo da bio — a oferta já tá lá dentro! ⚡"
+            f"👇 Quer pegar essa {curto_falado} economizando {economia} antes que o preço acorde? "
+            f"Clica na minha foto e entra no link azul fixado no topo da bio — a oferta já tá lá dentro! ⚡"
         )
     else:
         tela_fb = f"{curto_falado.upper()} POR {preco_inteiro}!"
         fala_fb = (
-            f"Olha essa {curto_falado} que apareceu por {preco_txt} à vista na {oferta['loja']}. "
-            f"O link oficial dela já tá dentro do nosso canal do Telegram — confere no primeiro comentário e entra pelo link fixado no topo da bio!"
+            f"Pra quem tava esperando cair do céu pra não pedir emprestado pro vizinho, olha essa {curto_falado} por {preco_txt} à vista na {oferta['loja']}! "
+            f"Corre pro primeiro comentário e entra pelo link fixado no topo da bio!"
         )
         com_fb = (
             f"👇 Quer o link oficial dessa {curto_falado} por {preco_txt}? "
-            f"Clica na minha foto e entra pelo link azul do canal fixado no topo da bio — já tá postado lá dentro! ⚡"
+            f"Clica na minha foto e entra pelo link azul fixado no topo da bio — já tá postado lá dentro! ⚡"
         )
 
     legenda_fb = (
         f"Achado de hoje na {oferta['loja']}: {curto_falado} por {preco_txt} à vista! "
-        f"O link da oferta tá no canal do Telegram (link fixado no topo da bio + 1º comentário) 👆 #achados #ofertas #promocao {tag_div_clean}"
+        f"O link tá no canal do Telegram (link fixado no topo da bio + 1º comentário) 👆 #achados #ofertas #promocao {tag_div_clean}"
     )
 
     fallback = {
@@ -846,19 +846,21 @@ async def gerar_roteiro_video_15s(oferta: dict, divisao: dict) -> dict[str, str]
     try:
         client = genai.Client(api_key=GEMINI_API_KEY)
         prompt = (
-            f"Você é roteirista especialista em conversão para TikTok, Reels e Shorts do canal Achados Magnum.\n"
-            f"Crie um kit 100% natural, humano e persuasivo para ESTE produto (NUNCA copie código técnico como '4.1/2POL', '710W', 'GWS 700', '220V' na fala — use só o nome popular curto, ex: 'Esmerilhadeira Bosch' ou 'Air Fryer Mondial').\n"
-            f"REGRA DE OURO DA CONVERSÃO: O link clicável do CANAL Achados Magnum já está fixado no topo da bio do criador (e lá dentro do canal estão os links das ofertas). Na fala, oriente olhar o 1º comentário e entrar pelo link fixado no topo da bio. No 1º comentário fixado, instrua tocar na foto do perfil e clicar no link azul fixado no topo da bio.\n\n"
+            f"Você é roteirista especialista em TikTok, Reels e Shorts para um apresentador carismático e bem-humorado (Dom Oliver, canal Achados Magnum).\n"
+            f"Crie um kit 100% natural com LEVE HUMOR BRASILEIRO DO COTIDIANO para ESTE produto:\n"
+            f"- Use humor leve, inteligente e rápido logo nos 3 primeiros segundos (ex.: brincadeira com gambiarra, vizinho que não devolve ferramenta, preguiça de lavar louça, cunhado teimoso, perrengue do dia a dia — sempre adequado ao produto, sem ofensa e sem exagero bobo).\n"
+            f"- NUNCA copie códigos técnicos (como '4.1/2POL', '710W', 'GWS 700', '220V') na fala — use só o nome popular curto (ex: 'Esmerilhadeira Bosch', 'Prensa de 15 toneladas', 'Air Fryer Mondial').\n"
+            f"- REGRA DE OURO DA BIO: O link clicável do CANAL Achados Magnum já está fixado no topo da bio. Na fala, feche com energia orientando ir no 1º comentário e entrar pelo link fixado no topo da bio. No 1º comentário, instrua clicar na foto do perfil e entrar no link azul fixado no topo da bio.\n\n"
             f"Produto original: {oferta['titulo']}\n"
             f"Nome popular curto sugerido: {curto_falado}\n"
             f"Valor: {desconto_info}\n"
             f"Loja oficial: {oferta['loja']} | Categoria: {divisao['nome']}\n\n"
             f"Responda APENAS um JSON puro válido com exatamente estas 4 chaves (sem texto fora do JSON):\n"
             f"{{\n"
-            f'  "tela": "Texto curto em CAIXA ALTA (máx 6 palavras) para colocar gigante na tela no segundo 0, com nome popular e preço/queda.",\n'
-            f'  "fala": "Roteiro natural de 15 segundos (30 a 40 palavras) como se um amigo estivesse mostrando a tela: comece SEM oi/pessoal, cite um benefício ou choque real do preço com nome popular, diga o valor e feche dizendo que o link do canal tá fixado no topo da bio e explicado no primeiro comentário.",\n'
-            f'  "legenda": "1 frase magnética citando o produto popular + deixando claro que o link está no canal do Telegram (link fixado no topo da bio + 1º comentário) + 4 hashtags (#achados #ofertas #promocao {tag_div_clean})",\n'
-            f'  "comentario": "1º comentário pronto para fixar no vídeo citando o produto popular e dizendo: Clica na minha foto e entra no link azul do canal fixado no topo da bio — a oferta já tá lá dentro! (use emoji 👇 no início e ⚡ no fim)."\n'
+            f'  "tela": "Texto curto em CAIXA ALTA (máx 6 palavras) para colocar gigante no topo da tela no segundo 0, com nome popular e preço/queda.",\n'
+            f'  "fala": "Roteiro natural de 15 segundos (28 a 38 palavras) com leve humor logo na abertura + preço à vista + fechamento rápido dizendo para conferir o primeiro comentário e entrar pelo link fixado no topo da bio.",\n'
+            f'  "legenda": "1 frase espirituosa citando o produto popular + link no canal do Telegram (link fixado no topo da bio + 1º comentário) + 4 hashtags (#achados #ofertas #promocao {tag_div_clean})",\n'
+            f'  "comentario": "1º comentário pronto para fixar com leve humor citando o produto popular e instruindo: Clica na minha foto e entra no link azul fixado no topo da bio — a oferta já tá lá dentro! (use emoji 👇 no início e ⚡ no fim)."\n'
             f"}}"
         )
         resp = await asyncio.to_thread(
@@ -982,7 +984,7 @@ async def enviar_pauta_video_admin(bot, oferta: dict, divisao: dict):
         f"<i>(Toque em qualquer bloco abaixo para copiar com 1 toque)</i>\n\n"
         f"📱 <b>TEXTO NA TELA (0–2s):</b>\n"
         f"<code>{html.escape(kit['tela'])}</code>\n\n"
-        f"🎙️ <b>FALA DE 15s:</b>\n"
+        f"🎙️ <b>FALA DE 15s (COM LEVE HUMOR):</b>\n"
         f"<code>{html.escape(kit['fala'])}</code>\n\n"
         f"📝 <b>LEGENDA:</b>\n"
         f"<code>{html.escape(kit['legenda'])}</code>\n\n"
