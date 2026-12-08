@@ -30,7 +30,7 @@ RENDER_URL = os.getenv("RENDER_EXTERNAL_URL", "https://bot-magnum.onrender.com")
 
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN", "").strip()
 CANAL_ID = os.getenv("CANAL_ID", "-1005729333678").strip()
-ADMIN_CHAT_ID = os.getenv("ADMIN_CHAT_ID", "").strip()
+ADMIN_CHAT_ID = os.getenv("ADMIN_CHAT_ID", "1602279196").strip()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
 
@@ -940,19 +940,23 @@ async def enviar_telegram_seguro(bot, **kwargs) -> bool:
 async def enviar_pauta_video_admin(bot, oferta: dict, divisao: dict):
     global _ultimo_alerta_admin_ts
     if not ADMIN_CHAT_ID:
+        logger.warning("[Pauta Admin] ADMIN_CHAT_ID vazio — pauta não enviada.")
         return
+
     agora = time.monotonic()
     if _ultimo_alerta_admin_ts > 0 and (agora - _ultimo_alerta_admin_ts) < ALERTA_ADMIN_COOLDOWN_SEG:
-        return
-    if oferta.get("desconto_pct", 0) < 15 and oferta["preco"] < TICKET_CURVA_A:
+        restante_min = max(1, int((ALERTA_ADMIN_COOLDOWN_SEG - (agora - _ultimo_alerta_admin_ts)) // 60))
+        logger.info(f"[Pauta Admin] Em cooldown (próxima pauta disponível em ~{restante_min} min).")
         return
 
     kit = await gerar_roteiro_video_15s(oferta, divisao)
-    motivo = (
-        f"Desconto real de -{oferta['desconto_pct']}% OFF"
-        if oferta.get("desconto_pct", 0) >= 15
-        else f"Curva A de alto apelo ({formatar_brl(oferta['preco'])})"
-    )
+    if oferta.get("desconto_pct", 0) >= 15:
+        motivo = f"Desconto real de -{oferta['desconto_pct']}% OFF"
+    elif oferta["preco"] >= TICKET_CURVA_A:
+        motivo = f"Curva A de alto apelo ({formatar_brl(oferta['preco'])})"
+    else:
+        motivo = f"Melhor achado da rodada ({formatar_brl(oferta['preco'])})"
+
     msg_admin = (
         f"🎬 <b>PAUTA COMPLETA PARA VÍDEO (15s)</b>\n"
         f"📌 Motivo: <b>{html.escape(motivo)}</b>\n"
