@@ -30,6 +30,7 @@ RENDER_URL = os.getenv("RENDER_EXTERNAL_URL", "https://bot-magnum.onrender.com")
 
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN", "").strip()
 CANAL_ID = os.getenv("CANAL_ID", "-1005729333678").strip()
+CANAL_LINK = os.getenv("CANAL_LINK", "https://t.me/achadosmagnum").strip()
 ADMIN_CHAT_ID = os.getenv("ADMIN_CHAT_ID", "1602279196").strip()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
@@ -73,6 +74,7 @@ SHOPEE_AFFILIATE_ID = (
 )
 
 HISTORICO_PATH = Path("/tmp/magnum_enviados.json")
+CONVITE_DIA_PATH = Path("/tmp/magnum_convite_dia.json")
 HEADERS_BROWSER = {
     "User-Agent": (
         "Mozilla/5.0 (Linux; Android 13; SM-G991B) AppleWebKit/537.36 "
@@ -119,6 +121,7 @@ DIVISOES = [
         "nome": "DIVISÃO FERRAMENTAS & CARRO",
         "icone": "🔧",
         "hashtag": "#Ferramentas",
+        "cta_compartilhar": "Conhece alguém que vive pedindo ferramenta emprestada? Encaminha pra ele",
         "foco_curadoria": "ferramentas elétricas, jogos de chaves, lavadora de alta pressão, solda, compressores e acessórios automotivos",
         "fontes": _FONTES_FERRAMENTAS,
     },
@@ -127,6 +130,7 @@ DIVISOES = [
         "nome": "DIVISÃO ELETRO & COZINHA",
         "icone": "🍳",
         "hashtag": "#Eletrodomesticos",
+        "cta_compartilhar": "Lembrou de quem tá montando cozinha ou precisando trocar eletro? Encaminha",
         "foco_curadoria": "air fryer, jogo de panelas Tramontina, cafeteira, ventilador, liquidificador, aspirador e garrafa térmica",
         "fontes": [
             ("amazon", "https://www.amazon.com.br/s?k=air+fryer+mondial+arno+philips&s=exact-aware-popularity-rank"),
@@ -145,6 +149,7 @@ DIVISOES = [
         "nome": "DIVISÃO CUIDADOS & BELEZA",
         "icone": "✨",
         "hashtag": "#CuidadosPessoais",
+        "cta_compartilhar": "Manda pra quem tava esperando esse item baixar pra comprar",
         "foco_curadoria": "aparadores de barba, máquinas de cabelo, secadores, perfumes, cuidados pessoais e recompra de alta saída",
         "fontes": [
             ("amazon", "https://www.amazon.com.br/s?k=barbeador+aparador+pelos+philips+oneblade&s=exact-aware-popularity-rank"),
@@ -161,6 +166,7 @@ DIVISOES = [
         "nome": "DIVISÃO TECH & CELULAR",
         "icone": "💻",
         "hashtag": "#Tech",
+        "cta_compartilhar": "Manda pro amigo que tá pesquisando eletrônico ou celular hoje",
         "foco_curadoria": "fones bluetooth, caixa de som JBL, smartwatch, câmera Wi-Fi, power bank, Alexa, SSDs e periféricos",
         "fontes": [
             ("amazon", "https://www.amazon.com.br/s?k=fone+bluetooth+jbl+qcy+anker&s=exact-aware-popularity-rank"),
@@ -179,6 +185,7 @@ DIVISOES = [
         "nome": "DIVISÃO CASA, ESPORTE & PET",
         "icone": "🏠",
         "hashtag": "#Casa",
+        "cta_compartilhar": "Encaminha pro grupo da família ou da academia antes que o preço volte",
         "foco_curadoria": "creatina e whey de marca, cama mesa e banho, organização, mop giratório, mochilas e itens pet",
         "fontes": [
             ("amazon", "https://www.amazon.com.br/s?k=creatina+whey+protein+max+titanium+integralmedica&s=exact-aware-popularity-rank"),
@@ -202,9 +209,49 @@ ANGULOS_COPY = [
     "Ative ganho de tempo imediato: mostra como resolve em minutos o que antes tomava esforço e paciência no dia a dia.",
 ]
 
+TEMAS_COMUNIDADE = [
+    (
+        "🏛️ ENTRE NÓS AQUI",
+        "Valorize quem já está no canal como um grupo seleto que não aceita pagar preço cheio de vitrine. Provoque pensar naquela pessoa próxima (irmão, amigo ou esposa) que sempre compra no impulso sem pesquisar — compartilhar o canal é proteger o bolso dela.",
+        "Quem tá aqui dentro já saiu do rebanho de pagar preço cheio na loja. Mas pensa rápido: quantas pessoas da sua família ou do trabalho ainda compram no impulso pagando 30% mais caro sem ninguém avisar? Quando você traz alguém de confiança pro Achados Magnum, você salva o bolso de quem importa e fortalece o nosso garimpo todo dia.",
+    ),
+    (
+        "⚡ CLUBE DO PREÇO REAL",
+        "Explique que o algoritmo esconde queda verdadeira e empurra anúncio pago. Quem está aqui recebe o filtro limpo antes da maioria — e quem traz um amigo vira a referência do grupo de WhatsApp que sempre acha coisa boa.",
+        "Enquanto o feed das redes só empurra anúncio patrocinado e desconto maquiado, quem tá aqui dentro vê o que realmente caiu em loja oficial antes da maioria. Manda o canal pra aquele amigo que vive reclamando que tudo tá caro — deixa ele descobrir onde você tá garimpando esses preços.",
+    ),
+    (
+        "🛡️ CONTRA A VITRINE CARA",
+        "Use tom estoico e protetor: dinheiro suado não aceita desperdício. Lembre que aqui não há spam nem mensalidade, e quanto maior fica a mesa de quem compra com cabeça, mais forte o radar de oportunidades se torna.",
+        "Dinheiro suado não foi feito pra sustentar preço inflado de vitrine. Aqui não tem assinatura paga, não tem link duvidoso e não tem spam — só garimpo direto na fonte. Se este canal já te ajudou a economizar ou comparar melhor, passa esse link pra alguém que você respeita. Mesa cheia de gente inteligente fica cada vez mais forte.",
+    ),
+    (
+        "🎯 OLHO CLÍNICO",
+        "Fale sobre o prazer silencioso de ser 'a pessoa que sempre acha primeiro'. Convide quem está lendo a encaminhar o canal para aquele grupo da firma ou da família onde todo mundo vive procurando ferramenta, eletro ou presente.",
+        "Sabe aquela sensação boa de mandar uma oferta no grupo da família e alguém responder 'valeu, era exatamente o que eu tava procurando'? É pra isso que você tá aqui antes dos outros. Encaminha o Achados Magnum pra aquele grupo onde ninguém gosta de rasgar dinheiro.",
+    ),
+    (
+        "☕ RECADO RÁPIDO DA NOITE",
+        "Tom leve e próximo: antes de fechar qualquer compra em casa, na oficina ou pra dar de presente, quem está aqui dá uma olhada primeiro. Peça de forma elegante para não guardar esse atalho só pra si.",
+        "Antes de passar o cartão em qualquer coisa pra casa, pro carro ou pro trabalho, quem já tá no Achados Magnum aprendeu a olhar aqui primeiro. Só não guarda esse atalho só pra você — sempre tem um amigo prestes a pagar caro amanhã na mesma coisa que caiu hoje por aqui.",
+    ),
+    (
+        "🔧 QUEM TÁ DENTRO SABE",
+        "Destaque a curadoria sem enrolação (ferramentas, cozinha, tech, cuidados pessoais) e o respeito ao tempo de quem lê. Mostrar que divulgar o canal é indicar qualidade real, sem vergonha de recomendar.",
+        "Você já reparou que aqui não tem encheção de saco nem tralha sem utilidade. Só entra produto de marca oficial quando o valor realmente compensa — da ferramenta pesada ao item de casa. Quando você indica o Achados Magnum pra um colega, você não tá mandando propaganda: tá entregando vantagem real.",
+    ),
+    (
+        "📈 A FORÇA DO NOSSO RADAR",
+        "Mostre que os inscritos atuais são a base que faz o canal crescer de verdade, sem anúncios falsos. Convite direto e respeitoso para trazer mais 1 ou 2 pessoas que valorizam compra consciente.",
+        "Este canal cresce no boca a boca de gente prática como você, sem precisar empurrar anúncio enganoso na internet. Se você sente que estar aqui te coloca um passo à frente na hora de comprar bem, joga o link pra 1 ou 2 pessoas da sua confiança ainda hoje.",
+    ),
+]
+
 BeautifulSoup = None
 genai = None
 Bot = None
+InlineKeyboardButton = None
+InlineKeyboardMarkup = None
 
 # Seed baseada no relógio impede o robô de recomeçar do índice 0 após cada deploy no Render
 _boot_seed = int(time.time() // 1800)
@@ -213,21 +260,26 @@ _ciclo_lock = asyncio.Lock()
 _fonte_cursor: dict[str, int] = {}
 _cache_vitrine: dict[str, tuple[float, list[dict], int]] = {}
 _ultimo_alerta_admin_ts: float = 0.0
+_ultimo_dia_convite: str = ""
 
 
 # ==============================================================================
 # UTILITÁRIOS DE TEXTO, PREÇO, DESCONTO REAL, URL E PERSISTÊNCIA
 # ==============================================================================
 def carregar_dependencias():
-    global BeautifulSoup, genai, Bot
+    global BeautifulSoup, genai, Bot, InlineKeyboardButton, InlineKeyboardMarkup
     if BeautifulSoup is None:
         from bs4 import BeautifulSoup as _BS4
         from google import genai as _genai
         from telegram import Bot as _Bot
+        from telegram import InlineKeyboardButton as _InlineKeyboardButton
+        from telegram import InlineKeyboardMarkup as _InlineKeyboardMarkup
 
         BeautifulSoup = _BS4
         genai = _genai
         Bot = _Bot
+        InlineKeyboardButton = _InlineKeyboardButton
+        InlineKeyboardMarkup = _InlineKeyboardMarkup
         logger.info("Dependências (Gemini, Telegram, BS4) carregadas com sucesso.")
 
 
@@ -260,6 +312,27 @@ def salvar_historico(hist: dict):
         HISTORICO_PATH.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     except Exception as exc:
         logger.warning(f"Falha ao salvar histórico: {exc}")
+
+
+def ja_enviou_convite_hoje(hoje_str: str) -> bool:
+    if _ultimo_dia_convite == hoje_str:
+        return True
+    if CONVITE_DIA_PATH.exists():
+        try:
+            data = json.loads(CONVITE_DIA_PATH.read_text(encoding="utf-8"))
+            return data.get("data") == hoje_str
+        except Exception:
+            pass
+    return False
+
+
+def registrar_convite_hoje(hoje_str: str):
+    global _ultimo_dia_convite
+    _ultimo_dia_convite = hoje_str
+    try:
+        CONVITE_DIA_PATH.write_text(json.dumps({"data": hoje_str}), encoding="utf-8")
+    except Exception as exc:
+        logger.warning(f"Falha ao salvar registro diário de convite: {exc}")
 
 
 def limpar_texto_puro(texto: str) -> str:
@@ -730,7 +803,7 @@ async def coletar_divisao(
 
 
 # ==============================================================================
-# INTELIGÊNCIA GEMINI (Curadoria, Copy Persuasiva e Kit 15s com Leve Humor)
+# INTELIGÊNCIA GEMINI (Curadoria, Copy, Vídeo 15s e Mensagem Diária de Comunidade)
 # ==============================================================================
 def prefixo_produto(titulo: str) -> str:
     palavras = [p.lower() for p in re.findall(r"[a-zA-ZÀ-ÿ0-9]+", titulo) if len(p) >= 3]
@@ -889,8 +962,8 @@ async def gerar_roteiro_video_15s(oferta: dict, divisao: dict) -> dict[str, str]
         )
 
     legenda_fb = (
-        f"Achado de hoje na {oferta['loja']}: {curto_falado} por {preco_txt} à vista! "
-        f"O link tá no canal do Telegram (link fixado no topo da bio + 1º comentário) 👆 #achados #ofertas #promocao {tag_div_clean}"
+        f"Manda pra quem tá precisando disso! {curto_falado} por {preco_txt} à vista na {oferta['loja']} — "
+        f"link no @achadosmagnum (topo da bio + 1º comentário) 👆 #achados #ofertas #promocao {tag_div_clean}"
     )
 
     fallback = {
@@ -917,7 +990,7 @@ async def gerar_roteiro_video_15s(oferta: dict, divisao: dict) -> dict[str, str]
             f"Crie um kit 100% natural com LEVE HUMOR BRASILEIRO DO COTIDIANO para ESTE produto:\n"
             f"- Use humor leve, inteligente e rápido logo nos 3 primeiros segundos (ex.: brincadeira com gambiarra, vizinho que não devolve ferramenta, preguiça de lavar louça, cunhado teimoso, perrengue do dia a dia — sempre adequado ao produto, sem ofensa e sem exagero bobo).\n"
             f"- NUNCA copie códigos técnicos (como '4.1/2POL', '710W', 'GWS 700', '220V') na fala — use só o nome popular curto (ex: 'Esmerilhadeira Bosch', 'Prensa de 15 toneladas', 'Air Fryer Mondial').\n"
-            f"- REGRA DE OURO DA BIO: O link clicável do CANAL Achados Magnum já está fixado no topo da bio. Na fala, feche com energia orientando ir no 1º comentário e entrar pelo link fixado no topo da bio. No 1º comentário, instrua clicar na foto do perfil e entrar no link azul fixado no topo da bio.\n\n"
+            f"- REGRA DE OURO DA BIO: O link clicável do CANAL @achadosmagnum já está fixado no topo da bio. Na fala, feche com energia orientando ir no 1º comentário e entrar pelo link fixado no topo da bio. No 1º comentário, instrua clicar na foto do perfil e entrar no link azul fixado no topo da bio.\n\n"
             f"Produto original: {oferta['titulo']}\n"
             f"Nome popular curto sugerido: {curto_falado}\n"
             f"Valor: {desconto_info}\n"
@@ -926,7 +999,7 @@ async def gerar_roteiro_video_15s(oferta: dict, divisao: dict) -> dict[str, str]
             f"{{\n"
             f'  "tela": "Texto curto em CAIXA ALTA (máx 6 palavras) para colocar gigante no topo da tela no segundo 0, com nome popular e preço/queda.",\n'
             f'  "fala": "Roteiro natural de 15 segundos (28 a 38 palavras) com leve humor logo na abertura + preço à vista + fechamento rápido dizendo para conferir o primeiro comentário e entrar pelo link fixado no topo da bio.",\n'
-            f'  "legenda": "1 frase espirituosa citando o produto popular + link no canal do Telegram (link fixado no topo da bio + 1º comentário) + 4 hashtags (#achados #ofertas #promocao {tag_div_clean})",\n'
+            f'  "legenda": "1 frase espirituosa incentivando mandar/marcar alguém que precisa do produto + link no canal @achadosmagnum (topo da bio + 1º comentário) + 4 hashtags (#achados #ofertas #promocao {tag_div_clean})",\n'
             f'  "comentario": "1º comentário pronto para fixar com leve humor citando o produto popular e instruindo: Clica na minha foto e entra no link azul fixado no topo da bio — a oferta já tá lá dentro! (use emoji 👇 no início e ⚡ no fim)."\n'
             f"}}"
         )
@@ -952,6 +1025,42 @@ async def gerar_roteiro_video_15s(oferta: dict, divisao: dict) -> dict[str, str]
     except Exception as exc:
         logger.warning(f"Gemini kit vídeo falhou ({exc}); raw='{raw[:120]}'")
         return fallback
+
+
+async def gerar_mensagem_comunidade_diaria(agora_brt: datetime) -> tuple[str, str]:
+    dia_ano = agora_brt.timetuple().tm_yday
+    titulo_topo, diretriz, fallback_corpo = TEMAS_COMUNIDADE[dia_ano % len(TEMAS_COMUNIDADE)]
+    data_str = agora_brt.strftime("%d/%m/%Y")
+
+    if not GEMINI_API_KEY:
+        return titulo_topo, fallback_corpo
+
+    try:
+        client = genai.Client(api_key=GEMINI_API_KEY)
+        prompt = (
+            f"Você escreve a mensagem especial noturna do canal Achados Magnum (data {data_str}).\n"
+            f"Público: brasileiros práticos que já entraram no canal do Telegram.\n"
+            f"Objetivo duplo:\n"
+            f"1) Fazer quem está lendo se sentir ESPECIAL por fazer parte de um círculo seleto que compra com cabeça e foge de preço cheio.\n"
+            f"2) Despertar o desejo genuíno de compartilhar/indicar o canal para familiares, amigos ou colegas — NÃO pedindo 'por favor me ajuda', mas mostrando que avisar quem importa salva dinheiro e fortalece o grupo.\n\n"
+            f"Ângulo único de hoje ({titulo_topo}): {diretriz}\n\n"
+            f"Regras rígidas:\n"
+            f"- Escreva em português brasileiro natural, humano, direto e elegante (45 a 75 palavras, 2 parágrafos curtos).\n"
+            f"- PROIBIDO parecer texto de robô, spam, sorteio ou mendicância ('ajuda o canal', 'arrasta pra cima', 'não perca essa chance imperdível').\n"
+            f"- NÃO coloque links, HTML, hashtags ou emojis exagerados — escreva apenas o texto limpo da mensagem."
+        )
+        resp = await asyncio.to_thread(
+            client.models.generate_content,
+            model=GEMINI_MODEL,
+            contents=prompt,
+        )
+        corpo = limpar_texto_puro(resp.text or "").strip(' "\'')
+        if len(corpo) >= 70:
+            return titulo_topo, corpo
+    except Exception as exc:
+        logger.warning(f"Gemini mensagem comunidade falhou, usando fallback rotativo: {exc}")
+
+    return titulo_topo, fallback_corpo
 
 
 def montar_mensagem_telegram(oferta: dict, gancho: str, divisao: dict) -> str:
@@ -987,6 +1096,7 @@ def montar_mensagem_telegram(oferta: dict, gancho: str, divisao: dict) -> str:
     loja_segura = html.escape(oferta["loja"])
     loja_upper = html.escape(oferta["loja"].upper())
     url_segura = html.escape(oferta["url"], quote=True)
+    cta_share = html.escape(divisao.get("cta_compartilhar", "Lembrou de alguém que precisa disso? Encaminha"))
 
     return (
         f"━━━━━━━━━━━━━━━━━━\n"
@@ -999,7 +1109,25 @@ def montar_mensagem_telegram(oferta: dict, gancho: str, divisao: dict) -> str:
         f"🏪 Loja oficial: {loja_segura}\n\n"
         f"🛒 <a href=\"{url_segura}\"><b>PEGAR OFERTA NA {loja_upper} →</b></a>\n\n"
         f"⚠️ <i>Preço verificado agora — sujeito a alteração pela loja.</i>\n"
+        f"📲 <i>{cta_share}:</i> <a href=\"{html.escape(CANAL_LINK, quote=True)}\">t.me/achadosmagnum</a>\n"
         f"━━━━━━━━━━━━━━━━━━"
+    )
+
+
+def montar_botoes_telegram(oferta: dict):
+    curto = limpar_nome_falado(oferta["titulo"], 4)
+    preco_txt = formatar_brl(oferta["preco"])
+    texto_wa = (
+        f"Olha esse achado na {oferta['loja']}: {curto} por {preco_txt} à vista!\n"
+        f"Link oficial: {oferta['url']}\n\n"
+        f"Canal de ofertas grátis: {CANAL_LINK}"
+    )
+    url_wa = f"https://wa.me/?text={quote_plus(texto_wa)}"
+    return InlineKeyboardMarkup(
+        [
+            [InlineKeyboardButton(f"🛒 PEGAR OFERTA NA {oferta['loja'].upper()} →", url=oferta["url"])],
+            [InlineKeyboardButton("📲 MANDAR NO WHATSAPP PRA ALGUÉM", url=url_wa)],
+        ]
     )
 
 
@@ -1021,6 +1149,41 @@ async def enviar_telegram_seguro(bot, **kwargs) -> bool:
             logger.error(f"Erro ao enviar no Telegram: {exc}")
             return False
     return False
+
+
+async def enviar_mensagem_comunidade_diaria(bot, agora_brt: datetime):
+    hoje_str = agora_brt.strftime("%Y-%m-%d")
+    if ja_enviou_convite_hoje(hoje_str):
+        return
+
+    titulo_topo, corpo = await gerar_mensagem_comunidade_diaria(agora_brt)
+    msg = (
+        f"━━━━━━━━━━━━━━━━━━\n"
+        f"<b>{html.escape(titulo_topo)}</b>\n"
+        f"━━━━━━━━━━━━━━━━━━\n\n"
+        f"{html.escape(corpo)}\n\n"
+        f"🔗 <a href=\"{html.escape(CANAL_LINK, quote=True)}\"><b>t.me/achadosmagnum</b></a>\n"
+        f"━━━━━━━━━━━━━━━━━━"
+    )
+    texto_wa_canal = (
+        f"Cara, entra nesse canal de ofertas aqui — só sai queda real da Amazon e Loja do Mecânico, sem spam:\n"
+        f"{CANAL_LINK}"
+    )
+    botoes = InlineKeyboardMarkup(
+        [[InlineKeyboardButton("📲 INDICAR O CANAL NO WHATSAPP", url=f"https://wa.me/?text={quote_plus(texto_wa_canal)}")]]
+    )
+
+    ok = await enviar_telegram_seguro(
+        bot,
+        chat_id=CANAL_ID,
+        text=msg,
+        parse_mode="HTML",
+        disable_web_page_preview=True,
+        reply_markup=botoes,
+    )
+    if ok:
+        registrar_convite_hoje(hoje_str)
+        logger.info(f"[Comunidade Diária] Mensagem especial postada no canal ({hoje_str} | {titulo_topo}).")
 
 
 async def enviar_pauta_video_admin(bot, oferta: dict, divisao: dict):
@@ -1113,7 +1276,7 @@ async def executar_ciclo(origem: str = "agendado", limite_posts: int = 2, turno:
         publicadas = 0
         melhor_publicada = None
 
-        if selecionadas and TELEGRAM_TOKEN:
+        if TELEGRAM_TOKEN:
             bot = Bot(token=TELEGRAM_TOKEN)
             for pos, oferta in enumerate(selecionadas):
                 idx_global = ciclo_idx * max(limite_posts, 1) + pos
@@ -1123,12 +1286,14 @@ async def executar_ciclo(origem: str = "agendado", limite_posts: int = 2, turno:
                     idx_global,
                 )
                 msg = montar_mensagem_telegram(oferta, gancho, divisao_ativa)
+                botoes = montar_botoes_telegram(oferta)
                 ok = await enviar_telegram_seguro(
                     bot,
                     chat_id=CANAL_ID,
                     text=msg,
                     parse_mode="HTML",
                     disable_web_page_preview=False,
+                    reply_markup=botoes,
                 )
                 if ok:
                     hist["urls"].append(oferta["url_canonica"])
@@ -1147,6 +1312,13 @@ async def executar_ciclo(origem: str = "agendado", limite_posts: int = 2, turno:
 
             if melhor_publicada and "DIA" in turno:
                 await enviar_pauta_video_admin(bot, melhor_publicada, divisao_ativa)
+
+            agora_brt = datetime.now(BRT_TZ)
+            hoje_str = agora_brt.strftime("%Y-%m-%d")
+            if 19 <= agora_brt.hour <= 22 and not ja_enviou_convite_hoje(hoje_str):
+                if publicadas > 0:
+                    await asyncio.sleep(PAUSA_ENTRE_POSTS_SEG)
+                await enviar_mensagem_comunidade_diaria(bot, agora_brt)
 
         logger.info(
             f"Ciclo ({origem} | {turno}) | Divisão={divisao_ativa['id']} | "
