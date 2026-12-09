@@ -209,43 +209,59 @@ ANGULOS_COPY = [
     "Ative ganho de tempo imediato: mostra como resolve em minutos o que antes tomava esforço e paciência no dia a dia.",
 ]
 
-TEMAS_COMUNIDADE = [
-    (
-        "🏛️ ENTRE NÓS AQUI",
-        "Valorize quem já está no canal como um grupo seleto que não aceita pagar preço cheio de vitrine. Provoque pensar naquela pessoa próxima (irmão, amigo ou esposa) que sempre compra no impulso sem pesquisar — compartilhar o canal é proteger o bolso dela.",
-        "Quem tá aqui dentro já saiu do rebanho de pagar preço cheio na loja. Mas pensa rápido: quantas pessoas da sua família ou do trabalho ainda compram no impulso pagando 30% mais caro sem ninguém avisar? Quando você traz alguém de confiança pro Achados Magnum, você salva o bolso de quem importa e fortalece o nosso garimpo todo dia.",
-    ),
-    (
-        "⚡ CLUBE DO PREÇO REAL",
-        "Explique que o algoritmo esconde queda verdadeira e empurra anúncio pago. Quem está aqui recebe o filtro limpo antes da maioria — e quem traz um amigo vira a referência do grupo de WhatsApp que sempre acha coisa boa.",
-        "Enquanto o feed das redes só empurra anúncio patrocinado e desconto maquiado, quem tá aqui dentro vê o que realmente caiu em loja oficial antes da maioria. Manda o canal pra aquele amigo que vive reclamando que tudo tá caro — deixa ele descobrir onde você tá garimpando esses preços.",
-    ),
-    (
-        "🛡️ CONTRA A VITRINE CARA",
-        "Use tom estoico e protetor: dinheiro suado não aceita desperdício. Lembre que aqui não há spam nem mensalidade, e quanto maior fica a mesa de quem compra com cabeça, mais forte o radar de oportunidades se torna.",
-        "Dinheiro suado não foi feito pra sustentar preço inflado de vitrine. Aqui não tem assinatura paga, não tem link duvidoso e não tem spam — só garimpo direto na fonte. Se este canal já te ajudou a economizar ou comparar melhor, passa esse link pra alguém que você respeita. Mesa cheia de gente inteligente fica cada vez mais forte.",
-    ),
-    (
-        "🎯 OLHO CLÍNICO",
-        "Fale sobre o prazer silencioso de ser 'a pessoa que sempre acha primeiro'. Convide quem está lendo a encaminhar o canal para aquele grupo da firma ou da família onde todo mundo vive procurando ferramenta, eletro ou presente.",
-        "Sabe aquela sensação boa de mandar uma oferta no grupo da família e alguém responder 'valeu, era exatamente o que eu tava procurando'? É pra isso que você tá aqui antes dos outros. Encaminha o Achados Magnum pra aquele grupo onde ninguém gosta de rasgar dinheiro.",
-    ),
-    (
-        "☕ RECADO RÁPIDO DA NOITE",
-        "Tom leve e próximo: antes de fechar qualquer compra em casa, na oficina ou pra dar de presente, quem está aqui dá uma olhada primeiro. Peça de forma elegante para não guardar esse atalho só pra si.",
-        "Antes de passar o cartão em qualquer coisa pra casa, pro carro ou pro trabalho, quem já tá no Achados Magnum aprendeu a olhar aqui primeiro. Só não guarda esse atalho só pra você — sempre tem um amigo prestes a pagar caro amanhã na mesma coisa que caiu hoje por aqui.",
-    ),
-    (
-        "🔧 QUEM TÁ DENTRO SABE",
-        "Destaque a curadoria sem enrolação (ferramentas, cozinha, tech, cuidados pessoais) e o respeito ao tempo de quem lê. Mostrar que divulgar o canal é indicar qualidade real, sem vergonha de recomendar.",
-        "Você já reparou que aqui não tem encheção de saco nem tralha sem utilidade. Só entra produto de marca oficial quando o valor realmente compensa — da ferramenta pesada ao item de casa. Quando você indica o Achados Magnum pra um colega, você não tá mandando propaganda: tá entregando vantagem real.",
-    ),
-    (
-        "📈 A FORÇA DO NOSSO RADAR",
-        "Mostre que os inscritos atuais são a base que faz o canal crescer de verdade, sem anúncios falsos. Convite direto e respeitoso para trazer mais 1 ou 2 pessoas que valorizam compra consciente.",
-        "Este canal cresce no boca a boca de gente prática como você, sem precisar empurrar anúncio enganoso na internet. Se você sente que estar aqui te coloca um passo à frente na hora de comprar bem, joga o link pra 1 ou 2 pessoas da sua confiança ainda hoje.",
-    ),
-]
+TEMAS_COMUNIDADE_POR_PERIODO = {
+    "manha": [
+        (
+            "☀️ BOM DIA, GRUPO SELETO",
+            "Agradeça sinceramente a quem começa o dia acompanhando o Achados Magnum. Valorize a decisão prática de pesquisar preço real antes de sair comprando — e convide a avisar aquele amigo que vai fazer compra hoje.",
+            "Bom dia pra você que não aceita rasgar dinheiro na primeira vitrine. Obrigado por fazer parte deste espaço logo cedo — o nosso garimpo só ganha força porque gente prática como você acompanha todo dia. Se souber de alguém prestes a comprar ferramenta, item de casa ou presente hoje, passa o canal antes que ele pague caro.",
+        ),
+        (
+            "☕ ANTES DE PASSAR O CARTÃO",
+            "Agradecimento breve de manhã mostrando como o canal protege o bolso de quem está aqui desde cedo. Provoque lembrar de 1 familiar ou colega de trabalho que sempre reclama que paga caro.",
+            "Um agradecimento rápido a quem já está por aqui nesta manhã: estar num canal limpo, sem spam e com filtro real de loja oficial coloca você um passo à frente da maioria. Lembra daquele colega ou familiar que vive reclamando de preço alto? Manda o Achados Magnum pra ele hoje e ajuda quem você respeita a economizar junto.",
+        ),
+        (
+            "🔎 RADAR DA MANHÃ LIGADO",
+            "Destaque o valor da comunidade que cresce sem anúncios falsos. Faça o leitor sentir orgulho de estar dentro e vontade de trazer pessoas de confiança.",
+            "Enquanto muita gente acorda sendo bombardeada por propaganda enganosa, você já recebe direto aqui o que realmente caiu de preço. Obrigado pela confiança no projeto! Se você sente que esse filtro te ajuda no dia a dia, traz mais alguém de confiança pro canal — quanto maior o grupo, mais forte fica o nosso radar.",
+        ),
+    ],
+    "tarde": [
+        (
+            "🌤️ PAUSA DA TARDE · ENTRE NÓS",
+            "Agradeça a parceria no meio do dia e contraste quem compra com cabeça contra quem cai em desconto maquiado. Convide a compartilhar no grupo da firma ou com um amigo próximo.",
+            "No meio da correria da tarde, vale um obrigado sincero a quem confia no nosso filtro aqui dentro. Loja adora maquiar preço antes de anunciar promoção — aqui você vê só o valor real direto na fonte. Tem sempre alguém no grupo do trabalho precisando de um achado honesto hoje: encaminha o canal pra ele.",
+        ),
+        (
+            "🎯 O PRAZER DE ACHAR PRIMEIRO",
+            "Fale sobre como é bom ser a pessoa do grupo que sempre manda uma oferta real antes dos outros. Agradeça a presença e incentive encaminhar o canal para quem valoriza compra inteligente.",
+            "Sabe aquela moral boa de mandar uma oferta real no grupo e todo mundo perguntar onde você achou? É isso que a gente constrói junto aqui todos os dias. Obrigado por estar com a gente! Não guarda esse atalho só pra você — divide o Achados Magnum com quem merece parar de pagar preço cheio.",
+        ),
+        (
+            "🔧 QUEM TÁ DENTRO SABE",
+            "Agradeça pela confiança no trabalho diário de garimpo (ferramentas, casa, tech, cuidados) e mostre que indicar o canal é entregar utilidade real, não propaganda chata.",
+            "Obrigado por caminhar com o Achados Magnum no dia a dia. Aqui não tem enrolação, mensalidade nem tralha inútil — só entra oportunidade real de loja oficial. Quando você indica este canal pra um amigo ou irmão, você não manda propaganda: você entrega vantagem real pro bolso dele.",
+        ),
+    ],
+    "noite": [
+        (
+            "🏛️ FECHAMENTO DA NOITE · OBRIGADO",
+            "Agradecimento noturno direto e estoico por mais um dia de canal crescendo no boca a boca. Provoque a pessoa a enviar o canal pro grupo da família antes de dormir.",
+            "Mais um dia fechado com garimpo limpo — e nosso obrigado a você que acompanha e fortalece o Achados Magnum. Dinheiro suado merece respeito. Antes de desligar o celular hoje, pensa no grupo da família ou em 1 amigo que vive pagando caro sem precisar e encaminha o canal pra ele.",
+        ),
+        (
+            "🌙 ENTRE QUEM VALORIZA O PRÓPRIO BOLSO",
+            "Valorize quem chegou até aqui como membro de um círculo consciente. Reforce que o canal cresce pela ajuda mútua de quem indica pessoas sérias.",
+            "Obrigado por fazer parte dessa mesa de gente prática que prefere pensar antes de comprar. Aqui a gente não empurra nada — só mostra onde o preço realmente caiu. O canal só chega mais longe quando quem confia passa pra frente: indica pra 1 ou 2 pessoas da sua confiança hoje à noite.",
+        ),
+        (
+            "⚡ FORÇA DE GRUPO",
+            "Agradeça de coração pelo apoio e pelas indicações. Mostre com naturalidade que quanto mais gente entra no canal, mais longe o projeto vai com custo zero para todos.",
+            "Valeu demais a você que lê, compara e indica o Achados Magnum pros amigos. É essa troca simples que mantém o canal vivo, gratuito e sem spam todo santo dia. Se hoje algum achado te chamou atenção, compartilha o canal com quem você gostaria de ver economizando amanhã.",
+        ),
+    ],
+}
 
 BeautifulSoup = None
 genai = None
@@ -260,7 +276,7 @@ _ciclo_lock = asyncio.Lock()
 _fonte_cursor: dict[str, int] = {}
 _cache_vitrine: dict[str, tuple[float, list[dict], int]] = {}
 _ultimo_alerta_admin_ts: float = 0.0
-_ultimo_dia_convite: str = ""
+_periodos_convite_enviados: set[str] = set()
 
 
 # ==============================================================================
@@ -290,6 +306,17 @@ def obter_config_turno() -> tuple[int, int, str]:
     return INTERVALO_MADRUGADA_MIN, MAX_POSTS_MADRUGADA, f"MADRUGADA ({hora_brt:02d}h BRT)"
 
 
+def obter_periodo_comunidade(agora_brt: datetime) -> str | None:
+    h = agora_brt.hour
+    if 8 <= h <= 11:
+        return "manha"
+    if 13 <= h <= 17:
+        return "tarde"
+    if 19 <= h <= 22:
+        return "noite"
+    return None
+
+
 def carregar_historico() -> dict:
     if HISTORICO_PATH.exists():
         try:
@@ -314,25 +341,27 @@ def salvar_historico(hist: dict):
         logger.warning(f"Falha ao salvar histórico: {exc}")
 
 
-def ja_enviou_convite_hoje(hoje_str: str) -> bool:
-    if _ultimo_dia_convite == hoje_str:
+def ja_enviou_periodo_hoje(chave_periodo: str) -> bool:
+    if chave_periodo in _periodos_convite_enviados:
         return True
     if CONVITE_DIA_PATH.exists():
         try:
             data = json.loads(CONVITE_DIA_PATH.read_text(encoding="utf-8"))
-            return data.get("data") == hoje_str
+            chaves = set(data.get("chaves", []))
+            _periodos_convite_enviados.update(chaves)
+            return chave_periodo in chaves
         except Exception:
             pass
     return False
 
 
-def registrar_convite_hoje(hoje_str: str):
-    global _ultimo_dia_convite
-    _ultimo_dia_convite = hoje_str
+def registrar_periodo_hoje(chave_periodo: str):
+    _periodos_convite_enviados.add(chave_periodo)
     try:
-        CONVITE_DIA_PATH.write_text(json.dumps({"data": hoje_str}), encoding="utf-8")
+        chaves = sorted(_periodos_convite_enviados)[-30:]
+        CONVITE_DIA_PATH.write_text(json.dumps({"chaves": chaves}), encoding="utf-8")
     except Exception as exc:
-        logger.warning(f"Falha ao salvar registro diário de convite: {exc}")
+        logger.warning(f"Falha ao salvar registro de período: {exc}")
 
 
 def limpar_texto_puro(texto: str) -> str:
@@ -803,7 +832,7 @@ async def coletar_divisao(
 
 
 # ==============================================================================
-# INTELIGÊNCIA GEMINI (Curadoria, Copy, Vídeo 15s e Mensagem Diária de Comunidade)
+# INTELIGÊNCIA GEMINI (Curadoria, Copy, Vídeo 15s e Mensagens de Comunidade 3x/Dia)
 # ==============================================================================
 def prefixo_produto(titulo: str) -> str:
     palavras = [p.lower() for p in re.findall(r"[a-zA-ZÀ-ÿ0-9]+", titulo) if len(p) >= 3]
@@ -1027,10 +1056,12 @@ async def gerar_roteiro_video_15s(oferta: dict, divisao: dict) -> dict[str, str]
         return fallback
 
 
-async def gerar_mensagem_comunidade_diaria(agora_brt: datetime) -> tuple[str, str]:
+async def gerar_mensagem_comunidade(agora_brt: datetime, periodo: str) -> tuple[str, str]:
+    lista_temas = TEMAS_COMUNIDADE_POR_PERIODO[periodo]
     dia_ano = agora_brt.timetuple().tm_yday
-    titulo_topo, diretriz, fallback_corpo = TEMAS_COMUNIDADE[dia_ano % len(TEMAS_COMUNIDADE)]
+    titulo_topo, diretriz, fallback_corpo = lista_temas[dia_ano % len(lista_temas)]
     data_str = agora_brt.strftime("%d/%m/%Y")
+    nome_periodo = {"manha": "manhã", "tarde": "tarde", "noite": "noite"}[periodo]
 
     if not GEMINI_API_KEY:
         return titulo_topo, fallback_corpo
@@ -1038,15 +1069,15 @@ async def gerar_mensagem_comunidade_diaria(agora_brt: datetime) -> tuple[str, st
     try:
         client = genai.Client(api_key=GEMINI_API_KEY)
         prompt = (
-            f"Você escreve a mensagem especial noturna do canal Achados Magnum (data {data_str}).\n"
-            f"Público: brasileiros práticos que já entraram no canal do Telegram.\n"
-            f"Objetivo duplo:\n"
-            f"1) Fazer quem está lendo se sentir ESPECIAL por fazer parte de um círculo seleto que compra com cabeça e foge de preço cheio.\n"
-            f"2) Despertar o desejo genuíno de compartilhar/indicar o canal para familiares, amigos ou colegas — NÃO pedindo 'por favor me ajuda', mas mostrando que avisar quem importa salva dinheiro e fortalece o grupo.\n\n"
-            f"Ângulo único de hoje ({titulo_topo}): {diretriz}\n\n"
+            f"Você escreve uma mensagem especial da {nome_periodo} para os membros do canal Achados Magnum (data {data_str}).\n"
+            f"Objetivo:\n"
+            f"1) Agradecer de forma genuína a quem acompanha e confia no canal.\n"
+            f"2) Fazer a pessoa se sentir ESPECIAL por fazer parte de um grupo seleto que foge de preço inflado.\n"
+            f"3) Despertar vontade natural de ajudar outras pessoas próximas (família, amigos, trabalho) divulgando o canal — sem parecer mendicância.\n\n"
+            f"Tema único desta {nome_periodo} ({titulo_topo}): {diretriz}\n\n"
             f"Regras rígidas:\n"
-            f"- Escreva em português brasileiro natural, humano, direto e elegante (45 a 75 palavras, 2 parágrafos curtos).\n"
-            f"- PROIBIDO parecer texto de robô, spam, sorteio ou mendicância ('ajuda o canal', 'arrasta pra cima', 'não perca essa chance imperdível').\n"
+            f"- Escreva em português brasileiro natural, humano, direto e caloroso (45 a 75 palavras, 2 parágrafos curtos).\n"
+            f"- PROIBIDO parecer robô, spam, sorteio ou pedido desesperado ('ajuda o canal', 'arrasta pra cima', 'imperdível').\n"
             f"- NÃO coloque links, HTML, hashtags ou emojis exagerados — escreva apenas o texto limpo da mensagem."
         )
         resp = await asyncio.to_thread(
@@ -1058,7 +1089,7 @@ async def gerar_mensagem_comunidade_diaria(agora_brt: datetime) -> tuple[str, st
         if len(corpo) >= 70:
             return titulo_topo, corpo
     except Exception as exc:
-        logger.warning(f"Gemini mensagem comunidade falhou, usando fallback rotativo: {exc}")
+        logger.warning(f"Gemini mensagem comunidade ({periodo}) falhou, usando fallback rotativo: {exc}")
 
     return titulo_topo, fallback_corpo
 
@@ -1122,11 +1153,19 @@ def montar_botoes_telegram(oferta: dict):
         f"Link oficial: {oferta['url']}\n\n"
         f"Canal de ofertas grátis: {CANAL_LINK}"
     )
+    texto_tg = (
+        f"Olha esse achado na {oferta['loja']}: {curto} por {preco_txt} à vista! "
+        f"Mais ofertas reais em: {CANAL_LINK}"
+    )
     url_wa = f"https://wa.me/?text={quote_plus(texto_wa)}"
+    url_tg = f"https://t.me/share/url?url={quote_plus(oferta['url'])}&text={quote_plus(texto_tg)}"
     return InlineKeyboardMarkup(
         [
             [InlineKeyboardButton(f"🛒 PEGAR OFERTA NA {oferta['loja'].upper()} →", url=oferta["url"])],
-            [InlineKeyboardButton("📲 MANDAR NO WHATSAPP PRA ALGUÉM", url=url_wa)],
+            [
+                InlineKeyboardButton("📲 ENVIAR WHATSAPP", url=url_wa),
+                InlineKeyboardButton("✈️ ENVIAR TELEGRAM", url=url_tg),
+            ],
         ]
     )
 
@@ -1151,12 +1190,13 @@ async def enviar_telegram_seguro(bot, **kwargs) -> bool:
     return False
 
 
-async def enviar_mensagem_comunidade_diaria(bot, agora_brt: datetime):
+async def enviar_mensagem_comunidade_periodo(bot, agora_brt: datetime, periodo: str):
     hoje_str = agora_brt.strftime("%Y-%m-%d")
-    if ja_enviou_convite_hoje(hoje_str):
+    chave_periodo = f"{hoje_str}:{periodo}"
+    if ja_enviou_periodo_hoje(chave_periodo):
         return
 
-    titulo_topo, corpo = await gerar_mensagem_comunidade_diaria(agora_brt)
+    titulo_topo, corpo = await gerar_mensagem_comunidade(agora_brt, periodo)
     msg = (
         f"━━━━━━━━━━━━━━━━━━\n"
         f"<b>{html.escape(titulo_topo)}</b>\n"
@@ -1169,8 +1209,16 @@ async def enviar_mensagem_comunidade_diaria(bot, agora_brt: datetime):
         f"Cara, entra nesse canal de ofertas aqui — só sai queda real da Amazon e Loja do Mecânico, sem spam:\n"
         f"{CANAL_LINK}"
     )
+    texto_tg_canal = "Canal direto com quedas reais da Amazon Brasil e Loja do Mecânico, sem spam:"
+    url_wa_canal = f"https://wa.me/?text={quote_plus(texto_wa_canal)}"
+    url_tg_canal = f"https://t.me/share/url?url={quote_plus(CANAL_LINK)}&text={quote_plus(texto_tg_canal)}"
     botoes = InlineKeyboardMarkup(
-        [[InlineKeyboardButton("📲 INDICAR O CANAL NO WHATSAPP", url=f"https://wa.me/?text={quote_plus(texto_wa_canal)}")]]
+        [
+            [
+                InlineKeyboardButton("📲 INDICAR NO WHATSAPP", url=url_wa_canal),
+                InlineKeyboardButton("✈️ INDICAR NO TELEGRAM", url=url_tg_canal),
+            ]
+        ]
     )
 
     ok = await enviar_telegram_seguro(
@@ -1182,8 +1230,8 @@ async def enviar_mensagem_comunidade_diaria(bot, agora_brt: datetime):
         reply_markup=botoes,
     )
     if ok:
-        registrar_convite_hoje(hoje_str)
-        logger.info(f"[Comunidade Diária] Mensagem especial postada no canal ({hoje_str} | {titulo_topo}).")
+        registrar_periodo_hoje(chave_periodo)
+        logger.info(f"[Comunidade {periodo.upper()}] Mensagem especial postada no canal ({chave_periodo} | {titulo_topo}).")
 
 
 async def enviar_pauta_video_admin(bot, oferta: dict, divisao: dict):
@@ -1314,11 +1362,13 @@ async def executar_ciclo(origem: str = "agendado", limite_posts: int = 2, turno:
                 await enviar_pauta_video_admin(bot, melhor_publicada, divisao_ativa)
 
             agora_brt = datetime.now(BRT_TZ)
-            hoje_str = agora_brt.strftime("%Y-%m-%d")
-            if 19 <= agora_brt.hour <= 22 and not ja_enviou_convite_hoje(hoje_str):
-                if publicadas > 0:
-                    await asyncio.sleep(PAUSA_ENTRE_POSTS_SEG)
-                await enviar_mensagem_comunidade_diaria(bot, agora_brt)
+            periodo = obter_periodo_comunidade(agora_brt)
+            if periodo:
+                chave_periodo = f"{agora_brt.strftime('%Y-%m-%d')}:{periodo}"
+                if not ja_enviou_periodo_hoje(chave_periodo):
+                    if publicadas > 0:
+                        await asyncio.sleep(PAUSA_ENTRE_POSTS_SEG)
+                    await enviar_mensagem_comunidade_periodo(bot, agora_brt, periodo)
 
         logger.info(
             f"Ciclo ({origem} | {turno}) | Divisão={divisao_ativa['id']} | "
