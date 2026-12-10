@@ -9,7 +9,7 @@ import threading
 import time
 from datetime import datetime, timezone, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Dict, List, Optional, Tuple
+from typing import List, Optional, Tuple
 from urllib.parse import quote, urljoin
 
 try:
@@ -32,6 +32,9 @@ except Exception:
 
 def log(msg: str):
     print(msg, flush=True)
+
+
+BOT_VERSAO = "2026-12-10-v3"
 
 
 # ==============================================================================
@@ -76,6 +79,7 @@ HISTORICO_PATH = "/tmp/magnum_historico.json"
 MAX_HISTORICO = 100
 INTERVALO_RETENTATIVA_SEG = 600  # 10 minutos entre retentativas de um mesmo slot
 MAX_TENTATIVAS_SLOT = 2
+INTERVALO_PULSO_LOG_SEG = 300  # Log de pulso a cada 5 min na janela ativa
 
 USER_AGENTS = [
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
@@ -229,6 +233,7 @@ _ciclo_contador = _boot_seed
 _fonte_cursor = _boot_seed * 3
 _lock_execucao = threading.Lock()
 _status_runtime = {
+    "versao": BOT_VERSAO,
     "boot_brt": "",
     "ultimo_ciclo_brt": "",
     "ultimo_status": "iniciando",
@@ -452,7 +457,7 @@ def buscar_html(url: str, render_js: bool = False) -> str:
             }
             if render_js:
                 params["render"] = "true"
-            resp = requests.get("https://api.scraperapi.com", params=params, timeout=40 if render_js else 30)
+            resp = requests.get("https://api.scraperapi.com", params=params, timeout=60 if render_js else 45)
             if resp.status_code == 200 and len(resp.text) > 1500:
                 return resp.text
             msg = f"ScraperAPI HTTP {resp.status_code} (len={len(resp.text)})"
@@ -464,7 +469,7 @@ def buscar_html(url: str, render_js: bool = False) -> str:
 
     if not render_js:
         try:
-            resp = requests.get(url, headers=headers, timeout=20)
+            resp = requests.get(url, headers=headers, timeout=25)
             if resp.status_code == 200:
                 return resp.text
             log(f"[HTTP] Status {resp.status_code} para {url[:60]}")
@@ -901,31 +906,48 @@ def raspar_shopee_privado(termo: str = "parafusadeira") -> List[dict]:
 
 
 # ==============================================================================
-# COPYWRITING PERSUASIVO (THINKING DESLIGADO PARA NUNCA CORTAR TEXTOS)
+# COPYWRITING PERSUASIVO (GEMINI 4 HYDROGEN + FALLBACK 3.5 FLASH LITE)
 # ==============================================================================
-def chamar_gemini(prompt: str, max_tokens: int = 600) -> str:
+def chamar_gemini(prompt: str, max_tokens: int = 900) -> str:
     if not GEMINI_API_KEY:
         return ""
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={GEMINI_API_KEY}"
-    payload = {
-        "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {
-            "temperature": 0.85,
-            "maxOutputTokens": max_tokens,
-            "thinkingConfig": {"thinkingBudget": 0},
-        },
-    }
-    try:
-        resp = requests.post(url, json=payload, timeout=25)
-        if resp.status_code == 200:
-            data = resp.json()
-            partes = data.get("candidates", [{}])[0].get("content", {}).get("parts", [])
-            if partes:
-                return partes[0].get("text", "").strip()
-        else:
-            log(f"[GEMINI] HTTP {resp.status_code}: {resp.text[:160]}")
-    except Exception as e:
-        log(f"[GEMINI] Erro: {e}")
+
+    modelos = [
+        ("gemini-4-hydrogen", {"thinkingLevel": "LOW"}),
+        ("gemini-3.5-flash-lite", {"thinkingLevel": "MINIMAL"}),
+    ]
+
+    for modelo, thinking_cfg in modelos:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent?key={GEMINI_API_KEY}"
+        payload = {
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {
+                "maxOutputTokens": max_tokens,
+                "thinkingConfig": thinking_cfg,
+            },
+        }
+        try:
+            resp = requests.post(url, json=payload, timeout=30)
+            if resp.status_code == 200:
+                data = resp.json()
+                partes = data.get("candidates", [{}])[0].get("content", {}).get("parts", [])
+                textos = [
+                    p.get("text", "")
+                    for p in partes
+                    if p.get("text") and not p.get("thought")
+                ]
+                resultado = "\n".join(textos).strip()
+                if resultado:
+                    return resultado
+            else:
+                msg = f"Gemini ({modelo}) HTTP {resp.status_code}: {resp.text[:160]}"
+                _status_runtime["ultimo_erro"] = msg
+                log(f"[GEMINI] {msg}")
+        except Exception as e:
+            msg = f"Gemini ({modelo}) erro: {e}"
+            _status_runtime["ultimo_erro"] = msg
+            log(f"[GEMINI] {msg}")
+
     return ""
 
 
@@ -943,7 +965,7 @@ def gerar_gancho_oferta(produto: dict) -> str:
         f"Preço: {formatar_brl(produto['preco'])}\n"
         f"Desconto: {produto.get('desconto', 0)}%"
     )
-    txt = chamar_gemini(prompt, max_tokens=250)
+    txt = chamar_gemini(prompt, max_tokens=500)
     if txt:
         return txt.replace('"', "").replace("*", "").strip()[:210]
 
@@ -973,7 +995,7 @@ def gerar_mensagem_comunidade(periodo: str) -> str:
         f"Clima de hoje ({hoje.strftime('%d/%m')}): {clima}\n"
         f"Ângulo deste disparo: {tema}"
     )
-    txt = chamar_gemini(prompt, max_tokens=450)
+    txt = chamar_gemini(prompt, max_tokens=700)
     if txt and len(txt) > 40:
         return txt.replace("**", "").strip()
 
@@ -992,8 +1014,8 @@ def gerar_pauta_video_15s(produto: dict) -> str:
         "3-10s (Benefício concreto + segurança de loja oficial): ...\n"
         "10-15s (CTA direto pro link na bio e comentário fixado): ..."
     )
-    roteiro = chamar_gemini(prompt, max_tokens=700)
-    if not roteiro or len(roteiro) < 40 or "10-15" not in roteiro:
+    roteiro = chamar_gemini(prompt, max_tokens=950)
+    if not roteiro or len(roteiro) < 40 or not any(k in roteiro for k in ("10-15", "10s", "10 a 15")):
         roteiro = (
             f"0-3s (Gancho): Você ainda paga caro nisso aqui? Olha o preço que caiu hoje!\n"
             f"3-10s (Benefício): {produto['titulo'][:65]} saindo por {formatar_brl(produto['preco'])} direto na {produto['loja']}.\n"
@@ -1268,6 +1290,29 @@ def escutar_comandos_admin():
                 if texto.startswith("/radar"):
                     termo = texto_orig[6:].strip()
                     enviar_radar_privado(termo_custom=termo, manual=True)
+                elif texto.startswith("/ia"):
+                    teste = chamar_gemini(
+                        "Escreva 1 frase curta e persuasiva em pt-BR para testar o Achados Magnum.",
+                        max_tokens=300,
+                    )
+                    if teste:
+                        telegram_api(
+                            "sendMessage",
+                            {
+                                "chat_id": ADMIN_CHAT_ID,
+                                "text": f"✅ <b>IA ONLINE ({BOT_VERSAO}):</b>\n{html.escape(teste)}",
+                                "parse_mode": "HTML",
+                            },
+                        )
+                    else:
+                        telegram_api(
+                            "sendMessage",
+                            {
+                                "chat_id": ADMIN_CHAT_ID,
+                                "text": f"❌ Falha no Gemini: {html.escape(_status_runtime.get('ultimo_erro', ''))}",
+                                "parse_mode": "HTML",
+                            },
+                        )
                 elif texto.startswith("/shopee"):
                     termo = texto_orig[7:].strip() or "parafusadeira"
                     telegram_api("sendMessage", {"chat_id": ADMIN_CHAT_ID, "text": f"🧡 Testando Shopee ({html.escape(termo)})...", "parse_mode": "HTML"})
@@ -1292,13 +1337,14 @@ def escutar_comandos_admin():
                             "chat_id": ADMIN_CHAT_ID,
                             "text": (
                                 f"📊 <b>STATUS MAGNUM ({agora})</b>\n"
+                                f"Versão: <code>{BOT_VERSAO}</code>\n"
                                 f"Ofertas postadas hoje: {est.get('slots_oferta')}\n"
                                 f"Comunidade hoje: {est.get('slots_comunidade')}\n"
                                 f"Pauta vídeo enviada: {est.get('pauta_video_enviada')}\n"
                                 f"Radar privado enviado: {est.get('radar_privado_enviado')}\n"
                                 f"Último ciclo: {html.escape(_status_runtime.get('ultimo_status', ''))}\n"
                                 f"Último erro: {html.escape(_status_runtime.get('ultimo_erro', 'nenhum'))}\n"
-                                f"Comandos: /radar [produto] | /shopee [produto] | /mecanico | /status"
+                                f"Comandos: /ia | /radar [produto] | /mecanico | /shopee [produto] | /status"
                             ),
                             "parse_mode": "HTML",
                         },
@@ -1318,7 +1364,7 @@ class HealthHandler(BaseHTTPRequestHandler):
             est = carregar_estado_dia()
             agora = agora_brt().strftime("%d/%m/%Y %H:%M:%S BRT")
             corpo = (
-                "Bot Magnum Online\n"
+                f"Bot Magnum Online ({BOT_VERSAO})\n"
                 f"BRT: {agora}\n"
                 f"Boot: {_status_runtime.get('boot_brt')}\n"
                 f"Ultimo ciclo: {_status_runtime.get('ultimo_ciclo_brt')} ({_status_runtime.get('ultimo_status')})\n"
@@ -1330,6 +1376,7 @@ class HealthHandler(BaseHTTPRequestHandler):
             )
             self.send_response(200)
             self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
             self.end_headers()
             self.wfile.write(corpo.encode("utf-8"))
         else:
@@ -1397,61 +1444,4 @@ def executar_ciclo() -> str:
             chave_hora = str(hora)
             tent = estado["tentativas_oferta"].get(chave_hora, {"count": 0, "ultimo_ts": 0})
             if _pode_tentar(tent):
-                tent["count"] = int(tent.get("count", 0)) + 1
-                tent["ultimo_ts"] = time.time()
-                estado["tentativas_oferta"][chave_hora] = tent
-                salvar_json(SLOTS_DIA_PATH, estado)
-
-                priorizar_mec = (hora == HORA_LOJA_MECANICO)
-                log(f"[OFERTA] Garimpo {hora:02d}:00 BRT (tentativa {tent['count']}/{MAX_TENTATIVAS_SLOT}, mec={priorizar_mec})...")
-                produto = garimpar_oferta_campea(priorizar_mecanico=priorizar_mec)
-                if produto:
-                    if enviar_card_oferta(CANAL_ID, produto):
-                        registrar_no_historico(produto)
-                        estado["slots_oferta"].append(hora)
-
-                        if not estado.get("pauta_video_enviada"):
-                            if enviar_pauta_video_admin(produto):
-                                estado["pauta_video_enviada"] = True
-                                log("[ADMIN] Pauta única do vídeo de 15s enviada.")
-
-                        salvar_json(SLOTS_DIA_PATH, estado)
-                        log(f"[OFERTA] Publicada na grade {hora:02d}h ({produto['loja']}): {produto['titulo'][:55]}")
-                    else:
-                        log("[OFERTA] Falha no envio ao canal.")
-                else:
-                    _status_runtime["ultimo_erro"] = f"Sem produto elegivel as {hora:02d}h"
-                    log(f"[OFERTA] Nenhum produto elegível encontrado para {hora:02d}h.")
-
-        return "executado"
-
-
-def main():
-    _status_runtime["boot_brt"] = agora_brt().strftime("%d/%m %H:%M:%S BRT")
-    log("=========================================================")
-    log(f"MAGNUM BOT ONLINE | Python {sys.version.split()[0]} | Grade: 07h, 10h, 12h, 15h, 18h(Mec), 20h")
-    log(f"Silencio Noturno: 22h-07h BRT | Radar Privado: 09h BRT | Ticket Min: R$ {TICKET_MINIMO:.2f}")
-    log(f"Chaves carregadas -> TG:{bool(TELEGRAM_TOKEN)} | SCRAPER:{bool(SCRAPER_API_KEY)} | GEMINI:{bool(GEMINI_API_KEY)}")
-    log("=========================================================")
-
-    threading.Thread(target=iniciar_servidor_http, daemon=True).start()
-    threading.Thread(target=escutar_comandos_admin, daemon=True).start()
-
-    ultimo_log_silencio = None
-    while True:
-        try:
-            status = executar_ciclo()
-            _status_runtime["ultimo_status"] = status
-            hora_atual = agora_brt().strftime("%Y-%m-%d %H")
-            if status == "silencio" and ultimo_log_silencio != hora_atual:
-                log(f"[SILENCIO] {agora_brt().strftime('%H:%M BRT')} - Repouso noturno (22h-07h). Zero posts, zero creditos.")
-                ultimo_log_silencio = hora_atual
-        except Exception as e:
-            _status_runtime["ultimo_erro"] = f"Loop erro: {e}"
-            log(f"[LOOP] Erro inesperado: {e}")
-
-        time.sleep(60)
-
-
-if __name__ == "__main__":
-    main()
+                tent["count"] = int(tent.get("count", 0)) +
