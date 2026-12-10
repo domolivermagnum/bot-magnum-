@@ -4,15 +4,35 @@ import json
 import os
 import random
 import re
+import sys
 import threading
 import time
 from datetime import datetime, timezone, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Dict, List, Optional, Tuple
 from urllib.parse import quote, urljoin
-from zoneinfo import ZoneInfo
+
+try:
+    from zoneinfo import ZoneInfo
+except Exception:
+    ZoneInfo = None
 
 import requests
 from bs4 import BeautifulSoup
+
+# Força descarga imediata dos logs no Render (evita aba Logs em branco)
+try:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(line_buffering=True)
+    if hasattr(sys.stderr, "reconfigure"):
+        sys.stderr.reconfigure(line_buffering=True)
+except Exception:
+    pass
+
+
+def log(msg: str):
+    print(msg, flush=True)
+
 
 # ==============================================================================
 # CONFIGURAÇÕES E VARIÁVEIS DE AMBIENTE (RENDER)
@@ -54,6 +74,8 @@ HORA_SILENCIO_BRT = 22  # Silêncio total das 22:00 às 06:59 BRT
 SLOTS_DIA_PATH = "/tmp/magnum_slots_dia.json"
 HISTORICO_PATH = "/tmp/magnum_historico.json"
 MAX_HISTORICO = 100
+INTERVALO_RETENTATIVA_SEG = 600  # 10 minutos entre retentativas de um mesmo slot
+MAX_TENTATIVAS_SLOT = 2
 
 USER_AGENTS = [
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
@@ -206,16 +228,24 @@ _boot_seed = int(time.time() // 1800)
 _ciclo_contador = _boot_seed
 _fonte_cursor = _boot_seed * 3
 _lock_execucao = threading.Lock()
+_status_runtime = {
+    "boot_brt": "",
+    "ultimo_ciclo_brt": "",
+    "ultimo_status": "iniciando",
+    "ultimo_erro": "nenhum",
+}
 
 
 # ==============================================================================
 # UTILITÁRIOS GERAIS
 # ==============================================================================
 def agora_brt() -> datetime:
-    try:
-        return datetime.now(ZoneInfo("America/Sao_Paulo"))
-    except Exception:
-        return datetime.now(timezone(timedelta(hours=-3)))
+    if ZoneInfo is not None:
+        try:
+            return datetime.now(ZoneInfo("America/Sao_Paulo"))
+        except Exception:
+            pass
+    return datetime.now(timezone(timedelta(hours=-3)))
 
 
 def data_hoje_str() -> str:
@@ -228,7 +258,7 @@ def carregar_json(caminho: str, padrao):
             with open(caminho, "r", encoding="utf-8") as f:
                 return json.load(f)
     except Exception as e:
-        print(f"[ARQUIVO] Aviso ao ler {caminho}: {e}")
+        log(f"[ARQUIVO] Aviso ao ler {caminho}: {e}")
     return padrao
 
 
@@ -237,7 +267,7 @@ def salvar_json(caminho: str, dados):
         with open(caminho, "w", encoding="utf-8") as f:
             json.dump(dados, f, ensure_ascii=False, indent=2)
     except Exception as e:
-        print(f"[ARQUIVO] Aviso ao salvar {caminho}: {e}")
+        log(f"[ARQUIVO] Aviso ao salvar {caminho}: {e}")
 
 
 def carregar_estado_dia() -> dict:
@@ -248,10 +278,14 @@ def carregar_estado_dia() -> dict:
             "data": hoje,
             "slots_oferta": [],
             "slots_comunidade": [],
+            "tentativas_oferta": {},
+            "radar_privado_tentativas": {"count": 0, "ultimo_ts": 0},
             "pauta_video_enviada": False,
             "radar_privado_enviado": False,
         }
         salvar_json(SLOTS_DIA_PATH, estado)
+    estado.setdefault("tentativas_oferta", {})
+    estado.setdefault("radar_privado_tentativas", {"count": 0, "ultimo_ts": 0})
     return estado
 
 
@@ -277,7 +311,7 @@ def formatar_brl(valor: float) -> str:
     return f"R$ {valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
-def extrair_primeiro_preco_brl(texto: str) -> float | None:
+def extrair_primeiro_preco_brl(texto: str) -> Optional[float]:
     if not texto:
         return None
     match = re.search(r"R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})", texto)
@@ -421,18 +455,21 @@ def buscar_html(url: str, render_js: bool = False) -> str:
             resp = requests.get("https://api.scraperapi.com", params=params, timeout=40 if render_js else 30)
             if resp.status_code == 200 and len(resp.text) > 1500:
                 return resp.text
-            print(f"[SCRAPERAPI] Status {resp.status_code} (render={render_js}) para {url[:60]}")
+            msg = f"ScraperAPI HTTP {resp.status_code} (len={len(resp.text)})"
+            _status_runtime["ultimo_erro"] = msg
+            log(f"[SCRAPERAPI] {msg} (render={render_js}) para {url[:60]}")
         except Exception as e:
-            print(f"[SCRAPERAPI] Erro: {e}")
+            _status_runtime["ultimo_erro"] = f"ScraperAPI erro: {e}"
+            log(f"[SCRAPERAPI] Erro: {e}")
 
     if not render_js:
         try:
             resp = requests.get(url, headers=headers, timeout=20)
             if resp.status_code == 200:
                 return resp.text
-            print(f"[HTTP] Status {resp.status_code} para {url[:60]}")
+            log(f"[HTTP] Status {resp.status_code} para {url[:60]}")
         except Exception as e:
-            print(f"[HTTP] Erro: {e}")
+            log(f"[HTTP] Erro: {e}")
 
     return ""
 
@@ -458,7 +495,7 @@ def _extrair_titulo_card_amazon(card) -> str:
     return ""
 
 
-def _extrair_link_e_asin_amazon(card) -> tuple[str, str]:
+def _extrair_link_e_asin_amazon(card) -> Tuple[str, str]:
     for a in card.select("a[href*='/dp/']"):
         m = re.search(r"/dp/([A-Z0-9]{10})", a.get("href", ""))
         if m:
@@ -470,7 +507,7 @@ def _extrair_link_e_asin_amazon(card) -> tuple[str, str]:
     return "", ""
 
 
-def raspar_url_amazon(url: str, divisao: dict) -> list[dict]:
+def raspar_url_amazon(url: str, divisao: dict) -> List[dict]:
     if "/s?" in url and random.random() < 0.35:
         url = f"{url}&page=2"
 
@@ -556,17 +593,17 @@ def raspar_url_amazon(url: str, divisao: dict) -> list[dict]:
             }
         )
 
-    print(
+    log(
         f"[AMAZON] {divisao['nome']} | cards={len(cards)} | validas={validas} | com_desconto={com_desconto} | selecionaveis={len(resultados)}"
     )
     return resultados
 
 
-def raspar_loja_mecanico(termo: str, divisao: dict, usar_render: bool = True) -> list[dict]:
+def raspar_loja_mecanico(termo: str, divisao: dict, usar_render: bool = True) -> List[dict]:
     url = f"https://www.lojadomecanico.com.br/busca/{quote(termo)}"
     html_txt = buscar_html(url, render_js=usar_render)
     if not html_txt or "validate.perfdrive.com" in html_txt.lower():
-        print(f"[MECANICO] Radware/vazio para '{termo}' (render={usar_render})")
+        log(f"[MECANICO] Radware/vazio para '{termo}' (render={usar_render})")
         return []
 
     soup = BeautifulSoup(html_txt, "html.parser")
@@ -622,11 +659,11 @@ def raspar_loja_mecanico(termo: str, divisao: dict, usar_render: bool = True) ->
             }
         )
 
-    print(f"[MECANICO] termo='{termo}' | cards={len(cards)} | validas={len(resultados)}")
+    log(f"[MECANICO] termo='{termo}' | cards={len(cards)} | validas={len(resultados)}")
     return resultados
 
 
-def garimpar_oferta_campea(priorizar_mecanico: bool = False) -> dict | None:
+def garimpar_oferta_campea(priorizar_mecanico: bool = False) -> Optional[dict]:
     global _ciclo_contador, _fonte_cursor
     hist = carregar_historico()
     candidatos = []
@@ -641,9 +678,10 @@ def garimpar_oferta_campea(priorizar_mecanico: bool = False) -> dict | None:
             filtrados_mec.sort(key=lambda x: x["score"], reverse=True)
             _fonte_cursor += 1
             return random.choice(filtrados_mec[:3])
-        print("[OFERTA] Loja do Mecânico indisponível/bloqueada nesta tentativa; caindo para Amazon.")
+        log("[OFERTA] Loja do Mecânico indisponível/bloqueada nesta tentativa; caindo para Amazon.")
 
-    for tentativa in range(len(DIVISOES)):
+    max_tentativas = min(3, len(DIVISOES))
+    for tentativa in range(max_tentativas):
         idx_div = (_ciclo_contador + tentativa) % len(DIVISOES)
         divisao = DIVISOES[idx_div]
         urls_amz = divisao["amazon_urls"]
@@ -672,7 +710,7 @@ def garimpar_oferta_campea(priorizar_mecanico: bool = False) -> dict | None:
 # ==============================================================================
 # RADAR PRIVADO (MERCADO LIVRE + MAGALU + BUSCA SOB MEDIDA -> CARDS NO PRIVADO)
 # ==============================================================================
-def raspar_mercado_livre_ofertas(termo: str = "") -> list[dict]:
+def raspar_mercado_livre_ofertas(termo: str = "") -> List[dict]:
     url = "https://www.mercadolivre.com.br/ofertas"
     if termo:
         url = f"https://lista.mercadolivre.com.br/{quote(termo.replace(' ', '-'))}"
@@ -747,11 +785,11 @@ def raspar_mercado_livre_ofertas(termo: str = "") -> list[dict]:
             }
         )
 
-    print(f"[MELI] cards={len(cards)} | validas={len(resultados)}")
+    log(f"[MELI] cards={len(cards)} | validas={len(resultados)}")
     return resultados
 
 
-def raspar_magalu_ofertas(termo: str = "ofertas", permitir_render: bool = False) -> list[dict]:
+def raspar_magalu_ofertas(termo: str = "ofertas", permitir_render: bool = False) -> List[dict]:
     base_loja = f"https://www.magazinevoce.com.br/{MAGALU_LOJA}/busca/{quote(termo)}/"
     html_txt = buscar_html(base_loja, render_js=False)
     if not html_txt or len(html_txt) < 3000:
@@ -814,17 +852,17 @@ def raspar_magalu_ofertas(termo: str = "ofertas", permitir_render: bool = False)
             }
         )
 
-    print(f"[MAGALU] cards={len(cards)} | validas={len(resultados)}")
+    log(f"[MAGALU] cards={len(cards)} | validas={len(resultados)}")
     return resultados
 
 
-def raspar_shopee_privado(termo: str = "parafusadeira") -> list[dict]:
+def raspar_shopee_privado(termo: str = "parafusadeira") -> List[dict]:
     if not SHOPEE_AFFILIATE_ID:
         return []
     url = f"https://shopee.com.br/search?keyword={quote(termo)}"
     html_txt = buscar_html(url, render_js=True)
     if not html_txt or "login" in html_txt[:2000].lower():
-        print("[SHOPEE] Bloqueio/Login no scraping sem API oficial.")
+        log("[SHOPEE] Bloqueio/Login no scraping sem API oficial.")
         return []
 
     soup = BeautifulSoup(html_txt, "html.parser")
@@ -858,7 +896,7 @@ def raspar_shopee_privado(termo: str = "parafusadeira") -> list[dict]:
             }
         )
 
-    print(f"[SHOPEE] validas={len(resultados)}")
+    log(f"[SHOPEE] validas={len(resultados)}")
     return resultados
 
 
@@ -885,9 +923,9 @@ def chamar_gemini(prompt: str, max_tokens: int = 600) -> str:
             if partes:
                 return partes[0].get("text", "").strip()
         else:
-            print(f"[GEMINI] HTTP {resp.status_code}: {resp.text[:160]}")
+            log(f"[GEMINI] HTTP {resp.status_code}: {resp.text[:160]}")
     except Exception as e:
-        print(f"[GEMINI] Erro: {e}")
+        log(f"[GEMINI] Erro: {e}")
     return ""
 
 
@@ -967,20 +1005,23 @@ def gerar_pauta_video_15s(produto: dict) -> str:
 # ==============================================================================
 # ENVIO TELEGRAM UNIFICADO (CANAL & PRIVADO + BOTÃO WHATSAPP COMPLETO)
 # ==============================================================================
-def telegram_api(metodo: str, payload: dict) -> dict | None:
+def telegram_api(metodo: str, payload: dict) -> Optional[dict]:
     if not TELEGRAM_TOKEN:
-        print("[TELEGRAM] ERRO: TELEGRAM_TOKEN não configurado.")
+        _status_runtime["ultimo_erro"] = "TELEGRAM_TOKEN vazio"
+        log("[TELEGRAM] ERRO: TELEGRAM_TOKEN não configurado.")
         return None
     url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/{metodo}"
     try:
         resp = requests.post(url, json=payload, timeout=30)
         data = resp.json()
         if not data.get("ok"):
-            print(f"[TELEGRAM] Erro {metodo}: {data}")
+            _status_runtime["ultimo_erro"] = f"Telegram {metodo}: {data.get('description', data)}"
+            log(f"[TELEGRAM] Erro {metodo}: {data}")
             return None
         return data
     except Exception as e:
-        print(f"[TELEGRAM] Exceção em {metodo}: {e}")
+        _status_runtime["ultimo_erro"] = f"Telegram exceção {metodo}: {e}"
+        log(f"[TELEGRAM] Exceção em {metodo}: {e}")
         return None
 
 
@@ -994,8 +1035,8 @@ def enviar_mensagem_comunidade_canal(periodo: str) -> bool:
     reply_markup = {
         "inline_keyboard": [
             [
-                {"text": "📲 ENVIAR WHATSAPP", "url": f"https://wa.me/?text={quote(texto_share_zap)}"},
-                {"text": "✈️ INDICAR NO TELEGRAM", "url": f"https://t.me/share/url?url=https://t.me/achadosmagnum&text={quote(texto_share_tg)}"},
+                {"text": "📲 ENVIAR WHATSAPP", "url": f"https://wa.me/?text={quote(texto_share_zap, safe='')}"},
+                {"text": "✈️ INDICAR NO TELEGRAM", "url": f"https://t.me/share/url?url={quote('https://t.me/achadosmagnum', safe='')}&text={quote(texto_share_tg, safe='')}"},
             ]
         ]
     }
@@ -1018,6 +1059,7 @@ def enviar_card_oferta(chat_id: str, produto: dict) -> bool:
     titulo_esc = html.escape(produto["titulo"])
     gancho_esc = html.escape(gancho)
     loja_esc = html.escape(produto["loja"])
+    link_esc = html.escape(produto["link"], quote=True)
     preco_fmt = formatar_brl(produto["preco"])
 
     bloco_preco_tg = f"💰 <b>Por: {preco_fmt}</b>"
@@ -1038,7 +1080,7 @@ def enviar_card_oferta(chat_id: str, produto: dict) -> bool:
         f"{gancho_esc}\n\n"
         f"{bloco_preco_tg}\n"
         f"🏪 Loja Oficial: {loja_esc}\n\n"
-        f"👉 <a href=\"{produto['link']}\">GARANTIR OFERTA NA LOJA</a>\n\n"
+        f"👉 <a href=\"{link_esc}\">GARANTIR OFERTA NA LOJA</a>\n\n"
         f"🔥 <i>Achados Magnum — Oferta Verificada</i>"
     )
     if len(legenda) > 1020:
@@ -1055,8 +1097,8 @@ def enviar_card_oferta(chat_id: str, produto: dict) -> bool:
     reply_markup = {
         "inline_keyboard": [
             [
-                {"text": "📲 ENVIAR WHATSAPP", "url": f"https://wa.me/?text={quote(texto_share_zap)}"},
-                {"text": "✈️ ENVIAR TELEGRAM", "url": f"https://t.me/share/url?url={quote(produto['link'])}&text={quote(produto['titulo'][:120])}"},
+                {"text": "📲 ENVIAR WHATSAPP", "url": f"https://wa.me/?text={quote(texto_share_zap, safe='')}"},
+                {"text": "✈️ ENVIAR TELEGRAM", "url": f"https://t.me/share/url?url={quote(produto['link'], safe='')}&text={quote(produto['titulo'][:120], safe='')}"},
             ]
         ]
     }
@@ -1074,7 +1116,7 @@ def enviar_card_oferta(chat_id: str, produto: dict) -> bool:
         )
         if res is not None:
             return True
-        print("[TELEGRAM] sendPhoto falhou, tentando sendMessage com link.")
+        log("[TELEGRAM] sendPhoto falhou, tentando sendMessage com link.")
 
     res = telegram_api(
         "sendMessage",
@@ -1178,7 +1220,18 @@ def enviar_pauta_video_admin(produto: dict) -> bool:
 
 def escutar_comandos_admin():
     if not TELEGRAM_TOKEN or not ADMIN_CHAT_ID:
+        log("[ADMIN-CMD] Polling não iniciado (falta TELEGRAM_TOKEN ou ADMIN_CHAT_ID).")
         return
+
+    try:
+        dw = requests.get(
+            f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/deleteWebhook",
+            params={"drop_pending_updates": "false"},
+            timeout=10,
+        ).json()
+        log(f"[ADMIN-CMD] deleteWebhook: ok={dw.get('ok')}")
+    except Exception as e:
+        log(f"[ADMIN-CMD] Aviso deleteWebhook: {e}")
 
     offset = 0
     try:
@@ -1189,62 +1242,70 @@ def escutar_comandos_admin():
         ).json()
         if r0.get("ok") and r0.get("result"):
             offset = r0["result"][-1]["update_id"] + 1
-    except Exception:
-        pass
+    except Exception as e:
+        log(f"[ADMIN-CMD] Aviso offset inicial: {e}")
 
     while True:
         try:
             url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/getUpdates"
             resp = requests.get(url, params={"offset": offset, "timeout": 25}, timeout=35)
             data = resp.json()
-            if data.get("ok"):
-                for upd in data.get("result", []):
-                    offset = upd["update_id"] + 1
-                    msg = upd.get("message") or {}
-                    chat_id = str(msg.get("chat", {}).get("id", ""))
-                    if chat_id != str(ADMIN_CHAT_ID):
-                        continue
-                    texto_orig = (msg.get("text") or "").strip()
-                    texto = texto_orig.lower()
+            if not data.get("ok"):
+                _status_runtime["ultimo_erro"] = f"getUpdates: {data.get('description', data)}"
+                log(f"[ADMIN-CMD] Erro getUpdates: {data}")
+                time.sleep(10)
+                continue
 
-                    if texto.startswith("/radar"):
-                        termo = texto_orig[6:].strip()
-                        enviar_radar_privado(termo_custom=termo, manual=True)
-                    elif texto.startswith("/shopee"):
-                        termo = texto_orig[7:].strip() or "parafusadeira"
-                        telegram_api("sendMessage", {"chat_id": ADMIN_CHAT_ID, "text": f"🧡 Testando Shopee ({html.escape(termo)})...", "parse_mode": "HTML"})
-                        itens = raspar_shopee_privado(termo)
-                        if itens:
-                            enviar_card_oferta(ADMIN_CHAT_ID, random.choice(itens[:3]))
-                        else:
-                            telegram_api("sendMessage", {"chat_id": ADMIN_CHAT_ID, "text": "⚠️ Shopee exigiu login no proxy. Só via Shopee Affiliate Open API."})
-                    elif texto.startswith("/mecanico"):
-                        telegram_api("sendMessage", {"chat_id": ADMIN_CHAT_ID, "text": "🛠️ Garimpando Loja do Mecânico..."})
-                        itens = raspar_loja_mecanico("parafusadeira", DIVISOES[2], usar_render=True)
-                        if itens:
-                            enviar_card_oferta(ADMIN_CHAT_ID, random.choice(itens[:3]))
-                        else:
-                            telegram_api("sendMessage", {"chat_id": ADMIN_CHAT_ID, "text": "⚠️ Loja do Mecânico bloqueada pelo Radware neste momento."})
-                    elif texto.startswith("/status"):
-                        est = carregar_estado_dia()
-                        agora = agora_brt().strftime("%d/%m %H:%M BRT")
-                        telegram_api(
-                            "sendMessage",
-                            {
-                                "chat_id": ADMIN_CHAT_ID,
-                                "text": (
-                                    f"📊 <b>STATUS MAGNUM ({agora})</b>\n"
-                                    f"Ofertas postadas hoje: {est.get('slots_oferta')}\n"
-                                    f"Comunidade hoje: {est.get('slots_comunidade')}\n"
-                                    f"Pauta vídeo enviada: {est.get('pauta_video_enviada')}\n"
-                                    f"Radar privado enviado: {est.get('radar_privado_enviado')}\n"
-                                    f"Comandos: /radar [produto] | /shopee [produto] | /mecanico | /status"
-                                ),
-                                "parse_mode": "HTML",
-                            },
-                        )
+            for upd in data.get("result", []):
+                offset = upd["update_id"] + 1
+                msg = upd.get("message") or {}
+                chat_id = str(msg.get("chat", {}).get("id", ""))
+                if chat_id != str(ADMIN_CHAT_ID):
+                    continue
+                texto_orig = (msg.get("text") or "").strip()
+                texto = texto_orig.lower()
+
+                if texto.startswith("/radar"):
+                    termo = texto_orig[6:].strip()
+                    enviar_radar_privado(termo_custom=termo, manual=True)
+                elif texto.startswith("/shopee"):
+                    termo = texto_orig[7:].strip() or "parafusadeira"
+                    telegram_api("sendMessage", {"chat_id": ADMIN_CHAT_ID, "text": f"🧡 Testando Shopee ({html.escape(termo)})...", "parse_mode": "HTML"})
+                    itens = raspar_shopee_privado(termo)
+                    if itens:
+                        enviar_card_oferta(ADMIN_CHAT_ID, random.choice(itens[:3]))
+                    else:
+                        telegram_api("sendMessage", {"chat_id": ADMIN_CHAT_ID, "text": "⚠️ Shopee exigiu login no proxy. Só via Shopee Affiliate Open API."})
+                elif texto.startswith("/mecanico"):
+                    telegram_api("sendMessage", {"chat_id": ADMIN_CHAT_ID, "text": "🛠️ Garimpando Loja do Mecânico..."})
+                    itens = raspar_loja_mecanico("parafusadeira", DIVISOES[2], usar_render=True)
+                    if itens:
+                        enviar_card_oferta(ADMIN_CHAT_ID, random.choice(itens[:3]))
+                    else:
+                        telegram_api("sendMessage", {"chat_id": ADMIN_CHAT_ID, "text": "⚠️ Loja do Mecânico bloqueada pelo Radware neste momento."})
+                elif texto.startswith("/status") or texto.startswith("/ping"):
+                    est = carregar_estado_dia()
+                    agora = agora_brt().strftime("%d/%m %H:%M BRT")
+                    telegram_api(
+                        "sendMessage",
+                        {
+                            "chat_id": ADMIN_CHAT_ID,
+                            "text": (
+                                f"📊 <b>STATUS MAGNUM ({agora})</b>\n"
+                                f"Ofertas postadas hoje: {est.get('slots_oferta')}\n"
+                                f"Comunidade hoje: {est.get('slots_comunidade')}\n"
+                                f"Pauta vídeo enviada: {est.get('pauta_video_enviada')}\n"
+                                f"Radar privado enviado: {est.get('radar_privado_enviado')}\n"
+                                f"Último ciclo: {html.escape(_status_runtime.get('ultimo_status', ''))}\n"
+                                f"Último erro: {html.escape(_status_runtime.get('ultimo_erro', 'nenhum'))}\n"
+                                f"Comandos: /radar [produto] | /shopee [produto] | /mecanico | /status"
+                            ),
+                            "parse_mode": "HTML",
+                        },
+                    )
         except Exception as e:
-            print(f"[ADMIN-CMD] Erro: {e}")
+            _status_runtime["ultimo_erro"] = f"CMD erro: {e}"
+            log(f"[ADMIN-CMD] Erro: {e}")
             time.sleep(5)
 
 
@@ -1254,10 +1315,23 @@ def escutar_comandos_admin():
 class HealthHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path in ("/", "/Health", "/health"):
+            est = carregar_estado_dia()
+            agora = agora_brt().strftime("%d/%m/%Y %H:%M:%S BRT")
+            corpo = (
+                "Bot Magnum Online\n"
+                f"BRT: {agora}\n"
+                f"Boot: {_status_runtime.get('boot_brt')}\n"
+                f"Ultimo ciclo: {_status_runtime.get('ultimo_ciclo_brt')} ({_status_runtime.get('ultimo_status')})\n"
+                f"Python: {sys.version.split()[0]}\n"
+                f"Ofertas hoje: {est.get('slots_oferta')}\n"
+                f"Comunidade hoje: {est.get('slots_comunidade')}\n"
+                f"Radar privado hoje: {est.get('radar_privado_enviado')}\n"
+                f"Ultimo erro: {_status_runtime.get('ultimo_erro')}\n"
+            )
             self.send_response(200)
             self.send_header("Content-Type", "text/plain; charset=utf-8")
             self.end_headers()
-            self.wfile.write(b"Bot Magnum Online")
+            self.wfile.write(corpo.encode("utf-8"))
         else:
             self.send_response(404)
             self.end_headers()
@@ -1268,16 +1342,27 @@ class HealthHandler(BaseHTTPRequestHandler):
 
 def iniciar_servidor_http():
     server = ThreadingHTTPServer(("0.0.0.0", PORT), HealthHandler)
-    print(f"[HTTP] Health server ativo na porta {PORT}")
+    log(f"[HTTP] Health server ativo na porta {PORT}")
     server.serve_forever()
 
 
 # ==============================================================================
 # LOOP PRINCIPAL COM GRADE FIXA E SILÊNCIO NOTURNO (22h–06h59 BRT)
 # ==============================================================================
-def executar_ciclo():
+def _pode_tentar(registro_tentativa: dict) -> bool:
+    count = int(registro_tentativa.get("count", 0))
+    ultimo_ts = float(registro_tentativa.get("ultimo_ts", 0))
+    if count >= MAX_TENTATIVAS_SLOT:
+        return False
+    if ultimo_ts and (time.time() - ultimo_ts) < INTERVALO_RETENTATIVA_SEG:
+        return False
+    return True
+
+
+def executar_ciclo() -> str:
     agora = agora_brt()
     hora = agora.hour
+    _status_runtime["ultimo_ciclo_brt"] = agora.strftime("%H:%M:%S BRT")
 
     if hora >= HORA_SILENCIO_BRT or hora < HORA_INICIO_BRT:
         return "silencio"
@@ -1286,51 +1371,68 @@ def executar_ciclo():
         estado = carregar_estado_dia()
 
         if hora == HORA_RADAR_PRIVADO and not estado.get("radar_privado_enviado"):
-            print("[RADAR] Disparando Radar Privado econômico (ML + Magalu)...")
-            if enviar_radar_privado():
-                estado["radar_privado_enviado"] = True
+            tent_radar = estado.get("radar_privado_tentativas", {"count": 0, "ultimo_ts": 0})
+            if _pode_tentar(tent_radar):
+                tent_radar["count"] = int(tent_radar.get("count", 0)) + 1
+                tent_radar["ultimo_ts"] = time.time()
+                estado["radar_privado_tentativas"] = tent_radar
                 salvar_json(SLOTS_DIA_PATH, estado)
+                log(f"[RADAR] Disparando Radar Privado (tentativa {tent_radar['count']}/{MAX_TENTATIVAS_SLOT})...")
+                if enviar_radar_privado():
+                    estado["radar_privado_enviado"] = True
+                    salvar_json(SLOTS_DIA_PATH, estado)
 
         if hora not in HORARIOS_POSTAGEM:
             return "aguardando_horario"
 
         if hora in HORARIOS_COMUNIDADE and hora not in estado["slots_comunidade"]:
             periodo = HORARIOS_COMUNIDADE[hora]
-            print(f"[COMUNIDADE] Enviando mensagem '{periodo}' das {hora:02d}:00 BRT...")
+            log(f"[COMUNIDADE] Enviando mensagem '{periodo}' das {hora:02d}:00 BRT...")
             if enviar_mensagem_comunidade_canal(periodo):
                 estado["slots_comunidade"].append(hora)
                 salvar_json(SLOTS_DIA_PATH, estado)
                 time.sleep(3)
 
         if hora not in estado["slots_oferta"]:
-            priorizar_mec = (hora == HORA_LOJA_MECANICO)
-            print(f"[OFERTA] Garimpo das {hora:02d}:00 BRT (priorizar_mecanico={priorizar_mec})...")
-            produto = garimpar_oferta_campea(priorizar_mecanico=priorizar_mec)
-            if produto:
-                if enviar_card_oferta(CANAL_ID, produto):
-                    registrar_no_historico(produto)
-                    estado["slots_oferta"].append(hora)
+            chave_hora = str(hora)
+            tent = estado["tentativas_oferta"].get(chave_hora, {"count": 0, "ultimo_ts": 0})
+            if _pode_tentar(tent):
+                tent["count"] = int(tent.get("count", 0)) + 1
+                tent["ultimo_ts"] = time.time()
+                estado["tentativas_oferta"][chave_hora] = tent
+                salvar_json(SLOTS_DIA_PATH, estado)
 
-                    if not estado.get("pauta_video_enviada"):
-                        if enviar_pauta_video_admin(produto):
-                            estado["pauta_video_enviada"] = True
-                            print("[ADMIN] Pauta única do vídeo de 15s enviada.")
+                priorizar_mec = (hora == HORA_LOJA_MECANICO)
+                log(f"[OFERTA] Garimpo {hora:02d}:00 BRT (tentativa {tent['count']}/{MAX_TENTATIVAS_SLOT}, mec={priorizar_mec})...")
+                produto = garimpar_oferta_campea(priorizar_mecanico=priorizar_mec)
+                if produto:
+                    if enviar_card_oferta(CANAL_ID, produto):
+                        registrar_no_historico(produto)
+                        estado["slots_oferta"].append(hora)
 
-                    salvar_json(SLOTS_DIA_PATH, estado)
-                    print(f"[OFERTA] Publicada na grade {hora:02d}h ({produto['loja']}): {produto['titulo'][:55]}")
+                        if not estado.get("pauta_video_enviada"):
+                            if enviar_pauta_video_admin(produto):
+                                estado["pauta_video_enviada"] = True
+                                log("[ADMIN] Pauta única do vídeo de 15s enviada.")
+
+                        salvar_json(SLOTS_DIA_PATH, estado)
+                        log(f"[OFERTA] Publicada na grade {hora:02d}h ({produto['loja']}): {produto['titulo'][:55]}")
+                    else:
+                        log("[OFERTA] Falha no envio ao canal.")
                 else:
-                    print("[OFERTA] Falha no envio ao canal.")
-            else:
-                print(f"[OFERTA] Nenhum produto elegível encontrado para {hora:02d}h.")
+                    _status_runtime["ultimo_erro"] = f"Sem produto elegivel as {hora:02d}h"
+                    log(f"[OFERTA] Nenhum produto elegível encontrado para {hora:02d}h.")
 
         return "executado"
 
 
 def main():
-    print("=========================================================")
-    print("MAGNUM BOT ONLINE | Grade: 07h, 10h, 12h, 15h, 18h(Mec), 20h")
-    print(f"Silencio Noturno: 22h-07h BRT | Radar Privado: 09h BRT | Ticket Min: R$ {TICKET_MINIMO:.2f}")
-    print("=========================================================")
+    _status_runtime["boot_brt"] = agora_brt().strftime("%d/%m %H:%M:%S BRT")
+    log("=========================================================")
+    log(f"MAGNUM BOT ONLINE | Python {sys.version.split()[0]} | Grade: 07h, 10h, 12h, 15h, 18h(Mec), 20h")
+    log(f"Silencio Noturno: 22h-07h BRT | Radar Privado: 09h BRT | Ticket Min: R$ {TICKET_MINIMO:.2f}")
+    log(f"Chaves carregadas -> TG:{bool(TELEGRAM_TOKEN)} | SCRAPER:{bool(SCRAPER_API_KEY)} | GEMINI:{bool(GEMINI_API_KEY)}")
+    log("=========================================================")
 
     threading.Thread(target=iniciar_servidor_http, daemon=True).start()
     threading.Thread(target=escutar_comandos_admin, daemon=True).start()
@@ -1339,12 +1441,14 @@ def main():
     while True:
         try:
             status = executar_ciclo()
+            _status_runtime["ultimo_status"] = status
             hora_atual = agora_brt().strftime("%Y-%m-%d %H")
             if status == "silencio" and ultimo_log_silencio != hora_atual:
-                print(f"[SILENCIO] {agora_brt().strftime('%H:%M BRT')} - Repouso noturno (22h-07h). Zero posts, zero creditos.")
+                log(f"[SILENCIO] {agora_brt().strftime('%H:%M BRT')} - Repouso noturno (22h-07h). Zero posts, zero creditos.")
                 ultimo_log_silencio = hora_atual
         except Exception as e:
-            print(f"[LOOP] Erro inesperado: {e}")
+            _status_runtime["ultimo_erro"] = f"Loop erro: {e}"
+            log(f"[LOOP] Erro inesperado: {e}")
 
         time.sleep(60)
 
