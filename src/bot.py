@@ -34,7 +34,7 @@ def log(msg: str):
     print(msg, flush=True)
 
 
-BOT_VERSAO = "2026-12-10-v3"
+BOT_VERSAO = "2026-12-10-v4"
 
 
 # ==============================================================================
@@ -50,6 +50,7 @@ GEMINI_API_KEY = _env("GEMINI_API_KEY")
 
 CANAL_ID = _env("CANAL_ID", "-1005729333678")
 ADMIN_CHAT_ID = _env("ADMIN_CHAT_ID", "1602279196")
+RENDER_URL = _env("RENDER_EXTERNAL_URL", "https://bot-magnum.onrender.com").rstrip("/")
 
 AMAZON_TAG = _env("AMAZON_TAG", "domoliver7-20")
 LOJA_MECANICO_RAW = _env("LOJA_MECANICO_ID", "JGiUTfgEWyeGBD3x3GMujw==")
@@ -80,6 +81,7 @@ MAX_HISTORICO = 100
 INTERVALO_RETENTATIVA_SEG = 600  # 10 minutos entre retentativas de um mesmo slot
 MAX_TENTATIVAS_SLOT = 2
 INTERVALO_PULSO_LOG_SEG = 300  # Log de pulso a cada 5 min na janela ativa
+INTERVALO_AUTO_PING_SEG = 300  # Auto-ping no /Health a cada 5 min (07h–21h59 BRT)
 
 USER_AGENTS = [
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
@@ -238,6 +240,7 @@ _status_runtime = {
     "ultimo_ciclo_brt": "",
     "ultimo_status": "iniciando",
     "ultimo_erro": "nenhum",
+    "ultimo_ping": "aguardando",
 }
 
 
@@ -1342,6 +1345,7 @@ def escutar_comandos_admin():
                                 f"Comunidade hoje: {est.get('slots_comunidade')}\n"
                                 f"Pauta vídeo enviada: {est.get('pauta_video_enviada')}\n"
                                 f"Radar privado enviado: {est.get('radar_privado_enviado')}\n"
+                                f"Auto-ping: {html.escape(_status_runtime.get('ultimo_ping', ''))}\n"
                                 f"Último ciclo: {html.escape(_status_runtime.get('ultimo_status', ''))}\n"
                                 f"Último erro: {html.escape(_status_runtime.get('ultimo_erro', 'nenhum'))}\n"
                                 f"Comandos: /ia | /radar [produto] | /mecanico | /shopee [produto] | /status"
@@ -1356,7 +1360,7 @@ def escutar_comandos_admin():
 
 
 # ==============================================================================
-# SERVIDOR HTTP HEALTH CHECK (PORT=10000 RENDER)
+# SERVIDOR HTTP HEALTH CHECK + AUTO-PING PARA MANTER RENDER ACORDADO (07h–22h)
 # ==============================================================================
 class HealthHandler(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -1368,6 +1372,7 @@ class HealthHandler(BaseHTTPRequestHandler):
                 f"BRT: {agora}\n"
                 f"Boot: {_status_runtime.get('boot_brt')}\n"
                 f"Ultimo ciclo: {_status_runtime.get('ultimo_ciclo_brt')} ({_status_runtime.get('ultimo_status')})\n"
+                f"Auto-ping: {_status_runtime.get('ultimo_ping')}\n"
                 f"Python: {sys.version.split()[0]}\n"
                 f"Ofertas hoje: {est.get('slots_oferta')}\n"
                 f"Comunidade hoje: {est.get('slots_comunidade')}\n"
@@ -1391,6 +1396,22 @@ def iniciar_servidor_http():
     server = ThreadingHTTPServer(("0.0.0.0", PORT), HealthHandler)
     log(f"[HTTP] Health server ativo na porta {PORT}")
     server.serve_forever()
+
+
+def auto_ping_render():
+    url_health = f"{RENDER_URL}/Health"
+    time.sleep(45)
+    while True:
+        agora = agora_brt()
+        if HORA_INICIO_BRT <= agora.hour < HORA_SILENCIO_BRT:
+            try:
+                resp = requests.get(url_health, timeout=15)
+                _status_runtime["ultimo_ping"] = f"{agora.strftime('%H:%M BRT')} ({resp.status_code})"
+            except Exception as e:
+                _status_runtime["ultimo_ping"] = f"{agora.strftime('%H:%M BRT')} (erro: {str(e)[:40]})"
+        else:
+            _status_runtime["ultimo_ping"] = f"{agora.strftime('%H:%M BRT')} (repouso noturno)"
+        time.sleep(INTERVALO_AUTO_PING_SEG)
 
 
 # ==============================================================================
@@ -1483,6 +1504,7 @@ def main():
 
     threading.Thread(target=iniciar_servidor_http, daemon=True).start()
     threading.Thread(target=escutar_comandos_admin, daemon=True).start()
+    threading.Thread(target=auto_ping_render, daemon=True).start()
 
     ultimo_log_silencio = None
     ultimo_pulso_ts = time.time()
@@ -1496,7 +1518,7 @@ def main():
                 log(f"[SILENCIO] {agora.strftime('%H:%M BRT')} - Repouso noturno (22h-07h). Zero posts, zero creditos.")
                 ultimo_log_silencio = hora_atual
             elif status != "silencio" and (time.time() - ultimo_pulso_ts) >= INTERVALO_PULSO_LOG_SEG:
-                log(f"[PULSO] {agora.strftime('%H:%M BRT')} | {BOT_VERSAO} | status={status} | erro={_status_runtime.get('ultimo_erro')}")
+                log(f"[PULSO] {agora.strftime('%H:%M BRT')} | {BOT_VERSAO} | status={status} | ping={_status_runtime.get('ultimo_ping')} | erro={_status_runtime.get('ultimo_erro')}")
                 ultimo_pulso_ts = time.time()
         except Exception as e:
             _status_runtime["ultimo_erro"] = f"Loop erro: {e}"
