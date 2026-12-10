@@ -9,7 +9,7 @@ import threading
 import time
 from datetime import datetime, timezone, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 from urllib.parse import quote, urljoin
 
 try:
@@ -34,7 +34,7 @@ def log(msg: str):
     print(msg, flush=True)
 
 
-BOT_VERSAO = "2026-12-10-v5"
+BOT_VERSAO = "2026-12-10-v6"
 
 
 # ==============================================================================
@@ -336,19 +336,20 @@ def extrair_primeiro_preco_brl(texto: str) -> Optional[float]:
 def _extrair_imagem_valida(el) -> str:
     if not el:
         return ""
-    for attr in ("data-src", "src", "data-lazy-src"):
+    for attr in ("data-old-hires", "data-src", "src", "data-lazy-src"):
         val = (el.get(attr) or "").strip()
         if val.startswith("//"):
             val = "https:" + val
         if val.startswith("http") and "base64" not in val:
             return val
-    srcset = (el.get("srcset") or "").strip()
-    if srcset:
-        primeiro = srcset.split(",")[0].strip().split(" ")[0]
-        if primeiro.startswith("//"):
-            primeiro = "https:" + primeiro
-        if primeiro.startswith("http") and "base64" not in primeiro:
-            return primeiro
+    for s_attr in ("srcset", "data-srcset"):
+        srcset = (el.get(s_attr) or "").strip()
+        if srcset:
+            primeiro = srcset.split(",")[0].strip().split(" ")[0]
+            if primeiro.startswith("//"):
+                primeiro = "https:" + primeiro
+            if primeiro.startswith("http") and "base64" not in primeiro:
+                return primeiro
     return ""
 
 
@@ -1012,25 +1013,72 @@ def gerar_mensagem_comunidade(periodo: str) -> str:
     return FALLBACKS_COMUNIDADE[periodo][idx_dia]
 
 
-def gerar_pauta_video_15s(produto: dict) -> str:
+def gerar_pauta_video_15s_estruturada(produto: dict) -> Dict[str, str]:
+    preco_int = int(round(produto["preco"]))
+    titulo_curto = " ".join(produto["titulo"].split()[:6])
     prompt = (
-        "Crie um roteiro persuasivo cronometrado e 100% COMPLETO de EXATAMENTE 15 segundos para vídeo curto (Reels/TikTok/Shorts), "
-        "feito para travar o dedo nos 3 primeiros segundos e gerar clique.\n"
+        "Crie os 4 textos curtos para um vídeo vertical de 15 segundos (Reels/TikTok/Shorts) vendendo este produto.\n"
         f"Produto: {produto['titulo']}\n"
-        f"Preço: {formatar_brl(produto['preco'])} ({produto['loja']})\n"
-        "Escreva TODAS as 3 partes completas:\n"
-        "0-3s (Gancho forte de atenção/dor ou choque de preço): ...\n"
-        "3-10s (Benefício concreto + segurança de loja oficial): ...\n"
-        "10-15s (CTA direto pro link na bio e comentário fixado): ..."
+        f"Preço aproximado: R$ {preco_int} ({produto['loja']})\n"
+        "REGRAS OBRIGATÓRIAS:\n"
+        "- NÃO use asteriscos (*), nem colchetes, nem marcas de tempo tipo '0-3s'.\n"
+        "- FALA deve ser um parágrafo corrido natural (até 45 palavras), com leve humor humano, falando o preço por extenso e mandando clicar no primeiro comentário e no link fixado no topo da bio.\n"
+        "- Responda EXATAMENTE nestas 4 linhas:\n"
+        "TELA: (máximo 7 palavras em MAIÚSCULAS para pôr na tela nos primeiros 2 segundos)\n"
+        "FALA: (fala corrida de 15s pronta para gravar lendo)\n"
+        "LEG: (legenda curta e divertida citando @achadosmagnum no topo da bio e 1° comentário + 2 hashtags)\n"
+        "COMENT: (texto curto para o 1° comentário fixado chamando para clicar na foto e entrar no canal @achadosmagnum)"
     )
-    roteiro = chamar_gemini(prompt, max_tokens=950)
-    if not roteiro or len(roteiro) < 40 or not any(k in roteiro for k in ("10-15", "10s", "10 a 15")):
-        roteiro = (
-            f"0-3s (Gancho): Você ainda paga caro nisso aqui? Olha o preço que caiu hoje!\n"
-            f"3-10s (Benefício): {produto['titulo'][:65]} saindo por {formatar_brl(produto['preco'])} direto na {produto['loja']}.\n"
-            f"10-15s (CTA): O link oficial já tá no meu canal na bio e no comentário fixado — corre antes que suba!"
+    bruto = chamar_gemini(prompt, max_tokens=900)
+
+    def _limpar(s: str) -> str:
+        return " ".join(s.replace("*", "").replace("`", "").strip().split())
+
+    tela = ""
+    fala = ""
+    legenda = ""
+    comentario = ""
+
+    if bruto:
+        m_tela = re.search(r"TELA:\s*(.+)", bruto)
+        m_fala = re.search(r"FALA:\s*(.+?)(?=\n\s*(?:LEG|COMENT):|\Z)", bruto, re.S)
+        m_leg = re.search(r"LEG:\s*(.+?)(?=\n\s*COMENT:|\Z)", bruto, re.S)
+        m_com = re.search(r"COMENT:\s*(.+)", bruto, re.S)
+
+        if m_tela:
+            tela = _limpar(m_tela.group(1)).upper()[:70]
+        if m_fala:
+            fala = _limpar(m_fala.group(1))
+        if m_leg:
+            legenda = _limpar(m_leg.group(1))
+        if m_com:
+            comentario = _limpar(m_com.group(1))
+
+    if len(tela) < 6:
+        tela = f"{titulo_curto.upper()} POR {preco_int} REAIS!"
+    if len(fala) < 35:
+        fala = (
+            f"Ainda sofrendo pagando caro nisso aqui? Com {titulo_curto} você resolve de vez por "
+            f"menos de {preco_int + 1} reais direto na loja oficial. Corre no primeiro comentário e "
+            f"entra no link fixado no topo da bio!"
         )
-    return roteiro
+    if len(legenda) < 25:
+        legenda = (
+            f"Achado real que vale cada centavo! Link direto no canal @achadosmagnum "
+            f"(topo da bio e 1° comentário)! #achados #ofertas"
+        )
+    if len(comentario) < 20:
+        comentario = (
+            f"Quer garantir {titulo_curto} por esse preço? Clica na minha foto e entra no link azul "
+            f"fixado no canal @achadosmagnum!"
+        )
+
+    return {
+        "tela": tela,
+        "fala": fala,
+        "legenda": legenda,
+        "comentario": comentario,
+    }
 
 
 # ==============================================================================
@@ -1085,6 +1133,25 @@ def enviar_mensagem_comunidade_canal(periodo: str) -> bool:
     return res is not None
 
 
+def _montar_texto_whatsapp_oferta(produto: dict, gancho: str) -> str:
+    preco_fmt = formatar_brl(produto["preco"])
+    bloco_preco_zap = f"💰 *Por: {preco_fmt}*"
+    if produto.get("preco_antigo") and produto.get("desconto"):
+        antigo_fmt = formatar_brl(produto["preco_antigo"])
+        bloco_preco_zap = (
+            f"~De: {antigo_fmt}~\n"
+            f"💰 *Por: {preco_fmt}* _(-{produto['desconto']}% OFF)_"
+        )
+    return (
+        f"{produto['emoji']} *{produto['titulo'][:110]}*\n\n"
+        f"{gancho[:180]}\n\n"
+        f"{bloco_preco_zap}\n"
+        f"🏪 Loja Oficial: {produto['loja']}\n\n"
+        f"👉 {produto['link']}\n\n"
+        f"🔥 _Achados Magnum — Oferta Verificada_"
+    )
+
+
 def enviar_card_oferta(chat_id: str, produto: dict) -> bool:
     gancho = gerar_gancho_oferta(produto)
     titulo_esc = html.escape(produto["titulo"])
@@ -1094,16 +1161,11 @@ def enviar_card_oferta(chat_id: str, produto: dict) -> bool:
     preco_fmt = formatar_brl(produto["preco"])
 
     bloco_preco_tg = f"💰 <b>Por: {preco_fmt}</b>"
-    bloco_preco_zap = f"💰 *Por: {preco_fmt}*"
     if produto.get("preco_antigo") and produto.get("desconto"):
         antigo_fmt = formatar_brl(produto["preco_antigo"])
         bloco_preco_tg = (
             f"<s>De: {antigo_fmt}</s>\n"
             f"💰 <b>Por: {preco_fmt}</b>  <i>(-{produto['desconto']}% OFF)</i>"
-        )
-        bloco_preco_zap = (
-            f"~De: {antigo_fmt}~\n"
-            f"💰 *Por: {preco_fmt}* _(-{produto['desconto']}% OFF)_"
         )
 
     legenda = (
@@ -1117,13 +1179,7 @@ def enviar_card_oferta(chat_id: str, produto: dict) -> bool:
     if len(legenda) > 1020:
         legenda = legenda[:1015] + "..."
 
-    texto_share_zap = (
-        f"{produto['emoji']} *{produto['titulo'][:100]}*\n"
-        f"{bloco_preco_zap} | 🏪 {produto['loja']}\n"
-        f"👉 {produto['link']}\n\n"
-        f"{gancho[:160]}\n\n"
-        f"🔥 _Achados Magnum — Oferta Verificada_"
-    )
+    texto_share_zap = _montar_texto_whatsapp_oferta(produto, gancho)
     reply_markup = {
         "inline_keyboard": [
             [
@@ -1208,32 +1264,44 @@ def enviar_pauta_video_admin(produto: dict) -> bool:
     if not ADMIN_CHAT_ID:
         return False
 
-    roteiro = gerar_pauta_video_15s(produto)
+    pauta = gerar_pauta_video_15s_estruturada(produto)
     preco_fmt = formatar_brl(produto["preco"])
+    link_esc = html.escape(produto["link"], quote=True)
 
-    legenda_com_link = (
-        f"🔥 Achado do dia por {preco_fmt} na {produto['loja']}!\n"
-        f"👉 Link oficial da oferta: {produto['link']}\n\n"
-        f"#achadinhos #ofertas #economizar"
-    )
-    legenda_bio = (
-        f"Achado do dia por {preco_fmt}! O link seguro já está no canal oficial na bio e no comentário fixado. "
-        f"Corre antes que volte ao preço cheio! #achadinhos #ofertas #economizar"
-    )
+    if produto["preco"] >= TICKET_CURVA_A:
+        motivo = f"Curva A de alto apelo ({preco_fmt})"
+    elif produto.get("desconto", 0) >= 15:
+        motivo = f"Oferta com -{produto['desconto']}% OFF ({preco_fmt})"
+    else:
+        motivo = f"Achado em destaque ({preco_fmt})"
 
     msg = (
-        f"🎬 <b>PAUTA ÚNICA DO VÍDEO DE 15s (HOJE)</b>\n\n"
-        f"📦 <b>Produto:</b> {html.escape(produto['titulo'])}\n"
-        f"💰 <b>Preço:</b> {preco_fmt} ({html.escape(produto['loja'])})\n\n"
-        f"🗣️ <b>ROTEIRO COMPLETO (15 SEGUNDOS):</b>\n"
-        f"<pre>{html.escape(roteiro)}</pre>\n\n"
-        f"📝 <b>1 TOQUE — LEGENDA + LINK (Facebook / YouTube / Status / Comentário):</b>\n"
-        f"<code>{html.escape(legenda_com_link)}</code>\n\n"
-        f"🔗 <b>1 TOQUE — SÓ O LINK OFICIAL:</b>\n"
-        f"<code>{html.escape(produto['link'])}</code>\n\n"
-        f"📲 <b>1 TOQUE — LEGENDA P/ TIKTOK E REELS (Bio):</b>\n"
-        f"<code>{html.escape(legenda_bio)}</code>"
+        f"🎬 <b>PAUTA COMPLETA PARA VÍDEO (15s)</b>\n"
+        f"📌 Motivo: <b>{html.escape(motivo)}</b>\n"
+        f"📦 {html.escape(produto['titulo'])}\n"
+        f"🔗 <a href=\"{link_esc}\">Abrir oferta para gravar a tela</a>\n"
+        f"<i>(Toque em qualquer bloco abaixo para copiar com 1 toque)</i>\n\n"
+        f"📱 <b>TEXTO NA TELA (0–2s):</b>\n"
+        f"<code>{html.escape(pauta['tela'])}</code>\n\n"
+        f"🎙️ <b>FALA DE 15s (COM LEVE HUMOR):</b>\n"
+        f"<code>{html.escape(pauta['fala'])}</code>\n\n"
+        f"📝 <b>LEGENDA:</b>\n"
+        f"<code>{html.escape(pauta['legenda'])}</code>\n\n"
+        f"👇 <b>1° COMENTÁRIO FIXADO:</b>\n"
+        f"<code>{html.escape(pauta['comentario'])}</code>\n\n"
+        f"🔗 <b>LINK OFICIAL (1 TOQUE):</b>\n"
+        f"<code>{html.escape(produto['link'])}</code>"
     )
+
+    gancho_zap = gerar_gancho_oferta(produto)
+    texto_share_zap = _montar_texto_whatsapp_oferta(produto, gancho_zap)
+    reply_markup = {
+        "inline_keyboard": [
+            [
+                {"text": "📲 ENVIAR WHATSAPP", "url": f"https://wa.me/?text={quote(texto_share_zap, safe='')}"},
+            ]
+        ]
+    }
 
     res = telegram_api(
         "sendMessage",
@@ -1241,7 +1309,8 @@ def enviar_pauta_video_admin(produto: dict) -> bool:
             "chat_id": ADMIN_CHAT_ID,
             "text": msg,
             "parse_mode": "HTML",
-            "disable_web_page_preview": False,
+            "disable_web_page_preview": True,
+            "reply_markup": reply_markup,
         },
     )
     return res is not None
@@ -1297,6 +1366,45 @@ def escutar_comandos_admin():
                 if texto.startswith("/radar"):
                     termo = texto_orig[6:].strip()
                     threading.Thread(target=enviar_radar_privado, args=(termo, True), daemon=True).start()
+                elif texto.startswith("/video"):
+                    termo = texto_orig[6:].strip()
+                    def _rodar_video(t=termo):
+                        telegram_api(
+                            "sendMessage",
+                            {
+                                "chat_id": ADMIN_CHAT_ID,
+                                "text": f"🎬 Montando pauta de vídeo 15s{f' ({html.escape(t)})' if t else ''}...",
+                                "parse_mode": "HTML",
+                            },
+                        )
+                        escolhido = None
+                        if t:
+                            amz = raspar_url_amazon(f"https://www.amazon.com.br/s?k={quote(t)}&s=exact-aware-popularity-rank", DIVISOES[4])
+                            if amz:
+                                escolhido = random.choice(amz[:3])
+                            if not escolhido:
+                                mg = raspar_magalu_ofertas(t, permitir_render=True)
+                                if mg:
+                                    escolhido = random.choice(mg[:3])
+                            if not escolhido:
+                                ml = raspar_mercado_livre_ofertas(t)
+                                if ml:
+                                    escolhido = random.choice(ml[:3])
+                        else:
+                            escolhido = garimpar_oferta_campea(priorizar_mecanico=False)
+
+                        if escolhido:
+                            enviar_pauta_video_admin(escolhido)
+                        else:
+                            telegram_api(
+                                "sendMessage",
+                                {
+                                    "chat_id": ADMIN_CHAT_ID,
+                                    "text": "⚠️ Não encontrei oferta elegível para gerar o vídeo agora. Tente ex.: <code>/video parafusadeira</code>",
+                                    "parse_mode": "HTML",
+                                },
+                            )
+                    threading.Thread(target=_rodar_video, daemon=True).start()
                 elif texto.startswith("/ia"):
                     teste = chamar_gemini(
                         "Escreva 1 frase curta e persuasiva em pt-BR para testar o Achados Magnum.",
@@ -1356,7 +1464,7 @@ def escutar_comandos_admin():
                                 f"Auto-ping: {html.escape(_status_runtime.get('ultimo_ping', ''))}\n"
                                 f"Último ciclo: {html.escape(_status_runtime.get('ultimo_status', ''))}\n"
                                 f"Último erro: {html.escape(_status_runtime.get('ultimo_erro', 'nenhum'))}\n"
-                                f"Comandos: /ia | /radar [produto] | /mecanico | /shopee [produto] | /status"
+                                f"Comandos: /video [produto] | /radar [produto] | /ia | /mecanico | /shopee | /status"
                             ),
                             "parse_mode": "HTML",
                         },
@@ -1489,7 +1597,7 @@ def executar_ciclo() -> str:
                         if not estado.get("pauta_video_enviada"):
                             if enviar_pauta_video_admin(produto):
                                 estado["pauta_video_enviada"] = True
-                                log("[ADMIN] Pauta única do vídeo de 15s enviada.")
+                                log("[ADMIN] Pauta completa do vídeo de 15s enviada.")
 
                         salvar_json(SLOTS_DIA_PATH, estado)
                         log(f"[OFERTA] Publicada na grade {hora:02d}h ({produto['loja']}): {produto['titulo'][:55]}")
