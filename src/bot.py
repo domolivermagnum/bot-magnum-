@@ -294,12 +294,19 @@ def extrair_primeiro_preco_brl(texto: str) -> float | None:
 def _extrair_imagem_valida(el) -> str:
     if not el:
         return ""
-    for attr in ("data-src", "src"):
+    for attr in ("data-src", "src", "data-lazy-src"):
         val = (el.get(attr) or "").strip()
         if val.startswith("//"):
             val = "https:" + val
         if val.startswith("http") and "base64" not in val:
             return val
+    srcset = (el.get("srcset") or "").strip()
+    if srcset:
+        primeiro = srcset.split(",")[0].strip().split(" ")[0]
+        if primeiro.startswith("//"):
+            primeiro = "https:" + primeiro
+        if primeiro.startswith("http") and "base64" not in primeiro:
+            return primeiro
     return ""
 
 
@@ -747,7 +754,7 @@ def raspar_mercado_livre_ofertas(termo: str = "") -> list[dict]:
 def raspar_magalu_ofertas(termo: str = "ofertas", permitir_render: bool = False) -> list[dict]:
     base_loja = f"https://www.magazinevoce.com.br/{MAGALU_LOJA}/busca/{quote(termo)}/"
     html_txt = buscar_html(base_loja, render_js=False)
-    if (not html_txt or len(html_txt) < 3000):
+    if not html_txt or len(html_txt) < 3000:
         html_txt = buscar_html(f"https://www.magazineluiza.com.br/busca/{quote(termo)}/", render_js=False)
     if (not html_txt or len(html_txt) < 3000) and permitir_render:
         html_txt = buscar_html(f"https://www.magazineluiza.com.br/busca/{quote(termo)}/", render_js=True)
@@ -779,6 +786,17 @@ def raspar_magalu_ofertas(termo: str = "ofertas", permitir_render: bool = False)
         if preco_atual is None or preco_atual < TICKET_MINIMO:
             continue
 
+        preco_antigo = None
+        el_orig = card.select_one("[data-testid='price-original']")
+        if el_orig:
+            preco_antigo = extrair_primeiro_preco_brl(el_orig.get_text(" ", strip=True))
+        desconto = 0
+        if preco_antigo and preco_antigo > preco_atual:
+            desconto = round((1 - (preco_atual / preco_antigo)) * 100)
+            if not (5 <= desconto <= 85):
+                desconto = 0
+                preco_antigo = None
+
         img_url = _extrair_imagem_valida(card.select_one("img[data-testid='image'], img"))
 
         resultados.append(
@@ -789,8 +807,8 @@ def raspar_magalu_ofertas(termo: str = "ofertas", permitir_render: bool = False)
                 "titulo": titulo[:140],
                 "asin": f"MG_{hashlib.md5(url_abs.encode('utf-8')).hexdigest()[:10]}",
                 "preco": preco_atual,
-                "preco_antigo": None,
-                "desconto": 0,
+                "preco_antigo": preco_antigo,
+                "desconto": desconto,
                 "link": montar_link_magalu(url_abs),
                 "imagem": img_url,
             }
@@ -845,18 +863,22 @@ def raspar_shopee_privado(termo: str = "parafusadeira") -> list[dict]:
 
 
 # ==============================================================================
-# COPYWRITING PERSUASIVO (ÉTICO E DIRETO) COM GEMINI + FALLBACKS
+# COPYWRITING PERSUASIVO (THINKING DESLIGADO PARA NUNCA CORTAR TEXTOS)
 # ==============================================================================
-def chamar_gemini(prompt: str, max_tokens: int = 280) -> str:
+def chamar_gemini(prompt: str, max_tokens: int = 600) -> str:
     if not GEMINI_API_KEY:
         return ""
     url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={GEMINI_API_KEY}"
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {"temperature": 0.85, "maxOutputTokens": max_tokens},
+        "generationConfig": {
+            "temperature": 0.85,
+            "maxOutputTokens": max_tokens,
+            "thinkingConfig": {"thinkingBudget": 0},
+        },
     }
     try:
-        resp = requests.post(url, json=payload, timeout=20)
+        resp = requests.post(url, json=payload, timeout=25)
         if resp.status_code == 200:
             data = resp.json()
             partes = data.get("candidates", [{}])[0].get("content", {}).get("parts", [])
@@ -873,7 +895,7 @@ def gerar_gancho_oferta(produto: dict) -> str:
     estrategia = random.choice(ESTRATEGIAS_PERSUASAO_OFERTA)
     prompt = (
         "Você é um copywriter de conversão brasileiro direto ao ponto. "
-        "Escreva 1 a 2 frases curtas (máximo 24 palavras no total) para fazer o leitor desejar clicar e comprar este produto.\n"
+        "Escreva 1 a 2 frases curtas e completas (máximo 24 palavras) para fazer o leitor desejar clicar e comprar este produto.\n"
         "REGRAS:\n"
         "- Sem mentiras, sem 'últimas unidades' falso, sem hashtags, sem citar Telegram ou WhatsApp.\n"
         "- Linguagem popular, natural, persuasiva e com leve humor humano.\n"
@@ -883,7 +905,7 @@ def gerar_gancho_oferta(produto: dict) -> str:
         f"Preço: {formatar_brl(produto['preco'])}\n"
         f"Desconto: {produto.get('desconto', 0)}%"
     )
-    txt = chamar_gemini(prompt, max_tokens=110)
+    txt = chamar_gemini(prompt, max_tokens=250)
     if txt:
         return txt.replace('"', "").replace("*", "").strip()[:210]
 
@@ -902,7 +924,7 @@ def gerar_mensagem_comunidade(periodo: str) -> str:
     tema = random.choice(TEMAS_COMUNIDADE[periodo])
 
     prompt = (
-        "Você escreve para o CANAL de ofertas 'Achados Magnum'. Escreva uma mensagem INÉDITA, persuasiva e curta em português do Brasil "
+        "Você escreve para o CANAL de ofertas 'Achados Magnum'. Escreva uma mensagem INÉDITA, persuasiva, completa e curta em português do Brasil "
         "(máximo 4 linhas curtas, tom humano, humilde, estoico e cara de pau do bem).\n"
         "REGRAS OBRIGATÓRIAS:\n"
         "1. Comece com a saudação exata do horário (Bom dia / Boa tarde / Boa noite) adaptada ao clima do dia.\n"
@@ -913,7 +935,7 @@ def gerar_mensagem_comunidade(periodo: str) -> str:
         f"Clima de hoje ({hoje.strftime('%d/%m')}): {clima}\n"
         f"Ângulo deste disparo: {tema}"
     )
-    txt = chamar_gemini(prompt, max_tokens=240)
+    txt = chamar_gemini(prompt, max_tokens=450)
     if txt and len(txt) > 40:
         return txt.replace("**", "").strip()
 
@@ -923,17 +945,17 @@ def gerar_mensagem_comunidade(periodo: str) -> str:
 
 def gerar_pauta_video_15s(produto: dict) -> str:
     prompt = (
-        "Crie um roteiro persuasivo cronometrado de EXATAMENTE 15 segundos para vídeo curto (Reels/TikTok/Shorts), "
-        "feito para travar o dedo nos 3 primeiros segundos e gerar clique:\n"
+        "Crie um roteiro persuasivo cronometrado e 100% COMPLETO de EXATAMENTE 15 segundos para vídeo curto (Reels/TikTok/Shorts), "
+        "feito para travar o dedo nos 3 primeiros segundos e gerar clique.\n"
         f"Produto: {produto['titulo']}\n"
         f"Preço: {formatar_brl(produto['preco'])} ({produto['loja']})\n"
-        "Formato obrigatório:\n"
+        "Escreva TODAS as 3 partes completas:\n"
         "0-3s (Gancho forte de atenção/dor ou choque de preço): ...\n"
         "3-10s (Benefício concreto + segurança de loja oficial): ...\n"
         "10-15s (CTA direto pro link na bio e comentário fixado): ..."
     )
-    roteiro = chamar_gemini(prompt, max_tokens=240)
-    if not roteiro or len(roteiro) < 30:
+    roteiro = chamar_gemini(prompt, max_tokens=700)
+    if not roteiro or len(roteiro) < 40 or "10-15" not in roteiro:
         roteiro = (
             f"0-3s (Gancho): Você ainda paga caro nisso aqui? Olha o preço que caiu hoje!\n"
             f"3-10s (Benefício): {produto['titulo'][:65]} saindo por {formatar_brl(produto['preco'])} direto na {produto['loja']}.\n"
@@ -1117,20 +1139,29 @@ def enviar_pauta_video_admin(produto: dict) -> bool:
 
     roteiro = gerar_pauta_video_15s(produto)
     preco_fmt = formatar_brl(produto["preco"])
-    legenda_social = (
+
+    legenda_com_link = (
+        f"🔥 Achado do dia por {preco_fmt} na {produto['loja']}!\n"
+        f"👉 Link oficial da oferta: {produto['link']}\n\n"
+        f"#achadinhos #ofertas #economizar"
+    )
+    legenda_bio = (
         f"Achado do dia por {preco_fmt}! O link seguro já está no canal oficial na bio e no comentário fixado. "
-        f"Corre antes que o preço volte ao normal! #achadinhos #ofertas #economizar"
+        f"Corre antes que volte ao preço cheio! #achadinhos #ofertas #economizar"
     )
 
     msg = (
         f"🎬 <b>PAUTA ÚNICA DO VÍDEO DE 15s (HOJE)</b>\n\n"
         f"📦 <b>Produto:</b> {html.escape(produto['titulo'])}\n"
-        f"💰 <b>Preço:</b> {preco_fmt} ({html.escape(produto['loja'])})\n"
-        f"🔗 <b>Link:</b> {produto['link']}\n\n"
-        f"🗣️ <b>ROTEIRO PERSUASIVO (15 SEGUNDOS):</b>\n"
+        f"💰 <b>Preço:</b> {preco_fmt} ({html.escape(produto['loja'])})\n\n"
+        f"🗣️ <b>ROTEIRO COMPLETO (15 SEGUNDOS):</b>\n"
         f"<pre>{html.escape(roteiro)}</pre>\n\n"
-        f"📝 <b>LEGENDA PRONTA (1 TOQUE P/ COPIAR):</b>\n"
-        f"<code>{html.escape(legenda_social)}</code>"
+        f"📝 <b>1 TOQUE — LEGENDA + LINK (Facebook / YouTube / Status / Comentário):</b>\n"
+        f"<code>{html.escape(legenda_com_link)}</code>\n\n"
+        f"🔗 <b>1 TOQUE — SÓ O LINK OFICIAL:</b>\n"
+        f"<code>{html.escape(produto['link'])}</code>\n\n"
+        f"📲 <b>1 TOQUE — LEGENDA P/ TIKTOK E REELS (Bio):</b>\n"
+        f"<code>{html.escape(legenda_bio)}</code>"
     )
 
     res = telegram_api(
@@ -1149,7 +1180,6 @@ def escutar_comandos_admin():
     if not TELEGRAM_TOKEN or not ADMIN_CHAT_ID:
         return
 
-    # Descarta fila pendente antiga ao subir no Render
     offset = 0
     try:
         r0 = requests.get(
