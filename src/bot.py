@@ -1444,4 +1444,66 @@ def executar_ciclo() -> str:
             chave_hora = str(hora)
             tent = estado["tentativas_oferta"].get(chave_hora, {"count": 0, "ultimo_ts": 0})
             if _pode_tentar(tent):
-                tent["count"] = int(tent.get("count", 0)) +
+                tent["count"] = int(tent.get("count", 0)) + 1
+                tent["ultimo_ts"] = time.time()
+                estado["tentativas_oferta"][chave_hora] = tent
+                salvar_json(SLOTS_DIA_PATH, estado)
+
+                priorizar_mec = (hora == HORA_LOJA_MECANICO)
+                log(f"[OFERTA] Garimpo {hora:02d}:00 BRT (tentativa {tent['count']}/{MAX_TENTATIVAS_SLOT}, mec={priorizar_mec})...")
+                produto = garimpar_oferta_campea(priorizar_mecanico=priorizar_mec)
+                if produto:
+                    if enviar_card_oferta(CANAL_ID, produto):
+                        registrar_no_historico(produto)
+                        estado["slots_oferta"].append(hora)
+
+                        if not estado.get("pauta_video_enviada"):
+                            if enviar_pauta_video_admin(produto):
+                                estado["pauta_video_enviada"] = True
+                                log("[ADMIN] Pauta única do vídeo de 15s enviada.")
+
+                        salvar_json(SLOTS_DIA_PATH, estado)
+                        log(f"[OFERTA] Publicada na grade {hora:02d}h ({produto['loja']}): {produto['titulo'][:55]}")
+                    else:
+                        log("[OFERTA] Falha no envio ao canal.")
+                else:
+                    _status_runtime["ultimo_erro"] = f"Sem produto elegivel as {hora:02d}h"
+                    log(f"[OFERTA] Nenhum produto elegível encontrado para {hora:02d}h.")
+
+        return "executado"
+
+
+def main():
+    _status_runtime["boot_brt"] = agora_brt().strftime("%d/%m %H:%M:%S BRT")
+    log("=========================================================")
+    log(f"MAGNUM BOT ONLINE ({BOT_VERSAO}) | Python {sys.version.split()[0]} | Grade: 07h, 10h, 12h, 15h, 18h(Mec), 20h")
+    log(f"Silencio Noturno: 22h-07h BRT | Radar Privado: 09h BRT | Ticket Min: R$ {TICKET_MINIMO:.2f}")
+    log(f"Chaves carregadas -> TG:{bool(TELEGRAM_TOKEN)} | SCRAPER:{bool(SCRAPER_API_KEY)} | GEMINI:{bool(GEMINI_API_KEY)}")
+    log("=========================================================")
+
+    threading.Thread(target=iniciar_servidor_http, daemon=True).start()
+    threading.Thread(target=escutar_comandos_admin, daemon=True).start()
+
+    ultimo_log_silencio = None
+    ultimo_pulso_ts = time.time()
+    while True:
+        try:
+            status = executar_ciclo()
+            _status_runtime["ultimo_status"] = status
+            agora = agora_brt()
+            hora_atual = agora.strftime("%Y-%m-%d %H")
+            if status == "silencio" and ultimo_log_silencio != hora_atual:
+                log(f"[SILENCIO] {agora.strftime('%H:%M BRT')} - Repouso noturno (22h-07h). Zero posts, zero creditos.")
+                ultimo_log_silencio = hora_atual
+            elif status != "silencio" and (time.time() - ultimo_pulso_ts) >= INTERVALO_PULSO_LOG_SEG:
+                log(f"[PULSO] {agora.strftime('%H:%M BRT')} | {BOT_VERSAO} | status={status} | erro={_status_runtime.get('ultimo_erro')}")
+                ultimo_pulso_ts = time.time()
+        except Exception as e:
+            _status_runtime["ultimo_erro"] = f"Loop erro: {e}"
+            log(f"[LOOP] Erro inesperado: {e}")
+
+        time.sleep(60)
+
+
+if __name__ == "__main__":
+    main()
