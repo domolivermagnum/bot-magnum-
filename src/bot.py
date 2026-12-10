@@ -663,7 +663,7 @@ def garimpar_oferta_campea(priorizar_mecanico: bool = False) -> dict | None:
 
 
 # ==============================================================================
-# RADAR PRIVADO (MERCADO LIVRE + MAGALU + SHOPEE -> CARDS NO PRIVADO)
+# RADAR PRIVADO (MERCADO LIVRE + MAGALU + BUSCA SOB MEDIDA -> CARDS NO PRIVADO)
 # ==============================================================================
 def raspar_mercado_livre_ofertas(termo: str = "") -> list[dict]:
     url = "https://www.mercadolivre.com.br/ofertas"
@@ -744,10 +744,12 @@ def raspar_mercado_livre_ofertas(termo: str = "") -> list[dict]:
     return resultados
 
 
-def raspar_magalu_ofertas(termo: str = "ofertas") -> list[dict]:
+def raspar_magalu_ofertas(termo: str = "ofertas", permitir_render: bool = False) -> list[dict]:
     base_loja = f"https://www.magazinevoce.com.br/{MAGALU_LOJA}/busca/{quote(termo)}/"
     html_txt = buscar_html(base_loja, render_js=False)
-    if not html_txt or len(html_txt) < 3000:
+    if (not html_txt or len(html_txt) < 3000):
+        html_txt = buscar_html(f"https://www.magazineluiza.com.br/busca/{quote(termo)}/", render_js=False)
+    if (not html_txt or len(html_txt) < 3000) and permitir_render:
         html_txt = buscar_html(f"https://www.magazineluiza.com.br/busca/{quote(termo)}/", render_js=True)
     if not html_txt:
         return []
@@ -941,7 +943,7 @@ def gerar_pauta_video_15s(produto: dict) -> str:
 
 
 # ==============================================================================
-# ENVIO TELEGRAM UNIFICADO (CANAL PÚBLICO & PRIVADO ADMIN COM MESMO PADRÃO)
+# ENVIO TELEGRAM UNIFICADO (CANAL & PRIVADO + BOTÃO WHATSAPP COMPLETO)
 # ==============================================================================
 def telegram_api(metodo: str, payload: dict) -> dict | None:
     if not TELEGRAM_TOKEN:
@@ -964,14 +966,14 @@ def enviar_mensagem_comunidade_canal(periodo: str) -> bool:
     texto_puro = gerar_mensagem_comunidade(periodo)
     texto_html = html.escape(texto_puro) + "\n\n<i>🔥 Achados Magnum — Ofertas Verificadas</i>"
 
-    texto_share_zap = quote(f"{texto_puro}\n\nVeja os achados do dia e economize com a gente!")
-    texto_share_tg = quote(texto_puro)
+    texto_share_zap = f"{texto_puro[:550]}\n\n🔥 _Achados Magnum — Ofertas Verificadas_"
+    texto_share_tg = texto_puro[:450]
 
     reply_markup = {
         "inline_keyboard": [
             [
-                {"text": "📲 INDICAR NO WHATSAPP", "url": f"https://wa.me/?text={texto_share_zap}"},
-                {"text": "✈️ INDICAR NO TELEGRAM", "url": f"https://t.me/share/url?url=https://t.me/achadosmagnum&text={texto_share_tg}"},
+                {"text": "📲 ENVIAR WHATSAPP", "url": f"https://wa.me/?text={quote(texto_share_zap)}"},
+                {"text": "✈️ INDICAR NO TELEGRAM", "url": f"https://t.me/share/url?url=https://t.me/achadosmagnum&text={quote(texto_share_tg)}"},
             ]
         ]
     }
@@ -996,18 +998,23 @@ def enviar_card_oferta(chat_id: str, produto: dict) -> bool:
     loja_esc = html.escape(produto["loja"])
     preco_fmt = formatar_brl(produto["preco"])
 
-    bloco_preco = f"💰 <b>Por: {preco_fmt}</b>"
+    bloco_preco_tg = f"💰 <b>Por: {preco_fmt}</b>"
+    bloco_preco_zap = f"💰 *Por: {preco_fmt}*"
     if produto.get("preco_antigo") and produto.get("desconto"):
         antigo_fmt = formatar_brl(produto["preco_antigo"])
-        bloco_preco = (
+        bloco_preco_tg = (
             f"<s>De: {antigo_fmt}</s>\n"
             f"💰 <b>Por: {preco_fmt}</b>  <i>(-{produto['desconto']}% OFF)</i>"
+        )
+        bloco_preco_zap = (
+            f"~De: {antigo_fmt}~\n"
+            f"💰 *Por: {preco_fmt}* _(-{produto['desconto']}% OFF)_"
         )
 
     legenda = (
         f"{produto['emoji']} <b>{titulo_esc}</b>\n\n"
         f"{gancho_esc}\n\n"
-        f"{bloco_preco}\n"
+        f"{bloco_preco_tg}\n"
         f"🏪 Loja Oficial: {loja_esc}\n\n"
         f"👉 <a href=\"{produto['link']}\">GARANTIR OFERTA NA LOJA</a>\n\n"
         f"🔥 <i>Achados Magnum — Oferta Verificada</i>"
@@ -1015,16 +1022,19 @@ def enviar_card_oferta(chat_id: str, produto: dict) -> bool:
     if len(legenda) > 1020:
         legenda = legenda[:1015] + "..."
 
-    texto_share = (
-        f"{produto['emoji']} *{produto['titulo']}*\n"
-        f"💰 *Por: {preco_fmt}*\n"
-        f"👉 {produto['link']}"
+    texto_share_zap = (
+        f"{produto['emoji']} *{produto['titulo'][:110]}*\n\n"
+        f"{gancho[:180]}\n\n"
+        f"{bloco_preco_zap}\n"
+        f"🏪 Loja Oficial: {produto['loja']}\n\n"
+        f"👉 {produto['link']}\n\n"
+        f"🔥 _Achados Magnum — Oferta Verificada_"
     )
     reply_markup = {
         "inline_keyboard": [
             [
-                {"text": "📲 ENVIAR WHATSAPP", "url": f"https://wa.me/?text={quote(texto_share)}"},
-                {"text": "✈️ ENVIAR TELEGRAM", "url": f"https://t.me/share/url?url={quote(produto['link'])}&text={quote(produto['titulo'])}"},
+                {"text": "📲 ENVIAR WHATSAPP", "url": f"https://wa.me/?text={quote(texto_share_zap)}"},
+                {"text": "✈️ ENVIAR TELEGRAM", "url": f"https://t.me/share/url?url={quote(produto['link'])}&text={quote(produto['titulo'][:120])}"},
             ]
         ]
     }
@@ -1057,30 +1067,31 @@ def enviar_card_oferta(chat_id: str, produto: dict) -> bool:
     return res is not None
 
 
-def enviar_radar_privado() -> bool:
+def enviar_radar_privado(termo_custom: str = "", manual: bool = False) -> bool:
     if not ADMIN_CHAT_ID:
         return False
 
-    termo = random.choice(["parafusadeira", "air fryer", "fone bluetooth", "ferramentas", "smartwatch"])
+    termo = termo_custom.strip() or random.choice(["parafusadeira", "air fryer", "fone bluetooth", "ferramentas", "smartwatch"])
     telegram_api(
         "sendMessage",
         {
             "chat_id": ADMIN_CHAT_ID,
-            "text": f"📡 <b>RADAR PRIVADO MAGNUM</b> (só pra você — termo: <i>{html.escape(termo)}</i>)\nEnviando os achados já montados no padrão do Telegram:",
+            "text": f"📡 <b>RADAR PRIVADO MAGNUM</b> (termo: <i>{html.escape(termo)}</i>)\nToque em 📲 ENVIAR WHATSAPP no card que quiser publicar no Canal:",
             "parse_mode": "HTML",
         },
     )
 
     selecionados = []
-    ml = raspar_mercado_livre_ofertas("")
+    ml = raspar_mercado_livre_ofertas(termo_custom)
     if ml:
         selecionados.append(random.choice(ml[:4]))
-    mg = raspar_magalu_ofertas(termo)
+    mg = raspar_magalu_ofertas(termo, permitir_render=manual)
     if mg:
         selecionados.append(random.choice(mg[:4]))
-    sh = raspar_shopee_privado(termo)
-    if sh:
-        selecionados.append(random.choice(sh[:4]))
+    if termo_custom:
+        amz = raspar_url_amazon(f"https://www.amazon.com.br/s?k={quote(termo)}&s=exact-aware-popularity-rank", DIVISOES[4])
+        if amz:
+            selecionados.append(random.choice(amz[:4]))
 
     enviados = 0
     for item in selecionados:
@@ -1088,16 +1099,15 @@ def enviar_radar_privado() -> bool:
             enviados += 1
             time.sleep(2)
 
-    if not sh:
+    if enviados == 0:
         telegram_api(
             "sendMessage",
             {
                 "chat_id": ADMIN_CHAT_ID,
-                "text": "ℹ️ <i>Shopee bloqueou raspagem sem login hoje. Quando você tiver a Shopee Affiliate Open API (App ID + Secret no CPF), ela entra em card automático aqui também.</i>",
+                "text": "⚠️ Nenhum item passou nos filtros desta busca. Tente outro termo: ex. <code>/radar furadeira</code>",
                 "parse_mode": "HTML",
             },
         )
-
     return enviados > 0
 
 
@@ -1138,7 +1148,20 @@ def enviar_pauta_video_admin(produto: dict) -> bool:
 def escutar_comandos_admin():
     if not TELEGRAM_TOKEN or not ADMIN_CHAT_ID:
         return
+
+    # Descarta fila pendente antiga ao subir no Render
     offset = 0
+    try:
+        r0 = requests.get(
+            f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/getUpdates",
+            params={"offset": -1, "timeout": 1},
+            timeout=10,
+        ).json()
+        if r0.get("ok") and r0.get("result"):
+            offset = r0["result"][-1]["update_id"] + 1
+    except Exception:
+        pass
+
     while True:
         try:
             url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/getUpdates"
@@ -1151,10 +1174,20 @@ def escutar_comandos_admin():
                     chat_id = str(msg.get("chat", {}).get("id", ""))
                     if chat_id != str(ADMIN_CHAT_ID):
                         continue
-                    texto = (msg.get("text") or "").strip().lower()
+                    texto_orig = (msg.get("text") or "").strip()
+                    texto = texto_orig.lower()
 
                     if texto.startswith("/radar"):
-                        enviar_radar_privado()
+                        termo = texto_orig[6:].strip()
+                        enviar_radar_privado(termo_custom=termo, manual=True)
+                    elif texto.startswith("/shopee"):
+                        termo = texto_orig[7:].strip() or "parafusadeira"
+                        telegram_api("sendMessage", {"chat_id": ADMIN_CHAT_ID, "text": f"🧡 Testando Shopee ({html.escape(termo)})...", "parse_mode": "HTML"})
+                        itens = raspar_shopee_privado(termo)
+                        if itens:
+                            enviar_card_oferta(ADMIN_CHAT_ID, random.choice(itens[:3]))
+                        else:
+                            telegram_api("sendMessage", {"chat_id": ADMIN_CHAT_ID, "text": "⚠️ Shopee exigiu login no proxy. Só via Shopee Affiliate Open API."})
                     elif texto.startswith("/mecanico"):
                         telegram_api("sendMessage", {"chat_id": ADMIN_CHAT_ID, "text": "🛠️ Garimpando Loja do Mecânico..."})
                         itens = raspar_loja_mecanico("parafusadeira", DIVISOES[2], usar_render=True)
@@ -1175,7 +1208,7 @@ def escutar_comandos_admin():
                                     f"Comunidade hoje: {est.get('slots_comunidade')}\n"
                                     f"Pauta vídeo enviada: {est.get('pauta_video_enviada')}\n"
                                     f"Radar privado enviado: {est.get('radar_privado_enviado')}\n"
-                                    f"Comandos: /radar | /mecanico | /status"
+                                    f"Comandos: /radar [produto] | /shopee [produto] | /mecanico | /status"
                                 ),
                                 "parse_mode": "HTML",
                             },
@@ -1223,7 +1256,7 @@ def executar_ciclo():
         estado = carregar_estado_dia()
 
         if hora == HORA_RADAR_PRIVADO and not estado.get("radar_privado_enviado"):
-            print("[RADAR] Disparando Radar Privado em cards (ML + Magalu + Shopee)...")
+            print("[RADAR] Disparando Radar Privado econômico (ML + Magalu)...")
             if enviar_radar_privado():
                 estado["radar_privado_enviado"] = True
                 salvar_json(SLOTS_DIA_PATH, estado)
