@@ -34,7 +34,7 @@ def log(msg: str):
     print(msg, flush=True)
 
 
-BOT_VERSAO = "2026-12-10-v4"
+BOT_VERSAO = "2026-12-10-v5"
 
 
 # ==============================================================================
@@ -176,9 +176,9 @@ DIVISOES = [
 
 ESTRATEGIAS_PERSUASAO_OFERTA = [
     "Dor e Alívio Prático: foque em um incômodo real do dia a dia que este produto resolve na hora, com leve humor humano.",
-    "Ancoragem de Valor: destaque como o custo-benefício pelo preço atual compensa muito pela utilidade e durabilidade.",
+    "Ancoragem de Valor: destaque como a qualidade e durabilidade compensam muito na rotina.",
     "Ganho Imediato de Tempo/Conforto: faça a pessoa visualizar usando o item em casa ou no trabalho já nesta semana.",
-    "Quebra de Objeção e Segurança: destaque compra segura em loja oficial com preço abaixo do habitual, sem prometer milagre.",
+    "Quebra de Objeção e Segurança: destaque compra segura em loja oficial sem prometer milagre.",
 ]
 
 CLIMA_DIA_SEMANA = {
@@ -377,11 +377,18 @@ def montar_link_meli(url_produto: str) -> str:
 
 def montar_link_magalu(url_produto: str) -> str:
     url_limpa = url_produto.split("?")[0]
+    if MAGALU_LOJA:
+        dup = f"/{MAGALU_LOJA}/{MAGALU_LOJA}/"
+        while dup in url_limpa:
+            url_limpa = url_limpa.replace(dup, f"/{MAGALU_LOJA}/")
     if "magazinevoce.com.br" in url_limpa:
         return url_limpa
     m = re.search(r"magazineluiza\.com\.br(/.+)", url_limpa)
     if m and MAGALU_LOJA:
-        return f"https://www.magazinevoce.com.br/{MAGALU_LOJA}{m.group(1)}"
+        caminho = m.group(1)
+        if caminho.startswith(f"/{MAGALU_LOJA}/"):
+            return f"https://www.magazinevoce.com.br{caminho}"
+        return f"https://www.magazinevoce.com.br/{MAGALU_LOJA}{caminho}"
     return url_limpa
 
 
@@ -716,7 +723,7 @@ def garimpar_oferta_campea(priorizar_mecanico: bool = False) -> Optional[dict]:
 
 
 # ==============================================================================
-# RADAR PRIVADO (MERCADO LIVRE + MAGALU + BUSCA SOB MEDIDA -> CARDS NO PRIVADO)
+# RADAR PRIVADO (MERCADO LIVRE + MAGALU + AMAZON -> CARDS NO PRIVADO)
 # ==============================================================================
 def raspar_mercado_livre_ofertas(termo: str = "") -> List[dict]:
     url = "https://www.mercadolivre.com.br/ofertas"
@@ -958,25 +965,24 @@ def gerar_gancho_oferta(produto: dict) -> str:
     estrategia = random.choice(ESTRATEGIAS_PERSUASAO_OFERTA)
     prompt = (
         "Você é um copywriter de conversão brasileiro direto ao ponto. "
-        "Escreva 1 a 2 frases curtas e completas (máximo 24 palavras) para fazer o leitor desejar clicar e comprar este produto.\n"
+        "Escreva 1 a 2 frases curtas e completas (máximo 22 palavras) para fazer o leitor desejar clicar e comprar este produto.\n"
         "REGRAS:\n"
         "- Sem mentiras, sem 'últimas unidades' falso, sem hashtags, sem citar Telegram ou WhatsApp.\n"
+        "- NÃO cite preços, números de desconto nem valores em 'R$' no texto (o preço já vai formatado abaixo).\n"
         "- Linguagem popular, natural, persuasiva e com leve humor humano.\n"
         f"- Técnica obrigatória desta oferta: {estrategia}\n"
         f"Produto: {produto['titulo']}\n"
-        f"Loja oficial: {produto['loja']}\n"
-        f"Preço: {formatar_brl(produto['preco'])}\n"
-        f"Desconto: {produto.get('desconto', 0)}%"
+        f"Loja oficial: {produto['loja']}"
     )
     txt = chamar_gemini(prompt, max_tokens=500)
     if txt:
-        return txt.replace('"', "").replace("*", "").strip()[:210]
+        return txt.replace('"', "").replace("*", "").strip()[:190]
 
     fallbacks = [
-        "Resolve um problema chato do dia a dia de vez — e por esse valor em loja oficial é difícil deixar passar.",
-        "Qualidade que se paga rápido no uso diário, sem surpresa no frete e direto na loja oficial.",
-        "Daquelas compras práticas que você usa toda semana e agradece por não ter pagado preço cheio.",
-        "Custo-benefício difícil de bater hoje: item muito bem avaliado saindo com condição especial na loja oficial.",
+        "Resolve um problema chato do dia a dia de vez — em loja oficial fica difícil deixar passar.",
+        "Qualidade que se paga rápido no uso diário, sem dor de cabeça e direto na loja oficial.",
+        "Daquelas compras práticas que você usa toda semana e agradece por ter aproveitado na hora certa.",
+        "Custo-benefício difícil de bater hoje: item muito bem avaliado com compra segura na loja oficial.",
     ]
     return random.choice(fallbacks)
 
@@ -1112,11 +1118,10 @@ def enviar_card_oferta(chat_id: str, produto: dict) -> bool:
         legenda = legenda[:1015] + "..."
 
     texto_share_zap = (
-        f"{produto['emoji']} *{produto['titulo'][:110]}*\n\n"
-        f"{gancho[:180]}\n\n"
-        f"{bloco_preco_zap}\n"
-        f"🏪 Loja Oficial: {produto['loja']}\n\n"
+        f"{produto['emoji']} *{produto['titulo'][:100]}*\n"
+        f"{bloco_preco_zap} | 🏪 {produto['loja']}\n"
         f"👉 {produto['link']}\n\n"
+        f"{gancho[:160]}\n\n"
         f"🔥 _Achados Magnum — Oferta Verificada_"
     )
     reply_markup = {
@@ -1171,16 +1176,15 @@ def enviar_radar_privado(termo_custom: str = "", manual: bool = False) -> bool:
     )
 
     selecionados = []
-    ml = raspar_mercado_livre_ofertas(termo_custom)
-    if ml:
-        selecionados.append(random.choice(ml[:4]))
+    amz = raspar_url_amazon(f"https://www.amazon.com.br/s?k={quote(termo)}&s=exact-aware-popularity-rank", DIVISOES[4])
+    if amz:
+        selecionados.append(random.choice(amz[:4]))
     mg = raspar_magalu_ofertas(termo, permitir_render=manual)
     if mg:
         selecionados.append(random.choice(mg[:4]))
-    if termo_custom:
-        amz = raspar_url_amazon(f"https://www.amazon.com.br/s?k={quote(termo)}&s=exact-aware-popularity-rank", DIVISOES[4])
-        if amz:
-            selecionados.append(random.choice(amz[:4]))
+    ml = raspar_mercado_livre_ofertas(termo_custom)
+    if ml:
+        selecionados.append(random.choice(ml[:4]))
 
     enviados = 0
     for item in selecionados:
@@ -1292,7 +1296,7 @@ def escutar_comandos_admin():
 
                 if texto.startswith("/radar"):
                     termo = texto_orig[6:].strip()
-                    enviar_radar_privado(termo_custom=termo, manual=True)
+                    threading.Thread(target=enviar_radar_privado, args=(termo, True), daemon=True).start()
                 elif texto.startswith("/ia"):
                     teste = chamar_gemini(
                         "Escreva 1 frase curta e persuasiva em pt-BR para testar o Achados Magnum.",
@@ -1318,19 +1322,23 @@ def escutar_comandos_admin():
                         )
                 elif texto.startswith("/shopee"):
                     termo = texto_orig[7:].strip() or "parafusadeira"
-                    telegram_api("sendMessage", {"chat_id": ADMIN_CHAT_ID, "text": f"🧡 Testando Shopee ({html.escape(termo)})...", "parse_mode": "HTML"})
-                    itens = raspar_shopee_privado(termo)
-                    if itens:
-                        enviar_card_oferta(ADMIN_CHAT_ID, random.choice(itens[:3]))
-                    else:
-                        telegram_api("sendMessage", {"chat_id": ADMIN_CHAT_ID, "text": "⚠️ Shopee exigiu login no proxy. Só via Shopee Affiliate Open API."})
+                    def _rodar_shopee(t=termo):
+                        telegram_api("sendMessage", {"chat_id": ADMIN_CHAT_ID, "text": f"🧡 Testando Shopee ({html.escape(t)})...", "parse_mode": "HTML"})
+                        itens = raspar_shopee_privado(t)
+                        if itens:
+                            enviar_card_oferta(ADMIN_CHAT_ID, random.choice(itens[:3]))
+                        else:
+                            telegram_api("sendMessage", {"chat_id": ADMIN_CHAT_ID, "text": "⚠️ Shopee exigiu login no proxy. Só via Shopee Affiliate Open API."})
+                    threading.Thread(target=_rodar_shopee, daemon=True).start()
                 elif texto.startswith("/mecanico"):
-                    telegram_api("sendMessage", {"chat_id": ADMIN_CHAT_ID, "text": "🛠️ Garimpando Loja do Mecânico..."})
-                    itens = raspar_loja_mecanico("parafusadeira", DIVISOES[2], usar_render=True)
-                    if itens:
-                        enviar_card_oferta(ADMIN_CHAT_ID, random.choice(itens[:3]))
-                    else:
-                        telegram_api("sendMessage", {"chat_id": ADMIN_CHAT_ID, "text": "⚠️ Loja do Mecânico bloqueada pelo Radware neste momento."})
+                    def _rodar_mecanico():
+                        telegram_api("sendMessage", {"chat_id": ADMIN_CHAT_ID, "text": "🛠️ Garimpando Loja do Mecânico..."})
+                        itens = raspar_loja_mecanico("parafusadeira", DIVISOES[2], usar_render=True)
+                        if itens:
+                            enviar_card_oferta(ADMIN_CHAT_ID, random.choice(itens[:3]))
+                        else:
+                            telegram_api("sendMessage", {"chat_id": ADMIN_CHAT_ID, "text": "⚠️ Loja do Mecânico bloqueada pelo Radware neste momento."})
+                    threading.Thread(target=_rodar_mecanico, daemon=True).start()
                 elif texto.startswith("/status") or texto.startswith("/ping"):
                     est = carregar_estado_dia()
                     agora = agora_brt().strftime("%d/%m %H:%M BRT")
