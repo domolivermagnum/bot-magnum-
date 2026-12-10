@@ -15,24 +15,34 @@ import requests
 from bs4 import BeautifulSoup
 
 # ==============================================================================
-# CONFIGURAÇÕES GERAIS E SEGURANÇA (TUDO VIA VARIÁVEIS DE AMBIENTE)
+# CONFIGURAÇÕES E VARIÁVEIS DE AMBIENTE (RENDER)
 # ==============================================================================
-TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN", "").strip()
-SCRAPER_API_KEY = os.getenv("SCRAPER_API_KEY", "").strip()
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+def _env(nome: str, padrao: str = "") -> str:
+    return os.getenv(nome, padrao).strip().strip('"').strip("'")
 
-CANAL_ID = os.getenv("CANAL_ID", "-1005729333678").strip()
-ADMIN_CHAT_ID = os.getenv("ADMIN_CHAT_ID", "1602279196").strip()
-AMAZON_TAG = os.getenv("AMAZON_TAG", "domoliver7-20").strip()
-LOJA_MECANICO_ID = os.getenv("LOJA_MECANICO_ID", "JGiUTfgEWyeGBD3x3GMujw==").strip()
 
-PORT = int(os.getenv("PORT", "10000"))
-TICKET_MINIMO = float(os.getenv("TICKET_MINIMO", "59.0"))
-TICKET_CURVA_A = float(os.getenv("TICKET_CURVA_A", "280.0"))
+TELEGRAM_TOKEN = _env("TELEGRAM_TOKEN")
+SCRAPER_API_KEY = _env("SCRAPER_API_KEY")
+GEMINI_API_KEY = _env("GEMINI_API_KEY")
+
+CANAL_ID = _env("CANAL_ID", "-1005729333678")
+ADMIN_CHAT_ID = _env("ADMIN_CHAT_ID", "1602279196")
+
+AMAZON_TAG = _env("AMAZON_TAG", "domoliver7-20")
+LOJA_MECANICO_RAW = _env("LOJA_MECANICO_ID", "JGiUTfgEWyeGBD3x3GMujw==")
+MAGALU_LOJA = _env("MAGALU_LOJA", "magazinein_33035")
+MELI_AFFILIATE = _env("MELI_AFFILIATE", "matt_word=adrianomotosdeoliveira&matt_tool=50876663")
+SHOPEE_AFFILIATE_ID = _env("SHOPEE_AFFILIATE_ID", "18325650199")
+
+PORT = int(_env("PORT", "10000") or "10000")
+TICKET_MINIMO = float(_env("TICKET_MINIMO", "59.0") or "59.0")
+TICKET_CURVA_A = float(_env("TICKET_CURVA_A", "280.0") or "280.0")
 PISO_PRECO_INTERNO = 40.0
 
-# Grade oficial (Horário de Brasília): 07h, 10h, 12h, 15h, 18h, 20h
+# Grade Pública (BRT): 07h, 10h, 12h, 15h, 18h (Loja do Mecânico), 20h
 HORARIOS_POSTAGEM = [7, 10, 12, 15, 18, 20]
+HORA_LOJA_MECANICO = 18
+HORA_RADAR_PRIVADO = 9
 HORARIOS_COMUNIDADE = {
     7: "manha",
     12: "tarde",
@@ -43,7 +53,7 @@ HORA_SILENCIO_BRT = 22  # Silêncio total das 22:00 às 06:59 BRT
 
 SLOTS_DIA_PATH = "/tmp/magnum_slots_dia.json"
 HISTORICO_PATH = "/tmp/magnum_historico.json"
-MAX_HISTORICO = 90
+MAX_HISTORICO = 100
 
 USER_AGENTS = [
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
@@ -52,7 +62,7 @@ USER_AGENTS = [
 ]
 
 # ==============================================================================
-# CURADORIA DE 5 DIVISÕES + FONTES AMAZON & LOJA DO MECÂNICO
+# CURADORIA DE 5 DIVISÕES
 # ==============================================================================
 DIVISOES = [
     {
@@ -69,7 +79,6 @@ DIVISOES = [
             "https://www.amazon.com.br/gp/bestsellers/appliances",
             "https://www.amazon.com.br/gp/bestsellers/home",
         ],
-        "termos_mecanico": ["aspirador de po", "lavadora alta pressao", "extensao eletrica"],
     },
     {
         "nome": "Tech & Casa Inteligente",
@@ -77,14 +86,13 @@ DIVISOES = [
         "amazon_urls": [
             "https://www.amazon.com.br/s?k=camera+seguranca+wifi+intelbras+tp+link&s=exact-aware-popularity-rank",
             "https://www.amazon.com.br/s?k=fone+bluetooth+jbl+qcy+xiaomi&s=exact-aware-popularity-rank",
-            "https://www.amazon.com.br/s?k=smartwatch+xiaomi+amazfit+relógio&s=exact-aware-popularity-rank",
+            "https://www.amazon.com.br/s?k=smartwatch+xiaomi+amazfit+relogio&s=exact-aware-popularity-rank",
             "https://www.amazon.com.br/s?k=carregador+portatil+power+bank+anker+baseus&s=exact-aware-popularity-rank",
             "https://www.amazon.com.br/s?k=lampada+smart+tomada+inteligente+alexa&s=exact-aware-popularity-rank",
             "https://www.amazon.com.br/s?k=mouse+teclado+sem+fio+logitech&s=exact-aware-popularity-rank",
             "https://www.amazon.com.br/gp/bestsellers/electronics",
             "https://www.amazon.com.br/gp/bestsellers/computers",
         ],
-        "termos_mecanico": ["camera seguranca", "nobreak", "multimetro digital"],
     },
     {
         "nome": "Ferramentas & Garagem",
@@ -100,11 +108,13 @@ DIVISOES = [
         ],
         "termos_mecanico": [
             "parafusadeira",
-            "nivel laser",
-            "multimetro",
             "jogo de soquetes",
             "chave catraca",
+            "nivel laser",
+            "multimetro",
             "esmerilhadeira",
+            "macaco hidraulico",
+            "lavadora de alta pressao",
         ],
     },
     {
@@ -120,7 +130,6 @@ DIVISOES = [
             "https://www.amazon.com.br/gp/bestsellers/beauty",
             "https://www.amazon.com.br/gp/bestsellers/sports",
         ],
-        "termos_mecanico": ["lanterna tatica", "bota seguranca"],
     },
     {
         "nome": "Utilidades & Campeões",
@@ -134,8 +143,14 @@ DIVISOES = [
             "https://www.amazon.com.br/gp/bestsellers/furniture",
             "https://www.amazon.com.br/gp/bestsellers/pet-supplies",
         ],
-        "termos_mecanico": ["maleta ferramentas", "caixa organizadora", "compressor ar"],
     },
+]
+
+ESTRATEGIAS_PERSUASAO_OFERTA = [
+    "Dor e Alívio Prático: foque em um incômodo real do dia a dia que este produto resolve na hora, com leve humor humano.",
+    "Ancoragem de Valor: destaque como o custo-benefício pelo preço atual compensa muito pela utilidade e durabilidade.",
+    "Ganho Imediato de Tempo/Conforto: faça a pessoa visualizar usando o item em casa ou no trabalho já nesta semana.",
+    "Quebra de Objeção e Segurança: destaque compra segura em loja oficial com preço abaixo do habitual, sem prometer milagre.",
 ]
 
 CLIMA_DIA_SEMANA = {
@@ -150,44 +165,43 @@ CLIMA_DIA_SEMANA = {
 
 TEMAS_COMUNIDADE = {
     "manha": [
-        "Bom dia com gratidão sincera a quem já acompanha o canal e pedido direto para compartilhar nossas ofertas com 2 amigos no café da manhã.",
-        "Bom dia prático e estoico: agradecer quem confia na nossa curadoria de lojas oficiais e pedir ajuda para o canal alcançar mais pessoas hoje.",
-        "Bom dia para quem já está de pé na correria: obrigado por fazer parte do Achados Magnum desde cedo e pedido cara de pau para encaminhar o canal para quem odeia pagar caro.",
-        "Bom dia leve: lembrar que economia de verdade se constrói nos detalhes, agradecer cada seguidor e pedir uma força indicando o canal.",
+        "Bom dia com gratidão a quem está na base inicial do canal; mostre que indicar uma oferta boa ajuda o amigo a economizar dinheiro real também.",
+        "Bom dia prático e estoico: agradecer quem confia na curadoria de lojas oficiais e pedir na cara de pau para encaminhar o canal pra 2 pessoas no café.",
+        "Bom dia para quem acorda cedo: valorizar quem acompanha desde o começo e pedir uma força enviando nossas ofertas pra quem odeia pagar caro.",
+        "Bom dia leve: lembrar que economia de verdade se faz comprando certo na hora certa, agradecer e convocar a turma a indicar o canal.",
     ],
     "tarde": [
-        "Boa tarde na pausa do almoço: agradecimento forte pela confiança no canal e pedido cara de pau para mandar uma oferta boa no grupo da família ou do trabalho.",
-        "Meio-dia abençoado: agradecer quem já compra com segurança pelos nossos links oficiais (Amazon e grandes lojas) e convocar a turma para trazer mais gente pro canal.",
-        "Boa tarde com transparência: lembrar que ninguém paga nada a mais pelos links e agradecer quem compartilha o Achados Magnum para ele crescer rápido.",
-        "Intervalo do almoço: obrigado a quem acompanha todo dia; se algum achado já te ajudou ou chamou atenção, indica o canal para 2 conhecidos hoje.",
+        "Boa tarde no almoço: agradecimento forte pela confiança no canal e pedido direto para mandar o canal no grupo da família para todo mundo pagar menos.",
+        "Meio-dia abençoado: reforçar que todos os links são oficiais sem custo extra no preço e pedir uma força compartilhando hoje.",
+        "Boa tarde com transparência: quem compartilha ajuda alguém próximo a fugir de preço cheio e ainda fortalece nosso canal gratuito.",
+        "Pausa do almoço: obrigado por estar aqui; se alguma oferta já chamou sua atenção, indica o canal para 2 colegas de trabalho hoje.",
     ],
     "noite": [
-        "Boa noite antes do descanso: gratidão por mais um dia juntos, lembrando que às 22h o canal entra em silêncio total e pedindo uma força para compartilhar antes de dormir.",
-        "Boa noite para quem está encerrando o expediente: obrigado por estar aqui desde o começo e pedido direto para mandar o canal para quem gosta de pagar menos de verdade.",
-        "Boa noite tranquila: agradecer a presença de cada pessoa no Achados Magnum e pedir com humildade aquela compartilhada no fim do dia para fortalecer o projeto.",
-        "Fechando o dia com respeito ao seu sono (silêncio das 22h às 07h): obrigado por acompanhar os 6 achados de hoje e ajuda a gente a crescer indicando o canal!",
+        "Boa noite antes do descanso: gratidão por mais um dia juntos, lembrando o silêncio às 22h e pedindo aquela força indicando o canal antes de dormir.",
+        "Boa noite para quem fechou o expediente: agradecer pela presença e pedir na cara de pau para encaminhar o canal para quem gosta de achado bom.",
+        "Boa noite tranquila: lembrar que economizar dinheiro sobra para o que importa na família, agradecer e pedir uma indicação hoje à noite.",
+        "Encerrando com respeito ao seu sono (silêncio das 22h às 07h): obrigado por acompanhar os achados de hoje e ajuda o canal a crescer compartilhando!",
     ],
 }
 
 FALLBACKS_COMUNIDADE = {
     "manha": [
-        "☀️ Bom dia, turma!\n\nObrigado de verdade a cada pessoa que já acompanha o Achados Magnum. Pedido cara de pau de hoje: se alguma oferta aqui te ajudar a economizar, manda nosso canal para 2 amigos ou pra família!",
-        "☀️ Bom dia e ótima jornada hoje!\n\nGratidão a quem confia no nosso garimpo diário de lojas oficiais. Quer dar uma força pro canal crescer rápido? Encaminha um achado de hoje pra quem gosta de pagar barato!",
-        "☀️ Bom dia para quem acorda cedo!\n\nMuito obrigado pela presença aqui no canal. Todos os links são 100% de lojas oficiais sem custo extra — compartilha o Achados Magnum e ajuda mais gente a economizar!",
+        "☀️ Bom dia, turma!\n\nObrigado de verdade a cada pessoa que constrói o Achados Magnum com a gente desde o começo. Pedido cara de pau de hoje: encaminha o canal para 2 amigos — você ajuda a gente a crescer e ainda salva o bolso deles!",
+        "☀️ Bom dia e ótima jornada hoje!\n\nGratidão a quem confia no nosso garimpo diário de lojas oficiais. Quer dar aquela força para o canal decolar? Manda uma oferta de hoje para quem não gosta de rasgar dinheiro!",
+        "☀️ Bom dia para quem acorda cedo!\n\nMuito obrigado pela confiança no canal. Aqui você não paga nada a mais pelos links oficiais — compartilha o Achados Magnum com a família e vamos economizar juntos!",
     ],
     "tarde": [
-        "🌤️ Boa tarde na pausa do almoço!\n\nPassando só para agradecer quem acompanha o canal todos os dias. Dá aquela força cara de pau: compartilha uma oferta boa de hoje no grupo da família ou do trabalho!",
-        "🌤️ Boa tarde, pessoal!\n\nObrigado pela confiança de sempre aqui no Achados Magnum. Se você curte receber só oferta filtrada de verdade, indica nosso canal para 2 pessoas hoje!",
-        "🌤️ Ótimo almoço e boa tarde!\n\nGratidão a cada membro que fortalece este canal desde o início. Encaminhar uma oferta para um amigo ajuda demais o nosso trabalho a continuar firme!",
+        "🌤️ Boa tarde na pausa do almoço!\n\nPassando para agradecer quem acompanha o canal todos os dias. Dá uma força cara de pau: joga uma oferta boa de hoje no grupo da família ou do trabalho — alguém lá com certeza precisa pagar mais barato!",
+        "🌤️ Boa tarde, pessoal!\n\nObrigado pela confiança de sempre aqui no Achados Magnum. Se você curte receber só oferta filtrada e de loja segura, indica nosso canal para 2 pessoas hoje!",
+        "🌤️ Ótimo almoço e boa tarde!\n\nGratidão a cada membro que fortalece este canal. Encaminhar um achado para um amigo ajuda demais nosso trabalho gratuito a continuar no ar!",
     ],
     "noite": [
-        "🌙 Boa noite, pessoal!\n\nObrigado por fechar mais um dia aqui no Achados Magnum. Lembrando que às 22h entramos em silêncio total até as 07h. Antes de descansar, dá aquela força indicando o canal pra quem merece economizar!",
-        "🌙 Boa noite e bom descanso!\n\nGratidão por acompanhar os achados de hoje. Se o canal já te ajudou com alguma boa oportunidade, compartilha com mais alguém para crescermos juntos!",
-        "🌙 Encerrando a noite com gratidão!\n\nObrigado a todo mundo que acompanha o Achados Magnum (às 22h desligamos as notificações para respeitar seu sono). Indica o canal pra 2 amigos e amanhã às 07h estamos de volta!",
+        "🌙 Boa noite, pessoal!\n\nObrigado por fechar mais um dia com o Achados Magnum. Lembrando que às 22h entramos em silêncio total até as 07h. Antes de descansar, dá aquela força indicando o canal para quem merece economizar!",
+        "🌙 Boa noite e bom descanso!\n\nGratidão por acompanhar os achados de hoje. Quando você compartilha o canal, ajuda mais gente a comprar em loja oficial pagando bem menos!",
+        "🌙 Encerrando a noite com gratidão!\n\nObrigado a todo mundo que acompanha o Achados Magnum (às 22h desligamos os envios para respeitar seu sono). Indica o canal pra 2 amigos e amanhã às 07h estamos de volta!",
     ],
 }
 
-# Seed baseada no relógio evita resetar no índice 0 quando o Render reinicia
 _boot_seed = int(time.time() // 1800)
 _ciclo_contador = _boot_seed
 _fonte_cursor = _boot_seed * 3
@@ -195,7 +209,7 @@ _lock_execucao = threading.Lock()
 
 
 # ==============================================================================
-# UTILITÁRIOS DE TEMPO, ARQUIVOS E FORMATAÇÃO
+# UTILITÁRIOS GERAIS
 # ==============================================================================
 def agora_brt() -> datetime:
     try:
@@ -235,6 +249,7 @@ def carregar_estado_dia() -> dict:
             "slots_oferta": [],
             "slots_comunidade": [],
             "pauta_video_enviada": False,
+            "radar_privado_enviado": False,
         }
         salvar_json(SLOTS_DIA_PATH, estado)
     return estado
@@ -249,15 +264,13 @@ def normalizar_titulo_chave(titulo: str) -> str:
         txt,
     )
     txt = re.sub(r"[^a-z0-9\s]", " ", txt)
-    palavras = [p for p in txt.split() if len(p) > 2][:7]
-    return " ".join(palavras)
+    return " ".join([p for p in txt.split() if len(p) > 2][:7])
 
 
 def prefixo_produto(titulo: str) -> str:
     txt = re.sub(r"[^a-zA-Z0-9\s]", " ", titulo.lower()).split()
     ignorar = {"kit", "jogo", "conjunto", "combo", "novo", "nova", "super"}
-    uteis = [p for p in txt if len(p) > 2 and p not in ignorar]
-    return " ".join(uteis[:2])
+    return " ".join([p for p in txt if len(p) > 2 and p not in ignorar][:2])
 
 
 def formatar_brl(valor: float) -> str:
@@ -276,6 +289,61 @@ def extrair_primeiro_preco_brl(texto: str) -> float | None:
         return val if val >= PISO_PRECO_INTERNO else None
     except ValueError:
         return None
+
+
+def _extrair_imagem_valida(el) -> str:
+    if not el:
+        return ""
+    for attr in ("data-src", "src"):
+        val = (el.get(attr) or "").strip()
+        if val.startswith("//"):
+            val = "https:" + val
+        if val.startswith("http") and "base64" not in val:
+            return val
+    return ""
+
+
+def extrair_id_mecanico() -> str:
+    m = re.search(r"/parceiro/([^/?]+)", LOJA_MECANICO_RAW)
+    if m:
+        return m.group(1)
+    return LOJA_MECANICO_RAW
+
+
+def montar_link_mecanico(url_produto: str) -> str:
+    url_limpa = url_produto.split("?")[0]
+    if "?" in LOJA_MECANICO_RAW:
+        query_parceiro = LOJA_MECANICO_RAW.split("?", 1)[1]
+        return f"{url_limpa}?{query_parceiro}"
+    parceiro_id = extrair_id_mecanico()
+    return f"{url_limpa}?utm_campaign=afiliado-{parceiro_id}&utm_source=afiliado&utm_medium=site"
+
+
+def montar_link_meli(url_produto: str) -> str:
+    url_limpa = url_produto.split("#")[0].split("?")[0]
+    if not MELI_AFFILIATE:
+        return url_limpa
+    return f"{url_limpa}?{MELI_AFFILIATE}"
+
+
+def montar_link_magalu(url_produto: str) -> str:
+    url_limpa = url_produto.split("?")[0]
+    if "magazinevoce.com.br" in url_limpa:
+        return url_limpa
+    m = re.search(r"magazineluiza\.com\.br(/.+)", url_limpa)
+    if m and MAGALU_LOJA:
+        return f"https://www.magazinevoce.com.br/{MAGALU_LOJA}{m.group(1)}"
+    return url_limpa
+
+
+def montar_link_shopee(url_produto: str) -> str:
+    url_limpa = url_produto.split("?")[0]
+    if not SHOPEE_AFFILIATE_ID:
+        return url_limpa
+    return (
+        f"https://s.shopee.com.br/an_redir?origin_link={quote(url_limpa, safe='')}"
+        f"&affiliate_id={SHOPEE_AFFILIATE_ID}&sub_id=magnum"
+    )
 
 
 # ==============================================================================
@@ -326,7 +394,7 @@ def registrar_no_historico(produto: dict):
 
 
 # ==============================================================================
-# RASPAGEM ROBUSTA (AMAZON + LOJA DO MECÂNICO)
+# RASPAGEM DAS LOJAS
 # ==============================================================================
 def buscar_html(url: str, render_js: bool = False) -> str:
     headers = {
@@ -343,20 +411,21 @@ def buscar_html(url: str, render_js: bool = False) -> str:
             }
             if render_js:
                 params["render"] = "true"
-            resp = requests.get("https://api.scraperapi.com", params=params, timeout=30)
+            resp = requests.get("https://api.scraperapi.com", params=params, timeout=40 if render_js else 30)
             if resp.status_code == 200 and len(resp.text) > 1500:
                 return resp.text
-            print(f"[SCRAPERAPI] Status {resp.status_code} para {url[:60]}")
+            print(f"[SCRAPERAPI] Status {resp.status_code} (render={render_js}) para {url[:60]}")
         except Exception as e:
             print(f"[SCRAPERAPI] Erro: {e}")
 
-    try:
-        resp = requests.get(url, headers=headers, timeout=20)
-        if resp.status_code == 200:
-            return resp.text
-        print(f"[HTTP] Status {resp.status_code} para {url[:60]}")
-    except Exception as e:
-        print(f"[HTTP] Erro: {e}")
+    if not render_js:
+        try:
+            resp = requests.get(url, headers=headers, timeout=20)
+            if resp.status_code == 200:
+                return resp.text
+            print(f"[HTTP] Status {resp.status_code} para {url[:60]}")
+        except Exception as e:
+            print(f"[HTTP] Erro: {e}")
 
     return ""
 
@@ -383,10 +452,8 @@ def _extrair_titulo_card_amazon(card) -> str:
 
 
 def _extrair_link_e_asin_amazon(card) -> tuple[str, str]:
-    links = card.select("a[href*='/dp/']")
-    for a in links:
-        href = a.get("href", "")
-        m = re.search(r"/dp/([A-Z0-9]{10})", href)
+    for a in card.select("a[href*='/dp/']"):
+        m = re.search(r"/dp/([A-Z0-9]{10})", a.get("href", ""))
         if m:
             asin = m.group(1)
             return asin, f"https://www.amazon.com.br/dp/{asin}?tag={AMAZON_TAG}&psc=1"
@@ -456,10 +523,7 @@ def raspar_url_amazon(url: str, divisao: dict) -> list[dict]:
                 desconto = 0
                 preco_antigo = None
 
-        img_el = card.select_one("img.s-image, img")
-        img_url = ""
-        if img_el:
-            img_url = img_el.get("src") or img_el.get("data-src") or ""
+        img_url = _extrair_imagem_valida(card.select_one("img.s-image, img"))
 
         score = 10 + min(desconto, 50)
         if TICKET_MINIMO <= preco_atual <= TICKET_CURVA_A:
@@ -491,17 +555,26 @@ def raspar_url_amazon(url: str, divisao: dict) -> list[dict]:
     return resultados
 
 
-def raspar_loja_mecanico(termo: str, divisao: dict) -> list[dict]:
-    url = f"https://www.lojadomecanico.com.br/busca?q={quote(termo)}"
-    html_txt = buscar_html(url)
-    if not html_txt:
+def raspar_loja_mecanico(termo: str, divisao: dict, usar_render: bool = True) -> list[dict]:
+    url = f"https://www.lojadomecanico.com.br/busca/{quote(termo)}"
+    html_txt = buscar_html(url, render_js=usar_render)
+    if not html_txt or "validate.perfdrive.com" in html_txt.lower():
+        print(f"[MECANICO] Radware/vazio para '{termo}' (render={usar_render})")
         return []
 
     soup = BeautifulSoup(html_txt, "html.parser")
     cards = soup.select("div.product-card, li.product-item, div.card-product, div[data-product-id]")
-    resultados = []
+    if not cards:
+        vistos = set()
+        cards = []
+        for a in soup.select("a[href*='/produto/']"):
+            pai = a.find_parent(["div", "li", "article"])
+            if pai and id(pai) not in vistos:
+                vistos.add(id(pai))
+                cards.append(pai)
 
-    for card in cards[:20]:
+    resultados = []
+    for card in cards[:25]:
         a_tag = card.select_one("a[href*='/produto/'], a[href]")
         if not a_tag:
             continue
@@ -510,11 +583,11 @@ def raspar_loja_mecanico(termo: str, divisao: dict) -> list[dict]:
             continue
 
         link_limpo = urljoin("https://www.lojadomecanico.com.br", href.split("?")[0])
-        sep = "&" if "?" in link_limpo else "?"
-        link_afiliado = f"{link_limpo}{sep}afiliado={quote(LOJA_MECANICO_ID, safe='=')}"
+        if "/produto/" not in link_limpo:
+            continue
 
         titulo_el = card.select_one("h2, h3, .product-name, .card-title")
-        titulo = " ".join((titulo_el.get_text(" ", strip=True) if titulo_el else a_tag.get("title", "")).split())
+        titulo = " ".join((titulo_el.get_text(" ", strip=True) if titulo_el else a_tag.get("title", "") or a_tag.get_text(" ", strip=True)).split())
         if len(titulo) < 12:
             continue
 
@@ -522,15 +595,9 @@ def raspar_loja_mecanico(termo: str, divisao: dict) -> list[dict]:
         if preco_atual is None or preco_atual < TICKET_MINIMO:
             continue
 
-        img_el = card.select_one("img")
-        img_url = ""
-        if img_el:
-            img_url = img_el.get("data-src") or img_el.get("src") or ""
-            if img_url.startswith("//"):
-                img_url = "https:" + img_url
-
+        img_url = _extrair_imagem_valida(card.select_one("img"))
         chave_id = hashlib.md5(link_limpo.encode("utf-8")).hexdigest()[:10]
-        score = 15 + (15 if preco_atual <= TICKET_CURVA_A else 5)
+        score = 20 + (15 if preco_atual <= TICKET_CURVA_A else 5)
 
         resultados.append(
             {
@@ -542,7 +609,7 @@ def raspar_loja_mecanico(termo: str, divisao: dict) -> list[dict]:
                 "preco": preco_atual,
                 "preco_antigo": None,
                 "desconto": 0,
-                "link": link_afiliado,
+                "link": montar_link_mecanico(link_limpo),
                 "imagem": img_url,
                 "score": score,
             }
@@ -552,26 +619,33 @@ def raspar_loja_mecanico(termo: str, divisao: dict) -> list[dict]:
     return resultados
 
 
-def garimpar_oferta_campea() -> dict | None:
+def garimpar_oferta_campea(priorizar_mecanico: bool = False) -> dict | None:
     global _ciclo_contador, _fonte_cursor
     hist = carregar_historico()
     candidatos = []
 
+    if priorizar_mecanico:
+        div_ferr = DIVISOES[2]
+        termos = div_ferr.get("termos_mecanico", ["parafusadeira"])
+        termo_1 = termos[_fonte_cursor % len(termos)]
+        itens_mec = raspar_loja_mecanico(termo_1, div_ferr, usar_render=True)
+        filtrados_mec = [p for p in itens_mec if not produto_ja_postado(p, hist)]
+        if filtrados_mec:
+            filtrados_mec.sort(key=lambda x: x["score"], reverse=True)
+            _fonte_cursor += 1
+            return random.choice(filtrados_mec[:3])
+        print("[OFERTA] Loja do Mecânico indisponível/bloqueada nesta tentativa; caindo para Amazon.")
+
     for tentativa in range(len(DIVISOES)):
         idx_div = (_ciclo_contador + tentativa) % len(DIVISOES)
         divisao = DIVISOES[idx_div]
-
         urls_amz = divisao["amazon_urls"]
         idx_url = (_fonte_cursor + tentativa) % len(urls_amz)
-        itens = raspar_url_amazon(urls_amz[idx_url], divisao)
 
+        itens = raspar_url_amazon(urls_amz[idx_url], divisao)
         if not itens:
             idx_alt = (idx_url + 1) % len(urls_amz)
             itens = raspar_url_amazon(urls_amz[idx_alt], divisao)
-
-        if not itens and divisao.get("termos_mecanico"):
-            termo = divisao["termos_mecanico"][_fonte_cursor % len(divisao["termos_mecanico"])]
-            itens = raspar_loja_mecanico(termo, divisao)
 
         filtrados = [p for p in itens if not produto_ja_postado(p, hist)]
         if filtrados:
@@ -589,9 +663,189 @@ def garimpar_oferta_campea() -> dict | None:
 
 
 # ==============================================================================
-# COPYWRITING COM GEMINI + FALLBACKS VARIADOS POR DIA
+# RADAR PRIVADO (MERCADO LIVRE + MAGALU + SHOPEE -> CARDS NO PRIVADO)
 # ==============================================================================
-def chamar_gemini(prompt: str, max_tokens: int = 260) -> str:
+def raspar_mercado_livre_ofertas(termo: str = "") -> list[dict]:
+    url = "https://www.mercadolivre.com.br/ofertas"
+    if termo:
+        url = f"https://lista.mercadolivre.com.br/{quote(termo.replace(' ', '-'))}"
+
+    html_txt = buscar_html(url, render_js=False)
+    if not html_txt:
+        return []
+
+    soup = BeautifulSoup(html_txt, "html.parser")
+    cards = soup.select("div.promotion-item, li.ui-search-layout__item, div.poly-card, div.andes-card")
+    resultados = []
+
+    for card in cards[:25]:
+        a_tag = card.select_one(
+            "a.promotion-item__link-container, a.poly-component__title, a.ui-search-link, a[href*='mercadolivre.com.br']"
+        )
+        if not a_tag:
+            continue
+        href = a_tag.get("href", "").strip()
+        if "mercadolivre.com.br" not in href:
+            continue
+
+        tit_el = card.select_one(
+            "p.promotion-item__title, a.poly-component__title, h2.ui-search-item__title, h3.poly-component__title"
+        )
+        titulo = " ".join((tit_el.get_text(" ", strip=True) if tit_el else a_tag.get_text(" ", strip=True)).split())
+        if len(titulo) < 12:
+            continue
+
+        preco_atual = None
+        frac = card.select_one("span.andes-money-amount__fraction")
+        cents = card.select_one("span.andes-money-amount__cents")
+        if frac:
+            num_txt = frac.get_text(strip=True).replace(".", "")
+            cen_txt = cents.get_text(strip=True) if cents else "00"
+            try:
+                val = float(f"{num_txt}.{cen_txt}")
+                if val >= TICKET_MINIMO:
+                    preco_atual = val
+            except ValueError:
+                pass
+        if preco_atual is None:
+            preco_atual = extrair_primeiro_preco_brl(card.get_text(" ", strip=True))
+        if preco_atual is None or preco_atual < TICKET_MINIMO:
+            continue
+
+        preco_antigo = None
+        antigo_el = card.select_one("s.andes-money-amount, span.promotion-item__oldprice")
+        if antigo_el:
+            preco_antigo = extrair_primeiro_preco_brl(antigo_el.get_text(" ", strip=True))
+        desconto = 0
+        if preco_antigo and preco_antigo > preco_atual:
+            desconto = round((1 - (preco_atual / preco_antigo)) * 100)
+            if not (5 <= desconto <= 85):
+                desconto = 0
+                preco_antigo = None
+
+        img_url = _extrair_imagem_valida(card.select_one("img.promotion-item__img, img.poly-component__picture, img"))
+
+        resultados.append(
+            {
+                "loja": "Mercado Livre",
+                "divisao": "Radar Privado",
+                "emoji": "🤝",
+                "titulo": titulo[:140],
+                "asin": f"ML_{hashlib.md5(href.encode('utf-8')).hexdigest()[:10]}",
+                "preco": preco_atual,
+                "preco_antigo": preco_antigo,
+                "desconto": desconto,
+                "link": montar_link_meli(href),
+                "imagem": img_url,
+            }
+        )
+
+    print(f"[MELI] cards={len(cards)} | validas={len(resultados)}")
+    return resultados
+
+
+def raspar_magalu_ofertas(termo: str = "ofertas") -> list[dict]:
+    base_loja = f"https://www.magazinevoce.com.br/{MAGALU_LOJA}/busca/{quote(termo)}/"
+    html_txt = buscar_html(base_loja, render_js=False)
+    if not html_txt or len(html_txt) < 3000:
+        html_txt = buscar_html(f"https://www.magazineluiza.com.br/busca/{quote(termo)}/", render_js=True)
+    if not html_txt:
+        return []
+
+    soup = BeautifulSoup(html_txt, "html.parser")
+    cards = soup.select("a[data-testid='product-card-container'], li[data-testid='product-card'], div[data-testid='product-card']")
+    resultados = []
+
+    for card in cards[:20]:
+        a_tag = card if card.name == "a" else card.select_one("a[href]")
+        if not a_tag:
+            continue
+        href = a_tag.get("href", "").strip()
+        if "/p/" not in href:
+            continue
+
+        url_abs = urljoin("https://www.magazineluiza.com.br", href)
+        tit_el = card.select_one("[data-testid='product-title'], h2, h3")
+        titulo = " ".join((tit_el.get_text(" ", strip=True) if tit_el else "").split())
+        if len(titulo) < 12:
+            continue
+
+        preco_el = card.select_one("[data-testid='price-value']")
+        preco_atual = extrair_primeiro_preco_brl(
+            preco_el.get_text(" ", strip=True) if preco_el else card.get_text(" ", strip=True)
+        )
+        if preco_atual is None or preco_atual < TICKET_MINIMO:
+            continue
+
+        img_url = _extrair_imagem_valida(card.select_one("img[data-testid='image'], img"))
+
+        resultados.append(
+            {
+                "loja": "Magalu (Parceiro)",
+                "divisao": "Radar Privado",
+                "emoji": "💙",
+                "titulo": titulo[:140],
+                "asin": f"MG_{hashlib.md5(url_abs.encode('utf-8')).hexdigest()[:10]}",
+                "preco": preco_atual,
+                "preco_antigo": None,
+                "desconto": 0,
+                "link": montar_link_magalu(url_abs),
+                "imagem": img_url,
+            }
+        )
+
+    print(f"[MAGALU] cards={len(cards)} | validas={len(resultados)}")
+    return resultados
+
+
+def raspar_shopee_privado(termo: str = "parafusadeira") -> list[dict]:
+    if not SHOPEE_AFFILIATE_ID:
+        return []
+    url = f"https://shopee.com.br/search?keyword={quote(termo)}"
+    html_txt = buscar_html(url, render_js=True)
+    if not html_txt or "login" in html_txt[:2000].lower():
+        print("[SHOPEE] Bloqueio/Login no scraping sem API oficial.")
+        return []
+
+    soup = BeautifulSoup(html_txt, "html.parser")
+    resultados = []
+    for a in soup.select("a[href*='-i.']")[:20]:
+        href = a.get("href", "").strip()
+        if not re.search(r"-i\.\d+\.\d+", href):
+            continue
+        url_abs = urljoin("https://shopee.com.br", href.split("?")[0])
+        texto = " ".join(a.get_text(" ", strip=True).split())
+        preco = extrair_primeiro_preco_brl(texto)
+        if not preco or preco < TICKET_MINIMO:
+            continue
+        titulo = re.sub(r"R\$.*", "", texto).strip()[:140]
+        if len(titulo) < 10:
+            continue
+        img_url = _extrair_imagem_valida(a.select_one("img"))
+
+        resultados.append(
+            {
+                "loja": "Shopee",
+                "divisao": "Radar Privado",
+                "emoji": "🧡",
+                "titulo": titulo,
+                "asin": f"SH_{hashlib.md5(url_abs.encode('utf-8')).hexdigest()[:10]}",
+                "preco": preco,
+                "preco_antigo": None,
+                "desconto": 0,
+                "link": montar_link_shopee(url_abs),
+                "imagem": img_url,
+            }
+        )
+
+    print(f"[SHOPEE] validas={len(resultados)}")
+    return resultados
+
+
+# ==============================================================================
+# COPYWRITING PERSUASIVO (ÉTICO E DIRETO) COM GEMINI + FALLBACKS
+# ==============================================================================
+def chamar_gemini(prompt: str, max_tokens: int = 280) -> str:
     if not GEMINI_API_KEY:
         return ""
     url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={GEMINI_API_KEY}"
@@ -614,18 +868,30 @@ def chamar_gemini(prompt: str, max_tokens: int = 260) -> str:
 
 
 def gerar_gancho_oferta(produto: dict) -> str:
+    estrategia = random.choice(ESTRATEGIAS_PERSUASAO_OFERTA)
     prompt = (
-        "Escreva APENAS 1 frase curta em português do Brasil (máximo 18 palavras), com humor leve, humano e direto ao ponto, "
-        "sem exageros, sem hashtags e sem citar Telegram ou WhatsApp, para apresentar este produto em promoção:\n"
+        "Você é um copywriter de conversão brasileiro direto ao ponto. "
+        "Escreva 1 a 2 frases curtas (máximo 24 palavras no total) para fazer o leitor desejar clicar e comprar este produto.\n"
+        "REGRAS:\n"
+        "- Sem mentiras, sem 'últimas unidades' falso, sem hashtags, sem citar Telegram ou WhatsApp.\n"
+        "- Linguagem popular, natural, persuasiva e com leve humor humano.\n"
+        f"- Técnica obrigatória desta oferta: {estrategia}\n"
         f"Produto: {produto['titulo']}\n"
+        f"Loja oficial: {produto['loja']}\n"
         f"Preço: {formatar_brl(produto['preco'])}\n"
-        f"Desconto: {produto['desconto']}%"
+        f"Desconto: {produto.get('desconto', 0)}%"
     )
-    txt = chamar_gemini(prompt, max_tokens=90)
+    txt = chamar_gemini(prompt, max_tokens=110)
     if txt:
-        txt = txt.replace('"', "").replace("*", "").strip()
-        return txt[:180]
-    return "Achado de respeito para facilitar a rotina sem esvaziar o bolso."
+        return txt.replace('"', "").replace("*", "").strip()[:210]
+
+    fallbacks = [
+        "Resolve um problema chato do dia a dia de vez — e por esse valor em loja oficial é difícil deixar passar.",
+        "Qualidade que se paga rápido no uso diário, sem surpresa no frete e direto na loja oficial.",
+        "Daquelas compras práticas que você usa toda semana e agradece por não ter pagado preço cheio.",
+        "Custo-benefício difícil de bater hoje: item muito bem avaliado saindo com condição especial na loja oficial.",
+    ]
+    return random.choice(fallbacks)
 
 
 def gerar_mensagem_comunidade(periodo: str) -> str:
@@ -634,14 +900,14 @@ def gerar_mensagem_comunidade(periodo: str) -> str:
     tema = random.choice(TEMAS_COMUNIDADE[periodo])
 
     prompt = (
-        "Você escreve para o CANAL de ofertas 'Achados Magnum'. Escreva uma mensagem INÉDITA e curta em português do Brasil "
+        "Você escreve para o CANAL de ofertas 'Achados Magnum'. Escreva uma mensagem INÉDITA, persuasiva e curta em português do Brasil "
         "(máximo 4 linhas curtas, tom humano, humilde, estoico e cara de pau do bem).\n"
         "REGRAS OBRIGATÓRIAS:\n"
         "1. Comece com a saudação exata do horário (Bom dia / Boa tarde / Boa noite) adaptada ao clima do dia.\n"
-        "2. Agradeça sinceramente a quem já acompanha o canal.\n"
-        "3. Peça na cara de pau para encaminharem as ofertas de hoje para amigos, família ou grupo do trabalho para o CANAL crescer.\n"
+        "2. Use pertencimento (quem está aqui ajuda a construir o canal) + agradecimento sincero.\n"
+        "3. Peça na cara de pau para encaminharem as ofertas de hoje para amigos ou família — lembrando que isso também ajuda o amigo a economizar dinheiro real.\n"
         "4. Refira-se ao Achados Magnum SEMPRE como 'canal' (NUNCA chame o Achados Magnum de 'grupo').\n"
-        "5. NÃO cite os nomes 'Telegram' nem 'WhatsApp' no texto (para funcionar limpo nos dois lugares).\n"
+        "5. NÃO cite os nomes 'Telegram' nem 'WhatsApp' no texto.\n"
         f"Clima de hoje ({hoje.strftime('%d/%m')}): {clima}\n"
         f"Ângulo deste disparo: {tema}"
     )
@@ -655,27 +921,27 @@ def gerar_mensagem_comunidade(periodo: str) -> str:
 
 def gerar_pauta_video_15s(produto: dict) -> str:
     prompt = (
-        "Crie um roteiro cronometrado de EXATAMENTE 15 segundos para gravar um vídeo curto (Reels/TikTok/Shorts) "
-        "apresentando o produto abaixo, com linguagem popular e forte:\n"
+        "Crie um roteiro persuasivo cronometrado de EXATAMENTE 15 segundos para vídeo curto (Reels/TikTok/Shorts), "
+        "feito para travar o dedo nos 3 primeiros segundos e gerar clique:\n"
         f"Produto: {produto['titulo']}\n"
-        f"Preço: {formatar_brl(produto['preco'])}\n"
+        f"Preço: {formatar_brl(produto['preco'])} ({produto['loja']})\n"
         "Formato obrigatório:\n"
-        "0-3s (Gancho): ...\n"
-        "3-10s (Benefício real): ...\n"
-        "10-15s (Chamada para o link na bio e canal): ..."
+        "0-3s (Gancho forte de atenção/dor ou choque de preço): ...\n"
+        "3-10s (Benefício concreto + segurança de loja oficial): ...\n"
+        "10-15s (CTA direto pro link na bio e comentário fixado): ..."
     )
-    roteiro = chamar_gemini(prompt, max_tokens=220)
+    roteiro = chamar_gemini(prompt, max_tokens=240)
     if not roteiro or len(roteiro) < 30:
         roteiro = (
-            f"0-3s (Gancho): Para de pagar caro nisso aqui — olha o preço que caiu hoje!\n"
-            f"3-10s (Benefício real): {produto['titulo'][:70]} saindo por {formatar_brl(produto['preco'])}. Entrega rápida e loja oficial.\n"
-            f"10-15s (CTA): O link seguro já está no meu canal oficial na bio e nos comentários — entra antes que o estoque acabe!"
+            f"0-3s (Gancho): Você ainda paga caro nisso aqui? Olha o preço que caiu hoje!\n"
+            f"3-10s (Benefício): {produto['titulo'][:65]} saindo por {formatar_brl(produto['preco'])} direto na {produto['loja']}.\n"
+            f"10-15s (CTA): O link oficial já tá no meu canal na bio e no comentário fixado — corre antes que suba!"
         )
     return roteiro
 
 
 # ==============================================================================
-# ENVIO TELEGRAM (CANAL PÚBLICO + PRIVADO ADMIN)
+# ENVIO TELEGRAM UNIFICADO (CANAL PÚBLICO & PRIVADO ADMIN COM MESMO PADRÃO)
 # ==============================================================================
 def telegram_api(metodo: str, payload: dict) -> dict | None:
     if not TELEGRAM_TOKEN:
@@ -683,7 +949,7 @@ def telegram_api(metodo: str, payload: dict) -> dict | None:
         return None
     url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/{metodo}"
     try:
-        resp = requests.post(url, json=payload, timeout=25)
+        resp = requests.post(url, json=payload, timeout=30)
         data = resp.json()
         if not data.get("ok"):
             print(f"[TELEGRAM] Erro {metodo}: {data}")
@@ -723,7 +989,7 @@ def enviar_mensagem_comunidade_canal(periodo: str) -> bool:
     return res is not None
 
 
-def enviar_oferta_canal(produto: dict) -> bool:
+def enviar_card_oferta(chat_id: str, produto: dict) -> bool:
     gancho = gerar_gancho_oferta(produto)
     titulo_esc = html.escape(produto["titulo"])
     gancho_esc = html.escape(gancho)
@@ -742,8 +1008,8 @@ def enviar_oferta_canal(produto: dict) -> bool:
         f"{produto['emoji']} <b>{titulo_esc}</b>\n\n"
         f"{gancho_esc}\n\n"
         f"{bloco_preco}\n"
-        f"🏪 Loja: {loja_esc}\n\n"
-        f"👉 <a href=\"{produto['link']}\">VER OFERTA NA LOJA</a>\n\n"
+        f"🏪 Loja Oficial: {loja_esc}\n\n"
+        f"👉 <a href=\"{produto['link']}\">GARANTIR OFERTA NA LOJA</a>\n\n"
         f"🔥 <i>Achados Magnum — Oferta Verificada</i>"
     )
     if len(legenda) > 1020:
@@ -767,7 +1033,7 @@ def enviar_oferta_canal(produto: dict) -> bool:
         res = telegram_api(
             "sendPhoto",
             {
-                "chat_id": CANAL_ID,
+                "chat_id": chat_id,
                 "photo": produto["imagem"],
                 "caption": legenda,
                 "parse_mode": "HTML",
@@ -781,7 +1047,7 @@ def enviar_oferta_canal(produto: dict) -> bool:
     res = telegram_api(
         "sendMessage",
         {
-            "chat_id": CANAL_ID,
+            "chat_id": chat_id,
             "text": legenda,
             "parse_mode": "HTML",
             "disable_web_page_preview": False,
@@ -789,6 +1055,50 @@ def enviar_oferta_canal(produto: dict) -> bool:
         },
     )
     return res is not None
+
+
+def enviar_radar_privado() -> bool:
+    if not ADMIN_CHAT_ID:
+        return False
+
+    termo = random.choice(["parafusadeira", "air fryer", "fone bluetooth", "ferramentas", "smartwatch"])
+    telegram_api(
+        "sendMessage",
+        {
+            "chat_id": ADMIN_CHAT_ID,
+            "text": f"📡 <b>RADAR PRIVADO MAGNUM</b> (só pra você — termo: <i>{html.escape(termo)}</i>)\nEnviando os achados já montados no padrão do Telegram:",
+            "parse_mode": "HTML",
+        },
+    )
+
+    selecionados = []
+    ml = raspar_mercado_livre_ofertas("")
+    if ml:
+        selecionados.append(random.choice(ml[:4]))
+    mg = raspar_magalu_ofertas(termo)
+    if mg:
+        selecionados.append(random.choice(mg[:4]))
+    sh = raspar_shopee_privado(termo)
+    if sh:
+        selecionados.append(random.choice(sh[:4]))
+
+    enviados = 0
+    for item in selecionados:
+        if enviar_card_oferta(ADMIN_CHAT_ID, item):
+            enviados += 1
+            time.sleep(2)
+
+    if not sh:
+        telegram_api(
+            "sendMessage",
+            {
+                "chat_id": ADMIN_CHAT_ID,
+                "text": "ℹ️ <i>Shopee bloqueou raspagem sem login hoje. Quando você tiver a Shopee Affiliate Open API (App ID + Secret no CPF), ela entra em card automático aqui também.</i>",
+                "parse_mode": "HTML",
+            },
+        )
+
+    return enviados > 0
 
 
 def enviar_pauta_video_admin(produto: dict) -> bool:
@@ -799,7 +1109,7 @@ def enviar_pauta_video_admin(produto: dict) -> bool:
     preco_fmt = formatar_brl(produto["preco"])
     legenda_social = (
         f"Achado do dia por {preco_fmt}! O link seguro já está no canal oficial na bio e no comentário fixado. "
-        f"Corre que oferta boa acaba rápido! #achadinhos #ofertas #economizar"
+        f"Corre antes que o preço volte ao normal! #achadinhos #ofertas #economizar"
     )
 
     msg = (
@@ -807,7 +1117,7 @@ def enviar_pauta_video_admin(produto: dict) -> bool:
         f"📦 <b>Produto:</b> {html.escape(produto['titulo'])}\n"
         f"💰 <b>Preço:</b> {preco_fmt} ({html.escape(produto['loja'])})\n"
         f"🔗 <b>Link:</b> {produto['link']}\n\n"
-        f"🗣️ <b>ROTEIRO (15 SEGUNDOS):</b>\n"
+        f"🗣️ <b>ROTEIRO PERSUASIVO (15 SEGUNDOS):</b>\n"
         f"<pre>{html.escape(roteiro)}</pre>\n\n"
         f"📝 <b>LEGENDA PRONTA (1 TOQUE P/ COPIAR):</b>\n"
         f"<code>{html.escape(legenda_social)}</code>"
@@ -823,6 +1133,56 @@ def enviar_pauta_video_admin(produto: dict) -> bool:
         },
     )
     return res is not None
+
+
+def escutar_comandos_admin():
+    if not TELEGRAM_TOKEN or not ADMIN_CHAT_ID:
+        return
+    offset = 0
+    while True:
+        try:
+            url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/getUpdates"
+            resp = requests.get(url, params={"offset": offset, "timeout": 25}, timeout=35)
+            data = resp.json()
+            if data.get("ok"):
+                for upd in data.get("result", []):
+                    offset = upd["update_id"] + 1
+                    msg = upd.get("message") or {}
+                    chat_id = str(msg.get("chat", {}).get("id", ""))
+                    if chat_id != str(ADMIN_CHAT_ID):
+                        continue
+                    texto = (msg.get("text") or "").strip().lower()
+
+                    if texto.startswith("/radar"):
+                        enviar_radar_privado()
+                    elif texto.startswith("/mecanico"):
+                        telegram_api("sendMessage", {"chat_id": ADMIN_CHAT_ID, "text": "🛠️ Garimpando Loja do Mecânico..."})
+                        itens = raspar_loja_mecanico("parafusadeira", DIVISOES[2], usar_render=True)
+                        if itens:
+                            enviar_card_oferta(ADMIN_CHAT_ID, random.choice(itens[:3]))
+                        else:
+                            telegram_api("sendMessage", {"chat_id": ADMIN_CHAT_ID, "text": "⚠️ Loja do Mecânico bloqueada pelo Radware neste momento."})
+                    elif texto.startswith("/status"):
+                        est = carregar_estado_dia()
+                        agora = agora_brt().strftime("%d/%m %H:%M BRT")
+                        telegram_api(
+                            "sendMessage",
+                            {
+                                "chat_id": ADMIN_CHAT_ID,
+                                "text": (
+                                    f"📊 <b>STATUS MAGNUM ({agora})</b>\n"
+                                    f"Ofertas postadas hoje: {est.get('slots_oferta')}\n"
+                                    f"Comunidade hoje: {est.get('slots_comunidade')}\n"
+                                    f"Pauta vídeo enviada: {est.get('pauta_video_enviada')}\n"
+                                    f"Radar privado enviado: {est.get('radar_privado_enviado')}\n"
+                                    f"Comandos: /radar | /mecanico | /status"
+                                ),
+                                "parse_mode": "HTML",
+                            },
+                        )
+        except Exception as e:
+            print(f"[ADMIN-CMD] Erro: {e}")
+            time.sleep(5)
 
 
 # ==============================================================================
@@ -859,11 +1219,17 @@ def executar_ciclo():
     if hora >= HORA_SILENCIO_BRT or hora < HORA_INICIO_BRT:
         return "silencio"
 
-    if hora not in HORARIOS_POSTAGEM:
-        return "aguardando_horario"
-
     with _lock_execucao:
         estado = carregar_estado_dia()
+
+        if hora == HORA_RADAR_PRIVADO and not estado.get("radar_privado_enviado"):
+            print("[RADAR] Disparando Radar Privado em cards (ML + Magalu + Shopee)...")
+            if enviar_radar_privado():
+                estado["radar_privado_enviado"] = True
+                salvar_json(SLOTS_DIA_PATH, estado)
+
+        if hora not in HORARIOS_POSTAGEM:
+            return "aguardando_horario"
 
         if hora in HORARIOS_COMUNIDADE and hora not in estado["slots_comunidade"]:
             periodo = HORARIOS_COMUNIDADE[hora]
@@ -874,10 +1240,11 @@ def executar_ciclo():
                 time.sleep(3)
 
         if hora not in estado["slots_oferta"]:
-            print(f"[OFERTA] Iniciando garimpo da grade das {hora:02d}:00 BRT...")
-            produto = garimpar_oferta_campea()
+            priorizar_mec = (hora == HORA_LOJA_MECANICO)
+            print(f"[OFERTA] Garimpo das {hora:02d}:00 BRT (priorizar_mecanico={priorizar_mec})...")
+            produto = garimpar_oferta_campea(priorizar_mecanico=priorizar_mec)
             if produto:
-                if enviar_oferta_canal(produto):
+                if enviar_card_oferta(CANAL_ID, produto):
                     registrar_no_historico(produto)
                     estado["slots_oferta"].append(hora)
 
@@ -887,23 +1254,23 @@ def executar_ciclo():
                             print("[ADMIN] Pauta única do vídeo de 15s enviada.")
 
                     salvar_json(SLOTS_DIA_PATH, estado)
-                    print(f"[OFERTA] Publicada com sucesso na grade {hora:02d}h: {produto['titulo'][:60]}")
+                    print(f"[OFERTA] Publicada na grade {hora:02d}h ({produto['loja']}): {produto['titulo'][:55]}")
                 else:
                     print("[OFERTA] Falha no envio ao canal.")
             else:
-                print(f"[OFERTA] Nenhum produto elegível encontrado para o slot {hora:02d}h.")
+                print(f"[OFERTA] Nenhum produto elegível encontrado para {hora:02d}h.")
 
         return "executado"
 
 
 def main():
     print("=========================================================")
-    print("MAGNUM BOT ONLINE | Grade: 07h, 10h, 12h, 15h, 18h, 20h")
-    print(f"Silencio Noturno: 22h-07h BRT | Ticket Min: R$ {TICKET_MINIMO:.2f}")
+    print("MAGNUM BOT ONLINE | Grade: 07h, 10h, 12h, 15h, 18h(Mec), 20h")
+    print(f"Silencio Noturno: 22h-07h BRT | Radar Privado: 09h BRT | Ticket Min: R$ {TICKET_MINIMO:.2f}")
     print("=========================================================")
 
-    t_http = threading.Thread(target=iniciar_servidor_http, daemon=True)
-    t_http.start()
+    threading.Thread(target=iniciar_servidor_http, daemon=True).start()
+    threading.Thread(target=escutar_comandos_admin, daemon=True).start()
 
     ultimo_log_silencio = None
     while True:
@@ -911,7 +1278,7 @@ def main():
             status = executar_ciclo()
             hora_atual = agora_brt().strftime("%Y-%m-%d %H")
             if status == "silencio" and ultimo_log_silencio != hora_atual:
-                print(f"[SILENCIO] {agora_brt().strftime('%H:%M BRT')} - Modo repouso noturno (22h-07h). Zero posts, zero creditos.")
+                print(f"[SILENCIO] {agora_brt().strftime('%H:%M BRT')} - Repouso noturno (22h-07h). Zero posts, zero creditos.")
                 ultimo_log_silencio = hora_atual
         except Exception as e:
             print(f"[LOOP] Erro inesperado: {e}")
