@@ -10,7 +10,7 @@ import time
 from datetime import datetime, timezone, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Dict, List, Optional, Tuple
-from urllib.parse import quote, urljoin
+from urllib.parse import parse_qs, quote, urljoin, urlparse
 
 try:
     from zoneinfo import ZoneInfo
@@ -34,7 +34,7 @@ def log(msg: str):
     print(msg, flush=True)
 
 
-BOT_VERSAO = "2026-12-13-v7"
+BOT_VERSAO = "2026-12-13-v9"
 
 
 # ==============================================================================
@@ -52,7 +52,7 @@ CANAL_ID = _env("CANAL_ID", "-1005729333678")
 ADMIN_CHAT_ID = _env("ADMIN_CHAT_ID", "1602279196")
 RENDER_URL = _env("RENDER_EXTERNAL_URL", "https://bot-magnum.onrender.com").rstrip("/")
 CANAL_TELEGRAM_URL = _env("CANAL_TELEGRAM_URL", "https://t.me/achadosmagnum")
-CANAL_WHATSAPP_URL = _env("CANAL_WHATSAPP_URL", "")
+CANAL_WHATSAPP_URL = _env("CANAL_WHATSAPP_URL", "https://whatsapp.com/channel/0029VbEAO3k6xCSXJKyy7i29")
 
 AMAZON_TAG = _env("AMAZON_TAG", "domoliver7-20")
 LOJA_MECANICO_RAW = _env("LOJA_MECANICO_ID", "JGiUTfgEWyeGBD3x3GMujw==")
@@ -65,7 +65,7 @@ TICKET_MINIMO = float(_env("TICKET_MINIMO", "59.0") or "59.0")
 TICKET_CURVA_A = float(_env("TICKET_CURVA_A", "280.0") or "280.0")
 PISO_PRECO_INTERNO = 40.0
 
-# Grade Pública (BRT): 07h, 10h, 12h, 15h, 18h (Loja do Mecânico), 20h
+# Grade Pública (BRT): 07h, 10h, 12h, 15h, 18h (Loja do Mecânico), 20h + 13h15-14h35 (Gatilho Pós-Almoço)
 HORARIOS_POSTAGEM = [7, 10, 12, 15, 18, 20]
 HORA_LOJA_MECANICO = 18
 HORA_RADAR_PRIVADO = 9
@@ -74,14 +74,16 @@ HORARIOS_COMUNIDADE = {
     12: "tarde",
     20: "noite",
 }
-POS_ALMOCO_INICIO_MIN = 13 * 60 + 15  # 13:15 BRT
-POS_ALMOCO_FIM_MIN = 14 * 60 + 35     # 14:35 BRT
 HORA_INICIO_BRT = 7
 HORA_SILENCIO_BRT = 22  # Silêncio total das 22:00 às 06:59 BRT
+POS_ALMOCO_MIN_INICIO = 13 * 60 + 15  # 13:15 BRT
+POS_ALMOCO_MIN_FIM = 14 * 60 + 35     # 14:35 BRT
 
 SLOTS_DIA_PATH = "/tmp/magnum_slots_dia.json"
 HISTORICO_PATH = "/tmp/magnum_historico.json"
+SHARES_PATH = "/tmp/magnum_shares.json"
 MAX_HISTORICO = 100
+MAX_SHARES = 120
 INTERVALO_RETENTATIVA_SEG = 600  # 10 minutos entre retentativas de um mesmo slot
 MAX_TENTATIVAS_SLOT = 2
 INTERVALO_PULSO_LOG_SEG = 300  # Log de pulso a cada 5 min na janela ativa
@@ -203,7 +205,7 @@ TEMAS_COMUNIDADE = {
         "Bom dia leve: lembrar que economia de verdade se faz comprando certo na hora certa, agradecer e convocar a turma a indicar o canal.",
     ],
     "tarde": [
-        "Boa tarde no almoço: agradecimento forte pela confiança no canal e pedido direto para mandar o canal no grupo da família para todo mundo pagar menos.",
+        "Boa tarde no almoço: agradecimento forte pela confiança no canal e pedido direto para mandar o canal para a família e amigos pagarem menos.",
         "Meio-dia abençoado: reforçar que todos os links são oficiais sem custo extra no preço e pedir uma força compartilhando hoje.",
         "Boa tarde com transparência: quem compartilha ajuda alguém próximo a fugir de preço cheio e ainda fortalece nosso canal gratuito.",
         "Pausa do almoço: obrigado por estar aqui; se alguma oferta já chamou sua atenção, indica o canal para 2 colegas de trabalho hoje.",
@@ -223,7 +225,7 @@ FALLBACKS_COMUNIDADE = {
         "☀️ Bom dia para quem acorda cedo!\n\nMuito obrigado pela confiança no canal. Aqui você não paga nada a mais pelos links oficiais — compartilha o Achados Magnum com a família e vamos economizar juntos!",
     ],
     "tarde": [
-        "🌤️ Boa tarde na pausa do almoço!\n\nPassando para agradecer quem acompanha o canal todos os dias. Dá uma força cara de pau: joga uma oferta boa de hoje no grupo da família ou do trabalho — alguém lá com certeza precisa pagar mais barato!",
+        "🌤️ Boa tarde na pausa do almoço!\n\nPassando para agradecer quem acompanha o canal todos os dias. Dá uma força cara de pau: joga uma oferta boa de hoje para a família ou colegas de trabalho — alguém lá com certeza precisa pagar mais barato!",
         "🌤️ Boa tarde, pessoal!\n\nObrigado pela confiança de sempre aqui no Achados Magnum. Se você curte receber só oferta filtrada e de loja segura, indica nosso canal para 2 pessoas hoje!",
         "🌤️ Ótimo almoço e boa tarde!\n\nGratidão a cada membro que fortalece este canal. Encaminhar um achado para um amigo ajuda demais nosso trabalho gratuito a continuar no ar!",
     ],
@@ -236,44 +238,64 @@ FALLBACKS_COMUNIDADE = {
 
 ESTRATEGIAS_PSICOLOGIA_COMPARTILHAMENTO = [
     (
-        "Moeda Social + Altruísmo Prático (Jonah Berger STEPPS): faça o leitor se sentir o amigo esperto que salva alguém de pagar preço cheio. "
-        "Peça para encaminhar o canal para APENAS 1 pessoa específica que vive comprando coisa cara."
+        "Moeda Social (Jonah Berger STEPPS)",
+        "Faça quem compartilha parecer inteligente e bem informado diante dos amigos, como quem descobriu um atalho exclusivo contra preço cheio.",
     ),
     (
-        "Identidade de Fundador / Clube Fechado (Early Adopters): valorize que quem está aqui agora faz parte dos primeiros fundadores que descobriram "
-        "o garimpo antes da multidão — e pergunte quem é aquela 1 pessoa da família ou do trabalho que merece entrar nessa base também."
+        "Identidade de Pioneiro (Early Adopter)",
+        "Valorize quem chegou cedo ao canal como membro fundador e peça para trazer mais 1 pessoa de confiança antes do canal ficar lotado.",
     ),
     (
-        "Reciprocidade + Inimigo Comum (Cialdini): lembre com humildade que o canal trabalha de graça filtrando só loja oficial para ninguém cair "
-        "em golpe ou anúncio falso, e peça um micro-favor de 5 segundos: mandar para 1 amigo."
+        "Inimigo Comum + Reciprocidade",
+        "Una o leitor contra o inimigo comum (pagar caro à toa / promoção falsa) e peça para indicar apenas 1 amigo que merece economizar.",
     ),
     (
-        "Micro-Compromisso Pós-Almoço (Efeito Ben Franklin / Sistema 1): mensagem levíssima de pausa pós-almoço, sem pressão. "
-        "Diga que basta 1 clique no botão abaixo para salvar o bolso de 1 conhecido hoje."
+        "Micro-Favor de 5 Segundos (Efeito Ben Franklin)",
+        "Peça um favor minúsculo e sem atrito ('leva 5 segundos e não custa nada'), mostrando que 1 toque no botão ajuda o trabalho gratuito a continuar.",
     ),
     (
-        "Curiosidade + Prova de Utilidade: lembre daquela sensação boa de pagar metade do preço em algo que a gente já ia comprar de qualquer jeito, "
-        "e provoque o leitor a ser quem leva essa economia para alguém próximo."
+        "Valor Prático Familiar",
+        "Conecte a economia real com proteção ao bolso de quem a pessoa ama (mãe, irmão, colega de trabalho) sem soar como propaganda.",
     ),
     (
-        "Transparência Cara de Pau do Bem: seja direto e simpático — aqui não existe robô cobrando assinatura; o combustível do canal é cada pessoa "
-        "que entra e indica 1 amigo de confiança."
+        "Transparência Amiga",
+        "Diga com sinceridade humana que o crescimento do canal depende de indicação real boca a boca e agradeça sem bajulação.",
     ),
 ]
 
 FALLBACKS_PSICOLOGIA_POS_ALMOCO = [
-    "☕ Pausa rápida pós-almoço: sabe aquela pessoa da sua família ou do trabalho que sempre paga mais caro porque não teve tempo de pesquisar? Manda o Achados Magnum pra ela agora — você gasta 5 segundos e vira o amigo que salvou o bolso dela.",
-    "🧠 Papo reto de quem tá na base desde o começo: quem descobre um canal de loja oficial antes de todo mundo sai na frente. Pensa em 1 pessoa de confiança e manda o link abaixo — ela vai te agradecer na próxima compra.",
-    "🛡️ Todo dia a gente filtra de graça só loja oficial pra ninguém aqui cair em anúncio falso nem pagar preço cheio à toa. Quer devolver essa força em 5 segundos? Encaminha esse canal para 1 único amigo hoje.",
-    "💡 Sabe aquela sensação boa de pagar muito menos no que você já ia comprar de qualquer jeito? Não guarda só pra você: toca no botão abaixo e manda pra 1 pessoa que odeia rasgar dinheiro.",
-    "🤝 Aqui não tem mensalidade nem pegadinha: nosso combustível é boca a boca de verdade. Se o Achados Magnum já te mostrou alguma coisa útil essa semana, indica pra 1 colega no intervalo do almoço.",
-    "⚡ Micro-missão de 5 segundos pós-almoço: você faz parte dos primeiros do canal! Manda esse achado pra 1 pessoa da sua lista que sempre pede dica de onde comprar seguro e barato.",
+    {
+        "canal": "Sabe aquele amigo que vive pagando caro em tudo e acha que economia é sorte? Mande este canal para apenas 1 pessoa que precisa parar de rasgar dinheiro hoje.",
+        "amigo": "Olha esse canal de achados reais de lojas oficiais que acompanho — evita pagar preço cheio à toa. Entra lá para conferir:",
+    },
+    {
+        "canal": "Você chegou cedo ao Achados Magnum e ajuda a construir este canal desde o começo. Se o nosso garimpo já te fez economizar tempo ou dinheiro, indica para 1 pessoa de confiança agora (leva 5 segundos).",
+        "amigo": "Estou acompanhando esse canal de ofertas filtradas em loja oficial e vale muito a pena. Dá uma olhada:",
+    },
+    {
+        "canal": "O nosso trabalho aqui é gratuito e sem spam: garimpamos só o que presta em loja oficial. Se faz sentido para você, devolve essa força compartilhando o canal com 1 familiar hoje.",
+        "amigo": "Separei esse canal de ofertas verificadas para você não cair em preço inflado. Vale entrar:",
+    },
+    {
+        "canal": "Todo mundo tem um colega que compra no primeiro link sem pesquisar. Salve o bolso dele hoje: toque abaixo e indique o Achados Magnum.",
+        "amigo": "Antes de comprar qualquer coisa online, dá uma olhada nesse canal de achados reais em loja oficial:",
+    },
+    {
+        "canal": "Sem robô de spam e sem promoção falsa: o Achados Magnum cresce no boca a boca de quem confia. Mande para 2 contatos que gostam de comprar certo.",
+        "amigo": "Canal direto de ofertas filtradas da Amazon, Mercado Livre e lojas oficiais — zero spam:",
+    },
+    {
+        "canal": "Pausa do café pós-almoço: 1 único clique seu aqui traz mais gente que odeia pagar caro para o nosso lado. Dá essa força para o canal hoje!",
+        "amigo": "Achei esse canal com curadoria diária de ofertas reais em lojas oficiais. Entra aqui:",
+    },
 ]
 
 _boot_seed = int(time.time() // 1800)
 _ciclo_contador = _boot_seed
 _fonte_cursor = _boot_seed * 3
 _lock_execucao = threading.Lock()
+_lock_shares = threading.Lock()
+_shares_cache: Dict[str, dict] = {}
 _status_runtime = {
     "versao": BOT_VERSAO,
     "boot_brt": "",
@@ -300,6 +322,32 @@ def data_hoje_str() -> str:
     return agora_brt().strftime("%Y-%m-%d")
 
 
+def formatar_minuto_dia(min_dia: int) -> str:
+    h = int(min_dia) // 60
+    m = int(min_dia) % 60
+    return f"{h:02d}:{m:02d}"
+
+
+def rodape_canais_texto() -> str:
+    linhas = []
+    if CANAL_WHATSAPP_URL:
+        linhas.append(f"📲 Canal WhatsApp: {CANAL_WHATSAPP_URL}")
+    if CANAL_TELEGRAM_URL:
+        linhas.append(f"✈️ Canal Telegram: {CANAL_TELEGRAM_URL}")
+    return "\n".join(linhas)
+
+
+def rodape_canais_html() -> str:
+    partes = []
+    if CANAL_WHATSAPP_URL:
+        wa_esc = html.escape(CANAL_WHATSAPP_URL, quote=True)
+        partes.append(f'📲 <a href="{wa_esc}">Canal WhatsApp</a>')
+    if CANAL_TELEGRAM_URL:
+        tg_esc = html.escape(CANAL_TELEGRAM_URL, quote=True)
+        partes.append(f'✈️ <a href="{tg_esc}">Canal Telegram</a>')
+    return " · ".join(partes)
+
+
 def carregar_json(caminho: str, padrao):
     try:
         if os.path.exists(caminho):
@@ -321,6 +369,7 @@ def salvar_json(caminho: str, dados):
 def carregar_estado_dia() -> dict:
     hoje = data_hoje_str()
     estado = carregar_json(SLOTS_DIA_PATH, {})
+    alterado = False
     if estado.get("data") != hoje:
         estado = {
             "data": hoje,
@@ -330,23 +379,362 @@ def carregar_estado_dia() -> dict:
             "radar_privado_tentativas": {"count": 0, "ultimo_ts": 0},
             "pauta_video_enviada": False,
             "radar_privado_enviado": False,
-            "pos_almoco_minuto": random.randint(POS_ALMOCO_INICIO_MIN, POS_ALMOCO_FIM_MIN),
+            "pos_almoco_minuto": random.randint(POS_ALMOCO_MIN_INICIO, POS_ALMOCO_MIN_FIM),
             "pos_almoco_enviado": False,
             "pos_almoco_tentativas": {"count": 0, "ultimo_ts": 0},
         }
-        salvar_json(SLOTS_DIA_PATH, estado)
-    estado.setdefault("tentativas_oferta", {})
-    estado.setdefault("radar_privado_tentativas", {"count": 0, "ultimo_ts": 0})
+        alterado = True
+    if "tentativas_oferta" not in estado:
+        estado["tentativas_oferta"] = {}
+        alterado = True
+    if "radar_privado_tentativas" not in estado:
+        estado["radar_privado_tentativas"] = {"count": 0, "ultimo_ts": 0}
+        alterado = True
     if "pos_almoco_minuto" not in estado:
-        estado["pos_almoco_minuto"] = random.randint(POS_ALMOCO_INICIO_MIN, POS_ALMOCO_FIM_MIN)
+        estado["pos_almoco_minuto"] = random.randint(POS_ALMOCO_MIN_INICIO, POS_ALMOCO_MIN_FIM)
+        alterado = True
+    if "pos_almoco_enviado" not in estado:
+        estado["pos_almoco_enviado"] = False
+        alterado = True
+    if "pos_almoco_tentativas" not in estado:
+        estado["pos_almoco_tentativas"] = {"count": 0, "ultimo_ts": 0}
+        alterado = True
+    if alterado:
         salvar_json(SLOTS_DIA_PATH, estado)
-    estado.setdefault("pos_almoco_enviado", False)
-    estado.setdefault("pos_almoco_tentativas", {"count": 0, "ultimo_ts": 0})
     return estado
 
 
-def _formatar_minuto_dia(minuto_dia: int) -> str:
-    return f"{minuto_dia // 60:02d}:{minuto_dia % 60:02d} BRT"
+# ==============================================================================
+# HUB UNIVERSAL DE COMPARTILHAMENTO (1 BOTÃO -> TODAS AS REDES NO CELULAR)
+# ==============================================================================
+def _carregar_shares_disco() -> Dict[str, dict]:
+    dados = carregar_json(SHARES_PATH, {})
+    return dados if isinstance(dados, dict) else {}
+
+
+def registrar_compartilhamento(titulo: str, texto: str, url: str = "", imagem: str = "") -> str:
+    url_final = (url or CANAL_WHATSAPP_URL or CANAL_TELEGRAM_URL).strip()
+    payload = {
+        "titulo": (titulo or "Achados Magnum").strip()[:120],
+        "texto": (texto or "").strip()[:1400],
+        "url": url_final[:500],
+        "imagem": (imagem or "").strip()[:500],
+        "ts": int(time.time()),
+    }
+    base_hash = f"{payload['titulo']}|{payload['texto'][:160]}|{payload['url']}"
+    share_id = hashlib.md5(base_hash.encode("utf-8")).hexdigest()[:10]
+
+    with _lock_shares:
+        _shares_cache[share_id] = payload
+        if len(_shares_cache) > MAX_SHARES:
+            mais_antigo = sorted(_shares_cache.items(), key=lambda kv: kv[1].get("ts", 0))[0][0]
+            _shares_cache.pop(mais_antigo, None)
+
+        disco = _carregar_shares_disco()
+        disco[share_id] = payload
+        if len(disco) > MAX_SHARES:
+            ordenados = sorted(disco.items(), key=lambda kv: kv[1].get("ts", 0))
+            disco = dict(ordenados[-MAX_SHARES:])
+        salvar_json(SHARES_PATH, disco)
+
+    return f"{RENDER_URL}/compartilhar?id={share_id}"
+
+
+def obter_compartilhamento(share_id: str) -> dict:
+    if share_id:
+        with _lock_shares:
+            if share_id in _shares_cache:
+                return _shares_cache[share_id]
+            disco = _carregar_shares_disco()
+            if share_id in disco:
+                _shares_cache[share_id] = disco[share_id]
+                return disco[share_id]
+
+    return {
+        "titulo": "Achados Magnum — Ofertas Oficiais",
+        "texto": (
+            f"Ofertas filtradas todo dia só em lojas oficiais (Amazon, Mercado Livre e parceiros).\n\n"
+            f"{rodape_canais_texto()}"
+        ),
+        "url": CANAL_WHATSAPP_URL or CANAL_TELEGRAM_URL,
+        "imagem": "",
+    }
+
+
+def renderizar_pagina_compartilhar(payload: dict) -> str:
+    dados_seguros = {
+        "titulo": str(payload.get("titulo", "Achados Magnum"))[:120],
+        "texto": str(payload.get("texto", ""))[:1400],
+        "url": str(payload.get("url", CANAL_WHATSAPP_URL or CANAL_TELEGRAM_URL))[:500],
+        "imagem": str(payload.get("imagem", ""))[:500],
+        "canalTg": CANAL_TELEGRAM_URL,
+        "canalWa": CANAL_WHATSAPP_URL,
+    }
+    payload_json = json.dumps(dados_seguros, ensure_ascii=False).replace("</", "<\\/")
+    titulo_html = html.escape(dados_seguros["titulo"])
+    texto_html = html.escape(dados_seguros["texto"]).replace("\n", "<br>")
+    wa_href = html.escape(CANAL_WHATSAPP_URL, quote=True)
+    tg_href = html.escape(CANAL_TELEGRAM_URL, quote=True)
+    img_html = ""
+    if dados_seguros["imagem"].startswith("http"):
+        img_esc = html.escape(dados_seguros["imagem"], quote=True)
+        img_html = f'<img src="{img_esc}" alt="{titulo_html}" referrerpolicy="no-referrer" class="thumb">'
+
+    template = """<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Compartilhar · Achados Magnum</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: #0b0d11;
+      color: #f1f5f9;
+      padding: 14px;
+      display: flex;
+      justify-content: center;
+    }
+    .wrap {
+      width: 100%;
+      max-width: 520px;
+      background: #12151c;
+      border: 1px solid #262c3a;
+      border-radius: 16px;
+      padding: 18px;
+    }
+    .kicker { font-size: 12px; color: #f59e0b; font-weight: 700; margin-bottom: 6px; }
+    h1 { font-size: 18px; margin: 0 0 12px 0; line-height: 1.3; }
+    .thumb {
+      width: 100%;
+      max-height: 220px;
+      object-fit: contain;
+      background: #0b0d11;
+      border-radius: 10px;
+      margin-bottom: 12px;
+      border: 1px solid #1e2430;
+    }
+    .preview {
+      background: #0b0d11;
+      border: 1px solid #1e2430;
+      border-radius: 10px;
+      padding: 12px;
+      font-size: 13px;
+      line-height: 1.5;
+      color: #cbd5e1;
+      word-break: break-word;
+      max-height: 200px;
+      overflow-y: auto;
+      margin-bottom: 14px;
+    }
+    .btn-main {
+      width: 100%;
+      min-height: 52px;
+      border: 0;
+      border-radius: 12px;
+      background: #f59e0b;
+      color: #0b0d11;
+      font-size: 15px;
+      font-weight: 800;
+      cursor: pointer;
+      margin-bottom: 10px;
+    }
+    .btn-copy {
+      width: 100%;
+      min-height: 44px;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      background: #0b0d11;
+      color: #e2e8f0;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      margin-bottom: 14px;
+    }
+    .status {
+      display: none;
+      font-size: 12px;
+      background: rgba(245, 158, 11, 0.12);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      color: #fde68a;
+      padding: 10px 12px;
+      border-radius: 10px;
+      margin-bottom: 14px;
+      line-height: 1.4;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    .net {
+      min-height: 48px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid #262c3a;
+      background: #0b0d11;
+      color: #f1f5f9;
+      font-size: 13px;
+      font-weight: 600;
+      text-align: left;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+    .net.wa { border-color: #16a34a; background: rgba(22, 163, 74, 0.14); }
+    .net small { color: #94a3b8; font-weight: 400; font-size: 11px; margin-top: 2px; }
+    .join-box {
+      border-top: 1px solid #262c3a;
+      padding-top: 14px;
+    }
+    .join-title {
+      font-size: 12px;
+      color: #94a3b8;
+      margin-bottom: 8px;
+      font-weight: 600;
+    }
+    .join-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .join-btn {
+      min-height: 46px;
+      border-radius: 10px;
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 700;
+      text-decoration: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 8px 10px;
+    }
+    .join-wa { background: #16a34a; }
+    .join-tg { background: #0284c7; }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <div class="kicker">ACHADOS MAGNUM · COMPARTILHAR</div>
+    <h1>__TITULO_HTML__</h1>
+    __IMG_HTML__
+    <div class="preview" id="previewText">__TEXTO_HTML__</div>
+
+    <button type="button" class="btn-main" id="btnNative">
+      📤 COMPARTILHAR NO CELULAR (TODAS AS REDES)
+    </button>
+    <button type="button" class="btn-copy" id="btnCopy">
+      📋 Copiar Texto e Links do Canal
+    </button>
+
+    <div class="status" id="statusBox"></div>
+
+    <div class="grid">
+      <button type="button" class="net wa" data-net="whatsapp">📲 WhatsApp<small>Canal, Status ou amigos</small></button>
+      <button type="button" class="net" data-net="telegram">✈️ Telegram<small>Canais, grupos ou contatos</small></button>
+      <button type="button" class="net" data-net="facebook">📘 Facebook<small>Feed ou grupos</small></button>
+      <button type="button" class="net" data-net="instagram">📸 Instagram<small>Stories, Feed ou Reels</small></button>
+      <button type="button" class="net" data-net="tiktok">🎵 TikTok<small>Legenda ou comentário</small></button>
+      <button type="button" class="net" data-net="threads">🧵 Threads<small>Postagem direta</small></button>
+      <button type="button" class="net" data-net="x">🐦 X (Twitter)<small>Postagem rápida</small></button>
+      <button type="button" class="net" data-net="pinterest">📌 Pinterest<small>Pin com link</small></button>
+    </div>
+
+    <section class="join-box">
+      <div class="join-title">Ainda não está no Canal Achados Magnum? Entre de graça:</div>
+      <div class="join-row">
+        <a href="__WA_HREF__" target="_blank" rel="noopener noreferrer" class="join-btn join-wa">📲 Entrar no WhatsApp</a>
+        <a href="__TG_HREF__" target="_blank" rel="noopener noreferrer" class="join-btn join-tg">✈️ Entrar no Telegram</a>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const D = __PAYLOAD_JSON__;
+    const statusBox = document.getElementById("statusBox");
+    function avisar(msg) {
+      statusBox.textContent = msg;
+      statusBox.style.display = "block";
+    }
+    async function copiarTudo() {
+      try {
+        await navigator.clipboard.writeText(D.texto);
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+    document.getElementById("btnNative").addEventListener("click", async () => {
+      await copiarTudo();
+      if (navigator.share) {
+        try {
+          const obj = { title: D.titulo, text: D.texto };
+          if (D.url && !D.texto.includes(D.url)) obj.url = D.url;
+          await navigator.share(obj);
+          return;
+        } catch (err) {
+          if (err && err.name === "AbortError") return;
+        }
+      }
+      avisar("Texto copiado! Escolha qualquer rede social nos botões abaixo.");
+    });
+    document.getElementById("btnCopy").addEventListener("click", async () => {
+      const ok = await copiarTudo();
+      avisar(ok ? "Texto completo copiado! Basta colar onde quiser." : "Selecione o texto acima e copie manualmente.");
+    });
+    document.querySelectorAll("[data-net]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        await copiarTudo();
+        const net = btn.getAttribute("data-net");
+        const encText = encodeURIComponent(D.texto);
+        const encUrl = encodeURIComponent(D.url || D.canalWa || D.canalTg);
+        let destino = "";
+        if (net === "whatsapp") {
+          destino = "https://wa.me/?text=" + encText;
+          avisar("Abrindo WhatsApp com o texto e os links do Canal prontos...");
+        } else if (net === "telegram") {
+          destino = "https://t.me/share/url?url=" + encUrl + "&text=" + encodeURIComponent(D.texto.slice(0, 450));
+          avisar("Abrindo Telegram...");
+        } else if (net === "facebook") {
+          destino = "https://www.facebook.com/sharer/sharer.php?u=" + encUrl + "&quote=" + encodeURIComponent(D.texto.slice(0, 400));
+          avisar("Texto copiado! No Facebook você pode escolher Feed ou Grupo e colar a legenda.");
+        } else if (net === "instagram") {
+          destino = "https://www.instagram.com/";
+          avisar("Texto copiado! No Stories use a figurinha de LINK apontando para o Canal do WhatsApp.");
+        } else if (net === "tiktok") {
+          destino = "https://www.tiktok.com/";
+          avisar("Texto copiado! Abra o TikTok e cole na legenda ou no 1° comentário.");
+        } else if (net === "threads") {
+          destino = "https://www.threads.net/intent/post?text=" + encodeURIComponent(D.texto.slice(0, 480));
+          avisar("Abrindo Threads com o post pronto...");
+        } else if (net === "x") {
+          destino = "https://twitter.com/intent/tweet?text=" + encodeURIComponent(D.texto.slice(0, 260));
+          avisar("Abrindo X com o rascunho pronto...");
+        } else if (net === "pinterest") {
+          destino = "https://pinterest.com/pin/create/button/?url=" + encUrl + "&description=" + encodeURIComponent(D.texto.slice(0, 400));
+          avisar("Abrindo Pinterest...");
+        }
+        if (destino) window.open(destino, "_blank", "noopener,noreferrer");
+      });
+    });
+  </script>
+</body>
+</html>"""
+
+    return (
+        template.replace("__TITULO_HTML__", titulo_html)
+        .replace("__IMG_HTML__", img_html)
+        .replace("__TEXTO_HTML__", texto_html)
+        .replace("__WA_HREF__", wa_href)
+        .replace("__TG_HREF__", tg_href)
+        .replace("__PAYLOAD_JSON__", payload_json)
+    )
 
 
 def normalizar_titulo_chave(titulo: str) -> str:
@@ -969,7 +1357,7 @@ def raspar_shopee_privado(termo: str = "parafusadeira") -> List[dict]:
 
 
 # ==============================================================================
-# COPYWRITING PERSUASIVO & PSICOLOGIA DE COMPARTILHAMENTO (GEMINI + FALLBACKS)
+# COPYWRITING PERSUASIVO (GEMINI 4 HYDROGEN + FALLBACK 3.5 FLASH LITE)
 # ==============================================================================
 def chamar_gemini(prompt: str, max_tokens: int = 900) -> str:
     if not GEMINI_API_KEY:
@@ -1001,6 +1389,7 @@ def chamar_gemini(prompt: str, max_tokens: int = 900) -> str:
                 ]
                 resultado = "\n".join(textos).strip()
                 if resultado:
+                    _status_runtime["ultimo_erro"] = "nenhum"
                     return resultado
             else:
                 msg = f"Gemini ({modelo}) HTTP {resp.status_code}: {resp.text[:160]}"
@@ -1065,50 +1454,40 @@ def gerar_mensagem_comunidade(periodo: str) -> str:
     return FALLBACKS_COMUNIDADE[periodo][idx_dia]
 
 
-def gerar_mensagem_compartilhamento_psicologica() -> Tuple[str, str]:
+def gerar_gatilho_psicologia_pos_almoco() -> Dict[str, str]:
     hoje = agora_brt()
     clima = CLIMA_DIA_SEMANA.get(hoje.weekday(), "dia produtivo")
-    idx_est = (hoje.timetuple().tm_yday + random.randint(0, 5)) % len(ESTRATEGIAS_PSICOLOGIA_COMPARTILHAMENTO)
-    estrategia = ESTRATEGIAS_PSICOLOGIA_COMPARTILHAMENTO[idx_est]
+    nome_tec, desc_tec = random.choice(ESTRATEGIAS_PSICOLOGIA_COMPARTILHAMENTO)
 
     prompt = (
-        "Você é especialista brasileiro em psicologia do compartilhamento e formação de pequenas comunidades fiéis (6 a 15 membros fundadores) "
-        "no pós-almoço (13h15–14h35), quando a pessoa está no celular relaxando.\n"
-        "Escreva uma mensagem CURTA, INÉDITA e altamente persuasiva (máximo 3 frases curtas) para o Canal 'Achados Magnum' que faça o membro "
-        "sentir vontade REAL de compartilhar o canal com 1 pessoa próxima.\n"
+        "Você é especialista brasileiro em psicologia de compartilhamento viral (STEPPS / Reciprocidade / Micro-favor). "
+        "Crie 2 textos curtos para o canal 'Achados Magnum' no horário pós-almoço (13h–14h30).\n"
+        f"Técnica psicológica obrigatória de hoje: {nome_tec} — {desc_tec}\n"
+        f"Clima de hoje ({hoje.strftime('%d/%m')}): {clima}\n"
         "REGRAS OBRIGATÓRIAS:\n"
-        "1. Use exatamente esta técnica psicológica: " + estrategia + "\n"
-        "2. NÃO pareça carente nem pedinte desesperado, e NÃO peça 'meta de seguidores'.\n"
-        "3. Foque em fazer quem compartilha parecer inteligente/prestativo (salvar o bolso de 1 amigo ou familiar).\n"
-        "4. Refira-se ao Achados Magnum SEMPRE como 'canal' (NUNCA escreva 'grupo').\n"
-        "5. NÃO cite 'Telegram' nem 'WhatsApp' nem hashtags.\n"
-        "6. Responda em 2 linhas exatas:\n"
-        "CANAL: (texto para postar no canal convidando a clicar nos botões abaixo)\n"
-        "AMIGO: (texto curto e natural pronto para o membro enviar a 1 amigo apresentando o canal)\n"
-        f"Contexto de hoje ({hoje.strftime('%d/%m')}): {clima}"
+        "- Referir-se sempre ao Achados Magnum como 'canal' (NUNCA 'grupo').\n"
+        "- NÃO citar nomes de redes sociais no texto (nem Telegram, WhatsApp, Instagram, etc.).\n"
+        "- NÃO usar asteriscos (**), hashtags nem falsas promessas.\n"
+        "- Responda EXATAMENTE nestas 2 linhas:\n"
+        "CANAL: (1 a 2 frases curtas e diretas, até 35 palavras, para quem já está no canal sentir vontade imediata de clicar em Compartilhar)\n"
+        "AMIGO: (1 frase natural de até 25 palavras pronta para o seguidor enviar para um amigo indicando o canal, sem incluir links)"
     )
-    bruto = chamar_gemini(prompt, max_tokens=700)
-    msg_canal = ""
-    msg_amigo = ""
-
+    bruto = chamar_gemini(prompt, max_tokens=600)
+    canal_txt = ""
+    amigo_txt = ""
     if bruto:
         m_c = re.search(r"CANAL:\s*(.+?)(?=\n\s*AMIGO:|\Z)", bruto, re.S)
         m_a = re.search(r"AMIGO:\s*(.+)", bruto, re.S)
         if m_c:
-            msg_canal = " ".join(m_c.group(1).replace("**", "").replace("*", "").strip().split())
+            canal_txt = " ".join(m_c.group(1).replace("*", "").replace('"', "").strip().split())
         if m_a:
-            msg_amigo = " ".join(m_a.group(1).replace("**", "").replace("*", "").strip().split())
+            amigo_txt = " ".join(m_a.group(1).replace("*", "").replace('"', "").strip().split())
 
-    if len(msg_canal) < 40:
-        msg_canal = FALLBACKS_PSICOLOGIA_POS_ALMOCO[idx_est % len(FALLBACKS_PSICOLOGIA_POS_ALMOCO)]
+    if len(canal_txt) < 25 or len(amigo_txt) < 15:
+        fb = random.choice(FALLBACKS_PSICOLOGIA_POS_ALMOCO)
+        return {"canal": fb["canal"], "amigo": fb["amigo"]}
 
-    if len(msg_amigo) < 30:
-        msg_amigo = (
-            "Olha esse canal que eu acompanho todo dia: só oferta filtrada de loja oficial "
-            "(Amazon, Magalu, Mercado Livre) pra não pagar preço cheio à toa."
-        )
-
-    return msg_canal[:360], msg_amigo[:260]
+    return {"canal": canal_txt[:320], "amigo": amigo_txt[:240]}
 
 
 def gerar_pauta_video_15s_estruturada(produto: dict) -> Dict[str, str]:
@@ -1180,7 +1559,7 @@ def gerar_pauta_video_15s_estruturada(produto: dict) -> Dict[str, str]:
 
 
 # ==============================================================================
-# ENVIO TELEGRAM UNIFICADO (CANAL & PRIVADO + BOTÃO WHATSAPP COMPLETO)
+# ENVIO TELEGRAM UNIFICADO (LINKS DO CANAL EM TODAS AS POSTAGENS + 1 BOTÃO)
 # ==============================================================================
 def telegram_api(metodo: str, payload: dict) -> Optional[dict]:
     if not TELEGRAM_TOKEN:
@@ -1204,21 +1583,32 @@ def telegram_api(metodo: str, payload: dict) -> Optional[dict]:
 
 def enviar_mensagem_comunidade_canal(periodo: str) -> bool:
     texto_puro = gerar_mensagem_comunidade(periodo)
-    texto_html = html.escape(texto_puro) + "\n\n<i>🔥 Achados Magnum — Ofertas Verificadas</i>"
+    texto_html = (
+        f"{html.escape(texto_puro)}\n\n"
+        f"🔥 <i>Achados Magnum — Ofertas Verificadas</i>\n"
+        f"{rodape_canais_html()}"
+    )
 
-    texto_share_zap = f"{texto_puro[:550]}\n\n🔥 _Achados Magnum — Ofertas Verificadas_"
-    texto_share_tg = texto_puro[:450]
+    texto_share = (
+        f"{texto_puro[:550]}\n\n"
+        f"🔥 _Achados Magnum — Ofertas Verificadas_\n"
+        f"{rodape_canais_texto()}"
+    )
+    url_hub = registrar_compartilhamento(
+        "Indique o Achados Magnum",
+        texto_share,
+        CANAL_WHATSAPP_URL or CANAL_TELEGRAM_URL,
+    )
 
     reply_markup = {
         "inline_keyboard": [
             [
-                {"text": "📲 ENVIAR WHATSAPP", "url": f"https://wa.me/?text={quote(texto_share_zap, safe='')}"},
-                {"text": "✈️ INDICAR NO TELEGRAM", "url": f"https://t.me/share/url?url={quote(CANAL_TELEGRAM_URL, safe='')}&text={quote(texto_share_tg, safe='')}"},
+                {"text": "🚀 INDICAR CANAL (WHATS / INSTA / REDES)", "url": url_hub},
             ]
         ]
     }
 
-    res = telegram_api(
+    res_pub = telegram_api(
         "sendMessage",
         {
             "chat_id": CANAL_ID,
@@ -1228,49 +1618,92 @@ def enviar_mensagem_comunidade_canal(periodo: str) -> bool:
             "reply_markup": reply_markup,
         },
     )
-    return res is not None
+    if res_pub is not None and ADMIN_CHAT_ID:
+        telegram_api(
+            "sendMessage",
+            {
+                "chat_id": ADMIN_CHAT_ID,
+                "text": f"📣 <b>COMUNIDADE ({periodo.upper()}) PUBLICADA</b>\n\n{texto_html}",
+                "parse_mode": "HTML",
+                "disable_web_page_preview": True,
+                "reply_markup": reply_markup,
+            },
+        )
+    return res_pub is not None
 
 
-def enviar_gatilho_compartilhamento(chat_id: str = "") -> bool:
-    destino = chat_id or CANAL_ID
-    msg_canal, msg_amigo = gerar_mensagem_compartilhamento_psicologica()
+def enviar_gatilho_pos_almoco(apenas_previa_admin: bool = False) -> bool:
+    pack = gerar_gatilho_psicologia_pos_almoco()
+    canal_txt = pack["canal"]
+    amigo_txt = pack["amigo"]
 
-    texto_html = (
-        f"{html.escape(msg_canal)}\n\n"
-        f"<i>🔥 Achados Magnum — Ofertas de Lojas Oficiais</i>"
+    texto_canal_html = (
+        f"{html.escape(canal_txt)}\n\n"
+        f"🔥 <i>Achados Magnum — Ofertas de Lojas Oficiais</i>\n"
+        f"{rodape_canais_html()}"
+    )
+    texto_para_amigo = f"{amigo_txt}\n\n{rodape_canais_texto()}\n🔥 _Achados Magnum_"
+    url_hub_publico = registrar_compartilhamento(
+        "Indique o Achados Magnum",
+        texto_para_amigo,
+        CANAL_WHATSAPP_URL or CANAL_TELEGRAM_URL,
     )
 
-    links_convite = f"👉 Telegram: {CANAL_TELEGRAM_URL}"
-    if CANAL_WHATSAPP_URL:
-        links_convite += f"\n👉 WhatsApp: {CANAL_WHATSAPP_URL}"
-
-    texto_share_zap = (
-        f"{msg_amigo}\n\n"
-        f"{links_convite}\n\n"
-        f"🔥 _Achados Magnum — Ofertas Verificadas_"
+    texto_para_canal_zap = (
+        f"{canal_txt}\n\n"
+        f"🔥 _Achados Magnum — Ofertas de Lojas Oficiais_\n"
+        f"{rodape_canais_texto()}"
     )
-    texto_share_tg = msg_amigo[:300]
+    url_hub_admin = registrar_compartilhamento(
+        "Gatilho Pós-Almoço (Canal)",
+        texto_para_canal_zap,
+        CANAL_WHATSAPP_URL or CANAL_TELEGRAM_URL,
+    )
 
-    reply_markup = {
-        "inline_keyboard": [
-            [
-                {"text": "📲 ENVIAR WHATSAPP", "url": f"https://wa.me/?text={quote(texto_share_zap, safe='')}"},
-                {"text": "✈️ INDICAR NO TELEGRAM", "url": f"https://t.me/share/url?url={quote(CANAL_TELEGRAM_URL, safe='')}&text={quote(texto_share_tg, safe='')}"},
-            ]
-        ]
-    }
+    if apenas_previa_admin:
+        if not ADMIN_CHAT_ID:
+            return False
+        res = telegram_api(
+            "sendMessage",
+            {
+                "chat_id": ADMIN_CHAT_ID,
+                "text": texto_canal_html,
+                "parse_mode": "HTML",
+                "disable_web_page_preview": True,
+                "reply_markup": {
+                    "inline_keyboard": [[{"text": "🚀 INDICAR CANAL (WHATS / INSTA / REDES)", "url": url_hub_admin}]]
+                },
+            },
+        )
+        return res is not None
 
-    res = telegram_api(
+    res_pub = telegram_api(
         "sendMessage",
         {
-            "chat_id": destino,
-            "text": texto_html,
+            "chat_id": CANAL_ID,
+            "text": texto_canal_html,
             "parse_mode": "HTML",
             "disable_web_page_preview": True,
-            "reply_markup": reply_markup,
+            "reply_markup": {
+                "inline_keyboard": [[{"text": "🚀 INDICAR CANAL (WHATS / INSTA / REDES)", "url": url_hub_publico}]]
+            },
         },
     )
-    return res is not None
+
+    if ADMIN_CHAT_ID:
+        telegram_api(
+            "sendMessage",
+            {
+                "chat_id": ADMIN_CHAT_ID,
+                "text": f"🧠 <b>GATILHO PÓS-ALMOÇO PUBLICADO NO CANAL</b>\n\n{texto_canal_html}",
+                "parse_mode": "HTML",
+                "disable_web_page_preview": True,
+                "reply_markup": {
+                    "inline_keyboard": [[{"text": "🚀 INDICAR CANAL (WHATS / INSTA / REDES)", "url": url_hub_admin}]]
+                },
+            },
+        )
+    return res_pub is not None
 
 
 def _montar_texto_whatsapp_oferta(produto: dict, gancho: str) -> str:
@@ -1288,7 +1721,8 @@ def _montar_texto_whatsapp_oferta(produto: dict, gancho: str) -> str:
         f"{bloco_preco_zap}\n"
         f"🏪 Loja Oficial: {produto['loja']}\n\n"
         f"👉 {produto['link']}\n\n"
-        f"🔥 _Achados Magnum — Oferta Verificada_"
+        f"🔥 _Achados Magnum — Oferta Verificada_\n"
+        f"{rodape_canais_texto()}"
     )
 
 
@@ -1314,17 +1748,23 @@ def enviar_card_oferta(chat_id: str, produto: dict) -> bool:
         f"{bloco_preco_tg}\n"
         f"🏪 Loja Oficial: {loja_esc}\n\n"
         f"👉 <a href=\"{link_esc}\">GARANTIR OFERTA NA LOJA</a>\n\n"
-        f"🔥 <i>Achados Magnum — Oferta Verificada</i>"
+        f"🔥 <i>Achados Magnum — Oferta Verificada</i>\n"
+        f"{rodape_canais_html()}"
     )
     if len(legenda) > 1020:
         legenda = legenda[:1015] + "..."
 
-    texto_share_zap = _montar_texto_whatsapp_oferta(produto, gancho)
+    texto_share = _montar_texto_whatsapp_oferta(produto, gancho)
+    url_hub = registrar_compartilhamento(
+        produto["titulo"],
+        texto_share,
+        produto["link"],
+        produto.get("imagem", ""),
+    )
     reply_markup = {
         "inline_keyboard": [
             [
-                {"text": "📲 ENVIAR WHATSAPP", "url": f"https://wa.me/?text={quote(texto_share_zap, safe='')}"},
-                {"text": "✈️ ENVIAR TELEGRAM", "url": f"https://t.me/share/url?url={quote(produto['link'], safe='')}&text={quote(produto['titulo'][:120], safe='')}"},
+                {"text": "🎁 COMPARTILHAR OFERTA (TODAS AS REDES)", "url": url_hub},
             ]
         ]
     }
@@ -1366,7 +1806,7 @@ def enviar_radar_privado(termo_custom: str = "", manual: bool = False) -> bool:
         "sendMessage",
         {
             "chat_id": ADMIN_CHAT_ID,
-            "text": f"📡 <b>RADAR PRIVADO MAGNUM</b> (termo: <i>{html.escape(termo)}</i>)\nToque em 📲 ENVIAR WHATSAPP no card que quiser publicar no Canal:",
+            "text": f"📡 <b>RADAR PRIVADO MAGNUM</b> (termo: <i>{html.escape(termo)}</i>)\nToque em 🎁 COMPARTILHAR OFERTA no card que quiser jogar nas suas redes:",
             "parse_mode": "HTML",
         },
     )
@@ -1433,12 +1873,18 @@ def enviar_pauta_video_admin(produto: dict) -> bool:
         f"<code>{html.escape(produto['link'])}</code>"
     )
 
-    gancho_zap = gerar_gancho_oferta(produto)
-    texto_share_zap = _montar_texto_whatsapp_oferta(produto, gancho_zap)
+    gancho_share = gerar_gancho_oferta(produto)
+    texto_share = _montar_texto_whatsapp_oferta(produto, gancho_share)
+    url_hub = registrar_compartilhamento(
+        produto["titulo"],
+        texto_share,
+        produto["link"],
+        produto.get("imagem", ""),
+    )
     reply_markup = {
         "inline_keyboard": [
             [
-                {"text": "📲 ENVIAR WHATSAPP", "url": f"https://wa.me/?text={quote(texto_share_zap, safe='')}"},
+                {"text": "🎁 COMPARTILHAR OFERTA (TODAS AS REDES)", "url": url_hub},
             ]
         ]
     }
@@ -1506,11 +1952,6 @@ def escutar_comandos_admin():
                 if texto.startswith("/radar"):
                     termo = texto_orig[6:].strip()
                     threading.Thread(target=enviar_radar_privado, args=(termo, True), daemon=True).start()
-                elif texto.startswith("/gatilho"):
-                    def _rodar_gatilho():
-                        telegram_api("sendMessage", {"chat_id": ADMIN_CHAT_ID, "text": "🧠 Gerando prévia do gatilho pós-almoço..."})
-                        enviar_gatilho_compartilhamento(ADMIN_CHAT_ID)
-                    threading.Thread(target=_rodar_gatilho, daemon=True).start()
                 elif texto.startswith("/video"):
                     termo = texto_orig[6:].strip()
                     def _rodar_video(t=termo):
@@ -1550,6 +1991,18 @@ def escutar_comandos_admin():
                                 },
                             )
                     threading.Thread(target=_rodar_video, daemon=True).start()
+                elif texto.startswith("/gatilho"):
+                    def _rodar_gatilho():
+                        telegram_api(
+                            "sendMessage",
+                            {
+                                "chat_id": ADMIN_CHAT_ID,
+                                "text": "🧠 Gerando prévia do gatilho pós-almoço...",
+                                "parse_mode": "HTML",
+                            },
+                        )
+                        enviar_gatilho_pos_almoco(apenas_previa_admin=True)
+                    threading.Thread(target=_rodar_gatilho, daemon=True).start()
                 elif texto.startswith("/ia"):
                     teste = chamar_gemini(
                         "Escreva 1 frase curta e persuasiva em pt-BR para testar o Achados Magnum.",
@@ -1595,8 +2048,7 @@ def escutar_comandos_admin():
                 elif texto.startswith("/status") or texto.startswith("/ping"):
                     est = carregar_estado_dia()
                     agora = agora_brt().strftime("%d/%m %H:%M BRT")
-                    alvo_pa = _formatar_minuto_dia(int(est.get("pos_almoco_minuto", POS_ALMOCO_INICIO_MIN)))
-                    status_pa = "enviado" if est.get("pos_almoco_enviado") else "pendente"
+                    alvo_almoco = formatar_minuto_dia(est.get("pos_almoco_minuto", POS_ALMOCO_MIN_INICIO))
                     telegram_api(
                         "sendMessage",
                         {
@@ -1606,13 +2058,13 @@ def escutar_comandos_admin():
                                 f"Versão: <code>{BOT_VERSAO}</code>\n"
                                 f"Ofertas postadas hoje: {est.get('slots_oferta')}\n"
                                 f"Comunidade hoje: {est.get('slots_comunidade')}\n"
-                                f"Gatilho pós-almoço: {alvo_pa} ({status_pa})\n"
+                                f"Gatilho pós-almoço: {alvo_almoco} BRT (enviado={est.get('pos_almoco_enviado')})\n"
                                 f"Pauta vídeo enviada: {est.get('pauta_video_enviada')}\n"
                                 f"Radar privado enviado: {est.get('radar_privado_enviado')}\n"
                                 f"Auto-ping: {html.escape(_status_runtime.get('ultimo_ping', ''))}\n"
                                 f"Último ciclo: {html.escape(_status_runtime.get('ultimo_status', ''))}\n"
                                 f"Último erro: {html.escape(_status_runtime.get('ultimo_erro', 'nenhum'))}\n"
-                                f"Comandos: /video [produto] | /radar [produto] | /gatilho | /ia | /mecanico | /shopee | /status"
+                                f"Comandos: /video | /radar | /gatilho | /ia | /mecanico | /shopee | /status"
                             ),
                             "parse_mode": "HTML",
                         },
@@ -1624,13 +2076,13 @@ def escutar_comandos_admin():
 
 
 # ==============================================================================
-# SERVIDOR HTTP HEALTH CHECK + AUTO-PING PARA MANTER RENDER ACORDADO (07h–22h)
+# SERVIDOR HTTP HEALTH CHECK + HUB /compartilhar + AUTO-PING RENDER
 # ==============================================================================
 class HealthHandler(BaseHTTPRequestHandler):
     def do_HEAD(self):
-        if self.path in ("/", "/Health", "/health"):
+        parsed = urlparse(self.path)
+        if parsed.path in ("/", "/Health", "/health", "/compartilhar", "/share"):
             self.send_response(200)
-            self.send_header("Content-Type", "text/plain; charset=utf-8")
             self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
             self.end_headers()
         else:
@@ -1638,10 +2090,12 @@ class HealthHandler(BaseHTTPRequestHandler):
             self.end_headers()
 
     def do_GET(self):
-        if self.path in ("/", "/Health", "/health"):
+        parsed = urlparse(self.path)
+        rota = parsed.path
+        if rota in ("/", "/Health", "/health"):
             est = carregar_estado_dia()
             agora = agora_brt().strftime("%d/%m/%Y %H:%M:%S BRT")
-            alvo_pa = _formatar_minuto_dia(int(est.get("pos_almoco_minuto", POS_ALMOCO_INICIO_MIN)))
+            alvo_almoco = formatar_minuto_dia(est.get("pos_almoco_minuto", POS_ALMOCO_MIN_INICIO))
             corpo = (
                 f"Bot Magnum Online ({BOT_VERSAO})\n"
                 f"BRT: {agora}\n"
@@ -1651,7 +2105,7 @@ class HealthHandler(BaseHTTPRequestHandler):
                 f"Python: {sys.version.split()[0]}\n"
                 f"Ofertas hoje: {est.get('slots_oferta')}\n"
                 f"Comunidade hoje: {est.get('slots_comunidade')}\n"
-                f"Pos-almoco hoje: {alvo_pa} (enviado={est.get('pos_almoco_enviado')})\n"
+                f"Gatilho pos-almoco: {alvo_almoco} BRT (enviado={est.get('pos_almoco_enviado')})\n"
                 f"Radar privado hoje: {est.get('radar_privado_enviado')}\n"
                 f"Ultimo erro: {_status_runtime.get('ultimo_erro')}\n"
             )
@@ -1660,6 +2114,16 @@ class HealthHandler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
             self.end_headers()
             self.wfile.write(corpo.encode("utf-8"))
+        elif rota in ("/compartilhar", "/share"):
+            qs = parse_qs(parsed.query)
+            share_id = (qs.get("id") or [""])[0].strip()
+            payload = obter_compartilhamento(share_id)
+            html_pagina = renderizar_pagina_compartilhar(payload)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
+            self.end_headers()
+            self.wfile.write(html_pagina.encode("utf-8"))
         else:
             self.send_response(404)
             self.end_headers()
@@ -1670,7 +2134,7 @@ class HealthHandler(BaseHTTPRequestHandler):
 
 def iniciar_servidor_http():
     server = ThreadingHTTPServer(("0.0.0.0", PORT), HealthHandler)
-    log(f"[HTTP] Health server ativo na porta {PORT}")
+    log(f"[HTTP] Health e Hub /compartilhar ativos na porta {PORT}")
     server.serve_forever()
 
 
@@ -1706,6 +2170,7 @@ def _pode_tentar(registro_tentativa: dict) -> bool:
 def executar_ciclo() -> str:
     agora = agora_brt()
     hora = agora.hour
+    minuto_atual = hora * 60 + agora.minute
     _status_runtime["ultimo_ciclo_brt"] = agora.strftime("%H:%M:%S BRT")
 
     if hora >= HORA_SILENCIO_BRT or hora < HORA_INICIO_BRT:
@@ -1726,20 +2191,22 @@ def executar_ciclo() -> str:
                     estado["radar_privado_enviado"] = True
                     salvar_json(SLOTS_DIA_PATH, estado)
 
-        minuto_atual = agora.hour * 60 + agora.minute
-        minuto_alvo = int(estado.get("pos_almoco_minuto", POS_ALMOCO_INICIO_MIN))
-        if hora in (13, 14) and not estado.get("pos_almoco_enviado") and minuto_atual >= minuto_alvo:
-            tent_pa = estado.get("pos_almoco_tentativas", {"count": 0, "ultimo_ts": 0})
-            if _pode_tentar(tent_pa):
-                tent_pa["count"] = int(tent_pa.get("count", 0)) + 1
-                tent_pa["ultimo_ts"] = time.time()
-                estado["pos_almoco_tentativas"] = tent_pa
+        alvo_almoco = int(estado.get("pos_almoco_minuto", POS_ALMOCO_MIN_INICIO))
+        if (
+            not estado.get("pos_almoco_enviado")
+            and hora in (13, 14)
+            and minuto_atual >= alvo_almoco
+        ):
+            tent_almoco = estado.get("pos_almoco_tentativas", {"count": 0, "ultimo_ts": 0})
+            if _pode_tentar(tent_almoco):
+                tent_almoco["count"] = int(tent_almoco.get("count", 0)) + 1
+                tent_almoco["ultimo_ts"] = time.time()
+                estado["pos_almoco_tentativas"] = tent_almoco
                 salvar_json(SLOTS_DIA_PATH, estado)
-                log(f"[PSICOLOGIA] Disparando gatilho pós-almoço (alvo={_formatar_minuto_dia(minuto_alvo)})...")
-                if enviar_gatilho_compartilhamento(CANAL_ID):
+                log(f"[PSICOLOGIA] Disparando gatilho pós-almoço ({formatar_minuto_dia(alvo_almoco)} BRT)...")
+                if enviar_gatilho_pos_almoco(apenas_previa_admin=False):
                     estado["pos_almoco_enviado"] = True
                     salvar_json(SLOTS_DIA_PATH, estado)
-                    log("[PSICOLOGIA] Gatilho pós-almoço publicado no Canal.")
 
         if hora not in HORARIOS_POSTAGEM:
             return "aguardando_horario"
@@ -1787,9 +2254,11 @@ def executar_ciclo() -> str:
 
 def main():
     _status_runtime["boot_brt"] = agora_brt().strftime("%d/%m %H:%M:%S BRT")
+    est_inicial = carregar_estado_dia()
+    alvo_inicial = formatar_minuto_dia(est_inicial.get("pos_almoco_minuto", POS_ALMOCO_MIN_INICIO))
     log("=========================================================")
     log(f"MAGNUM BOT ONLINE ({BOT_VERSAO}) | Python {sys.version.split()[0]} | Grade: 07h, 10h, 12h, 15h, 18h(Mec), 20h")
-    log(f"Silencio Noturno: 22h-07h BRT | Radar Privado: 09h BRT | Ticket Min: R$ {TICKET_MINIMO:.2f}")
+    log(f"Silencio Noturno: 22h-07h BRT | Radar: 09h | Gatilho Pos-Almoco hoje: {alvo_inicial} BRT")
     log(f"Chaves carregadas -> TG:{bool(TELEGRAM_TOKEN)} | SCRAPER:{bool(SCRAPER_API_KEY)} | GEMINI:{bool(GEMINI_API_KEY)}")
     log("=========================================================")
 
