@@ -34,7 +34,7 @@ def log(msg: str):
     print(msg, flush=True)
 
 
-BOT_VERSAO = "2026-12-13-v10"
+BOT_VERSAO = "2026-12-13-v11"
 
 
 # ==============================================================================
@@ -70,6 +70,7 @@ PISO_PRECO_INTERNO = 40.0
 HORARIOS_POSTAGEM = [7, 10, 12, 15, 18, 20]
 HORA_LOJA_MECANICO = 18
 HORA_RADAR_PRIVADO = 9
+HORA_ENQUETE_DIA = 12
 HORARIOS_COMUNIDADE = {
     7: "manha",
     12: "tarde",
@@ -179,11 +180,67 @@ DIVISOES = [
     },
 ]
 
+PESO_DIVISAO_80_20 = {
+    "Ferramentas & Garagem": 8,
+    "Casa & Cozinha": 5,
+    "Tech & Casa Inteligente": 3,
+    "Utilidades & Campeões": 2,
+    "Saúde, Beleza & Fitness": 2,
+}
+
 ESTRATEGIAS_PERSUASAO_OFERTA = [
-    "Moeda Social + Alívio Prático: mostre por que quem aproveita isso em loja oficial parece muito mais esperto do que quem paga o dobro no shopping.",
-    "Micro-História do Dia a Dia: faça a pessoa visualizar o problema chato de casa/trabalho que esse item resolve já nesta semana.",
-    "Quebra de Medo (Sebrae): destaque que é loja oficial com nota fiscal, garantia e zero risco de golpe.",
-    "Gatilho de Compartilhamento: sugira sutilmente que vale mandar esse achado pra quem estava pesquisando algo parecido antes que o preço vire.",
+    "Foco em Decisão (The Everything Store): diga em linguagem simples PARA QUEM esse item serve de verdade e POR QUE compensa frente a opções caras demais ou frágeis.",
+    "Curadoria Honesta (Satisfação Garantida): deixe claro que aqui só passa oferta que vale cada centavo em loja oficial, com nota fiscal e zero risco de dor de cabeça.",
+    "Moeda Social + Alívio Prático: mostre o problema chato da rotina de casa/oficina que esse item resolve já nesta semana sem pagar preço cheio.",
+    "Cauda Longa + Compartilhamento: fale direto com quem entende a utilidade real disso e sugira mandar o achado para aquele amigo ou parente que está pesquisando.",
+]
+
+ENQUETES_CANAL = [
+    {
+        "pergunta": "🔍 Garimpo de amanhã no Achados Magnum: o que você quer que eu cace com desconto real?",
+        "opcoes": [
+            "🛠️ Ferramentas e Garagem",
+            "🍳 Casa, Cozinha e Eletro",
+            "📱 Tech e Casa Inteligente",
+            "💪 Saúde, Beleza e Dia a Dia",
+        ],
+    },
+    {
+        "pergunta": "🏪 Qual loja oficial você mais confia para aproveitar quedas de preço hoje?",
+        "opcoes": [
+            "📦 Amazon Brasil",
+            "🤝 Mercado Livre",
+            "💙 Magalu Parceiro",
+            "🛠️ Loja do Mecânico / Shopee",
+        ],
+    },
+    {
+        "pergunta": "💸 Qual faixa de preço mais te ajuda a economizar de verdade no mês?",
+        "opcoes": [
+            "🔥 Achados até R$ 100",
+            "⚖️ Custo-benefício R$ 100 a R$ 280",
+            "🏆 Curva A acima de R$ 280",
+            "🎟️ Só quero cupom e frete rápido",
+        ],
+    },
+    {
+        "pergunta": "🧠 Quando você abre o Achados Magnum, o que mais pesa pra clicar?",
+        "opcoes": [
+            "📉 Queda real de preço",
+            "🛡️ Loja oficial com nota fiscal",
+            "⭐ Boa avaliação de quem comprou",
+            "🚚 Envio rápido / Frete grátis",
+        ],
+    },
+    {
+        "pergunta": "🔧 Se eu filtrar UMA lista especial de fim de semana, qual você prefere?",
+        "opcoes": [
+            "🔩 Kit de ferramentas e manutenção",
+            "☕ Eletros práticos pra cozinha",
+            "🔌 Acessórios úteis pro celular/PC",
+            "🏠 Organização e limpeza de casa",
+        ],
+    },
 ]
 
 CLIMA_DIA_SEMANA = {
@@ -198,34 +255,34 @@ CLIMA_DIA_SEMANA = {
 
 TEMAS_COMUNIDADE = {
     "manha": [
-        "Bom dia no café: agradeça quem acompanha desde o início e peça para mandar o Canal para aquela 1 pessoa da família que sempre compra por impulso.",
-        "Bom dia prático: reforce que aqui só caem links de lojas oficiais com nota fiscal e peça para indicar o Canal para 2 colegas de trabalho hoje.",
-        "Bom dia estoico: lembrar que economizar dinheiro real sobra pro que importa — peça pra salvar quem odeia pagar caro indicando o Canal.",
+        "Bom dia no café com transparência radical: explique que aqui se o produto não presta ou o preço é maquiado, ele fica de fora — peça para mandar o canal pra aquela 1 pessoa da família que compra por impulso.",
+        "Bom dia prático (Poder de Um): reforce que aqui você economiza sem risco (só lojas oficiais com nota fiscal) e peça para indicar o canal para 2 colegas de trabalho hoje.",
+        "Bom dia de curadoria real: lembrar que dinheiro economizado fica no bolso de quem compara — peça pra salvar quem odeia pagar caro indicando o canal.",
     ],
     "tarde": [
-        "Pausa do almoço: horário em que todo mundo olha o celular — peça para encaminhar o Canal no grupo da família ou pra um amigo que está montando casa ou ferramentas.",
-        "Boa tarde transparente: lembre que você não paga nada a mais pelos links oficiais aqui e peça para indicar o Canal pra alguém que precisa parar de pagar preço cheio.",
-        "Meio do dia: agradeça a confiança na curadoria sem spam e convide cada membro a trazer 1 ou 2 pessoas que gostam de comprar barato e seguro.",
+        "Pausa do almoço: horário em que todo mundo olha o celular — mostre para quem o garimpo ajuda (casa, ferramentas, dia a dia) e peça para encaminhar o canal no grupo da família.",
+        "Boa tarde transparente (Vai Fundo!): lembre que você não paga um centavo a mais pelos links oficiais aqui e que cada indicação ajuda a manter a curadoria gratuita viva sem spam.",
+        "Meio do dia com critério: agradeça a confiança na seleção (se não compensa de verdade, nem postamos) e convide cada membro a trazer 1 ou 2 pessoas que valorizam compra segura.",
     ],
     "noite": [
-        "Boa noite antes das 22h (silêncio noturno): agradeça pelo dia juntos e peça para mandar o Canal para aquele amigo que sempre paga caro por preguiça de pesquisar.",
-        "Fechando o expediente: reforce que só entram ofertas conferidas de lojas oficiais e peça aquela indicação limpa antes de descansar.",
-        "Boa noite com propósito: obrigado a quem fortalece o Achados Magnum desde cedo — indique o Canal para 2 amigos e amanhã às 07h voltamos.",
+        "Boa noite antes das 22h (silêncio noturno): agradeça pelo dia juntos, reforce o filtro honesto do canal e peça para mandar para aquele amigo que sempre paga caro por preguiça de pesquisar.",
+        "Fechando o expediente (Satisfação Garantida): lembre que confiança vale mais que qualquer post apressado — só entram ofertas conferidas de lojas oficiais — e peça aquela indicação limpa.",
+        "Boa noite com propósito: obrigado a quem fortalece o Achados Magnum desde cedo — indique o canal para 2 amigos e amanhã às 07h voltamos.",
     ],
 }
 
 FALLBACKS_COMUNIDADE = {
     "manha": [
-        "☀️ Bom dia no café!\n\nAqui no Achados Magnum só entram links conferidos de lojas oficiais (Amazon, Mercado Livre, Shopee, Magalu e Loja do Mecânico), com nota fiscal e zero spam.\n\nPedido sincero: manda esse Canal pra aquela 1 pessoa da família que vive pagando caro sem pesquisar!",
-        "☀️ Bom dia e ótima jornada!\n\nObrigado por construir esse Canal com a gente desde o começo. Se uma oferta já te ajudou a economizar, indica o Achados Magnum para 2 amigos que odeiam rasgar dinheiro!",
+        "☀️ Bom dia no café!\n\nAqui no Achados Magnum a regra é clara: se o produto não presta ou o desconto é maquiado, fica de fora. Só entram links conferidos de lojas oficiais, com nota fiscal e zero spam.\n\nManda esse canal pra aquela 1 pessoa da família que vive pagando caro sem pesquisar!",
+        "☀️ Bom dia e ótima jornada!\n\nObrigado por construir esse canal com a gente desde o começo. Se uma oferta já te ajudou a decidir melhor e economizar, indica o Achados Magnum para 2 amigos que odeiam rasgar dinheiro!",
     ],
     "tarde": [
-        "🌤️ Pausa do almoço!\n\nÉ nessa hora que muita gente fecha compra no impulso e paga o dobro. Aqui você recebe só achado real de loja oficial.\n\nEncaminha esse Canal para um colega ou amigo que está pesquisando ferramenta, eletro ou utilidades esta semana!",
-        "🌤️ Boa tarde, turma!\n\nGratidão a quem acompanha todos os dias. Dá uma força real pro nosso trabalho gratuito crescer: manda o Achados Magnum para 2 pessoas que precisam economizar de verdade!",
+        "🌤️ Pausa do almoço!\n\nÉ nessa hora que muita gente fecha compra no impulso e paga o dobro. Aqui você recebe só achado real de loja oficial — testado no critério para valer cada centavo.\n\nEncaminha esse canal para um colega ou amigo que está pesquisando ferramenta, eletro ou utilidades esta semana!",
+        "🌤️ Boa tarde, turma!\n\nVocê não paga nada a mais pelos links oficiais aqui e ajuda nosso trabalho gratuito a crescer sem spam. Manda o Achados Magnum para 2 pessoas que precisam economizar de verdade!",
     ],
     "noite": [
-        "🌙 Boa noite, turma!\n\nÀs 22h entramos em silêncio total até as 07h para respeitar seu descanso. Antes de fechar o celular, encaminha esse Canal para aquele amigo que sempre paga o preço cheio por preguiça de garimpar!",
-        "🌙 Encerrando o dia com gratidão!\n\nObrigado por confiar na nossa curadoria de lojas oficiais. Indique o Achados Magnum para 2 pessoas hoje e amanhã às 07h estamos de volta!",
+        "🌙 Boa noite, turma!\n\nÀs 22h entramos em silêncio total até as 07h para respeitar seu descanso. Aqui só entra oferta de loja oficial que realmente compensa. Antes de fechar o celular, encaminha esse canal para aquele amigo que sempre paga preço cheio!",
+        "🌙 Encerrando o dia com gratidão!\n\nConfiança é tudo: preferimos deixar uma oferta de fora do que indicar coisa ruim. Indique o Achados Magnum para 2 pessoas hoje e amanhã às 07h estamos de volta!",
     ],
 }
 
@@ -291,11 +348,13 @@ def carregar_estado_dia() -> dict:
             "pauta_video_enviada": False,
             "radar_privado_enviado": False,
             "gatilho_pos_almoco_enviado": False,
+            "enquete_dia_enviada": False,
         }
         salvar_json(SLOTS_DIA_PATH, estado)
     estado.setdefault("tentativas_oferta", {})
     estado.setdefault("radar_privado_tentativas", {"count": 0, "ultimo_ts": 0})
     estado.setdefault("gatilho_pos_almoco_enviado", False)
+    estado.setdefault("enquete_dia_enviada", False)
     return estado
 
 
@@ -368,6 +427,76 @@ def descrever_regra_100(produto: dict) -> Dict[str, str]:
         "zap": f"💰 *Por: {preco_fmt}*",
         "economia_fmt": "",
     }
+
+
+def extrair_beneficios_texto(card_text: str, divisao_nome: str = "") -> dict:
+    """Extrai sinais REAIS de logistica/confianca do card sem inventar frete gratis."""
+    txt = " ".join((card_text or "").split())
+    low = txt.lower()
+    badges = []
+    boost = 0
+
+    if re.search(r"cupom|aplicar\s+cupom", low):
+        badges.append("🎟️ Cupom na página")
+        boost += 10
+    elif re.search(r"(?:no|via|desconto\s+no)\s+pix|\bpix\b", low):
+        badges.append("⚡ Desconto no Pix")
+        boost += 10
+
+    if re.search(r"\bprime\b", low):
+        badges.append("⚡ Prime / Envio Rápido")
+        boost += 8
+    elif re.search(r"\b(?:full|chega\s+amanh[aã]|envio\s+r[aá]pido|entrega\s+r[aá]pida)\b", low):
+        badges.append("⚡ Envio Full / Rápido")
+        boost += 8
+    elif re.search(r"(?:frete|entrega)\s+gr[aá]tis", low):
+        badges.append("🚚 Frete Grátis")
+        boost += 8
+
+    nota_detectada = None
+    for padrao in (
+        r"(\d[.,]\d)\s*(?:de\s*5|/\s*5|estrelas?|★)",
+        r"(?:nota|avalia[cç][aã]o)\s*[:\-]?\s*(\d[.,]\d)",
+    ):
+        m_nota = re.search(padrao, low)
+        if m_nota:
+            try:
+                val = float(m_nota.group(1).replace(",", "."))
+                if 4.5 <= val <= 5.0:
+                    nota_detectada = val
+                    break
+            except ValueError:
+                pass
+
+    if nota_detectada is not None:
+        nota_fmt = f"{nota_detectada:.1f}".replace(".", ",")
+        badges.append(f"⭐ Nota {nota_fmt}/5")
+        boost += 6
+
+    if re.search(r"sem\s+juros|s/\s*juros", low):
+        badges.append("💳 Parcela s/ juros")
+        boost += 3
+
+    peso_80_20 = PESO_DIVISAO_80_20.get(divisao_nome, 0)
+    resumo = " · ".join(badges) if badges else "🛡️ Garantia: Loja oficial com nota fiscal"
+
+    return {
+        "badges": badges,
+        "resumo": resumo,
+        "score_bonus": boost + peso_80_20,
+        "peso_80_20": peso_80_20,
+        "tem_sinal_real": bool(badges),
+    }
+
+
+def formatar_beneficios_card(produto: dict) -> str:
+    resumo = (produto.get("beneficios_resumo") or "").strip()
+    if resumo:
+        return resumo
+    badges = produto.get("beneficios") or []
+    if badges:
+        return " · ".join(badges)
+    return "🛡️ Garantia: Loja oficial com nota fiscal"
 
 
 def extrair_primeiro_preco_brl(texto: str) -> Optional[float]:
@@ -646,8 +775,9 @@ def raspar_url_amazon(url: str, divisao: dict) -> List[dict]:
                 preco_antigo = None
 
         img_url = _extrair_imagem_valida(card.select_one("img.s-image, img"))
+        benef = extrair_beneficios_texto(card.get_text(" ", strip=True), divisao["nome"])
 
-        score = 10 + min(desconto, 50)
+        score = 10 + min(desconto, 50) + benef["score_bonus"]
         if TICKET_MINIMO <= preco_atual <= TICKET_CURVA_A:
             score += 18
         if desconto >= 15:
@@ -667,6 +797,8 @@ def raspar_url_amazon(url: str, divisao: dict) -> List[dict]:
                 "desconto": desconto,
                 "link": link_afiliado,
                 "imagem": img_url,
+                "beneficios": benef["badges"],
+                "beneficios_resumo": benef["resumo"],
                 "score": score,
             }
         )
@@ -719,7 +851,8 @@ def raspar_loja_mecanico(termo: str, divisao: dict, usar_render: bool = True) ->
 
         img_url = _extrair_imagem_valida(card.select_one("img"))
         chave_id = hashlib.md5(link_limpo.encode("utf-8")).hexdigest()[:10]
-        score = 20 + (15 if preco_atual <= TICKET_CURVA_A else 5)
+        benef = extrair_beneficios_texto(card.get_text(" ", strip=True), divisao["nome"])
+        score = 20 + (15 if preco_atual <= TICKET_CURVA_A else 5) + benef["score_bonus"]
 
         resultados.append(
             {
@@ -733,6 +866,8 @@ def raspar_loja_mecanico(termo: str, divisao: dict, usar_render: bool = True) ->
                 "desconto": 0,
                 "link": montar_link_mecanico(link_limpo),
                 "imagem": img_url,
+                "beneficios": benef["badges"],
+                "beneficios_resumo": benef["resumo"],
                 "score": score,
             }
         )
@@ -847,6 +982,10 @@ def raspar_mercado_livre_ofertas(termo: str = "") -> List[dict]:
                 preco_antigo = None
 
         img_url = _extrair_imagem_valida(card.select_one("img.promotion-item__img, img.poly-component__picture, img"))
+        benef = extrair_beneficios_texto(card.get_text(" ", strip=True), "Radar Privado")
+        score = 12 + min(desconto, 50) + benef["score_bonus"]
+        if TICKET_MINIMO <= preco_atual <= TICKET_CURVA_A:
+            score += 15
 
         resultados.append(
             {
@@ -860,6 +999,9 @@ def raspar_mercado_livre_ofertas(termo: str = "") -> List[dict]:
                 "desconto": desconto,
                 "link": montar_link_meli(href),
                 "imagem": img_url,
+                "beneficios": benef["badges"],
+                "beneficios_resumo": benef["resumo"],
+                "score": score,
             }
         )
 
@@ -914,6 +1056,10 @@ def raspar_magalu_ofertas(termo: str = "ofertas", permitir_render: bool = False)
                 preco_antigo = None
 
         img_url = _extrair_imagem_valida(card.select_one("img[data-testid='image'], img"))
+        benef = extrair_beneficios_texto(card.get_text(" ", strip=True), "Radar Privado")
+        score = 12 + min(desconto, 50) + benef["score_bonus"]
+        if TICKET_MINIMO <= preco_atual <= TICKET_CURVA_A:
+            score += 15
 
         resultados.append(
             {
@@ -927,6 +1073,9 @@ def raspar_magalu_ofertas(termo: str = "ofertas", permitir_render: bool = False)
                 "desconto": desconto,
                 "link": montar_link_magalu(url_abs),
                 "imagem": img_url,
+                "beneficios": benef["badges"],
+                "beneficios_resumo": benef["resumo"],
+                "score": score,
             }
         )
 
@@ -958,6 +1107,7 @@ def raspar_shopee_privado(termo: str = "parafusadeira") -> List[dict]:
         if len(titulo) < 10:
             continue
         img_url = _extrair_imagem_valida(a.select_one("img"))
+        benef = extrair_beneficios_texto(texto, "Radar Privado")
 
         resultados.append(
             {
@@ -971,6 +1121,9 @@ def raspar_shopee_privado(termo: str = "parafusadeira") -> List[dict]:
                 "desconto": 0,
                 "link": montar_link_shopee(url_abs),
                 "imagem": img_url,
+                "beneficios": benef["badges"],
+                "beneficios_resumo": benef["resumo"],
+                "score": 10 + benef["score_bonus"],
             }
         )
 
@@ -979,7 +1132,7 @@ def raspar_shopee_privado(termo: str = "parafusadeira") -> List[dict]:
 
 
 # ==============================================================================
-# COPYWRITING PERSUASIVO (4 LIVROS + SEBRAE · GEMINI 4 HYDROGEN)
+# COPYWRITING PERSUASIVO (12 LIVROS + SEBRAE · GEMINI 4 HYDROGEN)
 # ==============================================================================
 def chamar_gemini(prompt: str, max_tokens: int = 900) -> str:
     if not GEMINI_API_KEY:
@@ -1026,27 +1179,30 @@ def chamar_gemini(prompt: str, max_tokens: int = 900) -> str:
 
 def gerar_gancho_oferta(produto: dict) -> str:
     estrategia = random.choice(ESTRATEGIAS_PERSUASAO_OFERTA)
+    sinais = formatar_beneficios_card(produto)
     prompt = (
-        "Você é o estrategista de vendas e copywriter do canal 'Achados Magnum'.\n"
-        "Escreva 1 a 2 frases curtas e diretas (máximo 24 palavras) para fazer o leitor parar de pagar caro, confiar na loja oficial e clicar (ou encaminhar pra quem precisa).\n"
+        "Você é o estrategista e curador do canal 'Achados Magnum'.\n"
+        "Escreva 1 a 2 frases curtas e diretas (máximo 24 palavras) deixando claro PARA QUEM esse item serve e POR QUE compensa na prática.\n"
         "REGRAS OBRIGATÓRIAS:\n"
-        "- Aplique Moeda Social (compra inteligente) e Quebra de Medo (loja oficial com nota fiscal e garantia).\n"
-        "- NÃO cite preços, porcentagens, números nem valores em 'R$' (o bloco de preço formatado pela Regra dos 100 já vai abaixo).\n"
+        "- Seja honesto e prático: foque em utilidade real, loja oficial com nota fiscal e economia sem pagar caro à toa.\n"
+        "- NÃO cite preços, porcentagens, números nem valores em 'R$' (o bloco da Regra dos 100 já vai abaixo).\n"
+        "- NÃO invente frete grátis se não estiver nos sinais detectados abaixo.\n"
         "- NÃO cite 'Telegram' nem 'WhatsApp'. Sem mentiras, sem 'últimas unidades' falso, sem hashtags.\n"
         "- Linguagem popular do Brasil, humana, direta e sem cara de panfleto.\n"
         f"- Ângulo obrigatório: {estrategia}\n"
         f"Produto: {produto['titulo']}\n"
-        f"Loja oficial: {produto['loja']}"
+        f"Loja oficial: {produto['loja']}\n"
+        f"Sinais reais detectados: {sinais}"
     )
     txt = chamar_gemini(prompt, max_tokens=500)
     if txt:
         return txt.replace('"', "").replace("*", "").strip()[:200]
 
     fallbacks = [
-        "Para de pagar o dobro à toa: item direto em loja oficial com nota fiscal e garantia real.",
-        "Compra inteligente que resolve o dia a dia sem dor de cabeça — manda pra quem também tá pesquisando.",
-        "Qualidade conferida direto na loja oficial pra você economizar sem cair em site duvidoso.",
-        "Daquelas oportunidades que compensam rápido na rotina e ainda vêm com garantia de loja oficial.",
+        "Resolve a rotina sem dor de cabeça: para quem quer durabilidade com garantia real de loja oficial.",
+        "Curadoria limpa para parar de pagar preço cheio — manda pra quem também está pesquisando isso.",
+        "Se não prestasse ficava de fora: ótimo custo-benefício em loja oficial com nota fiscal.",
+        "Daquelas compras certas que compensam rápido no uso diário e evitam desperdício de dinheiro.",
     ]
     return random.choice(fallbacks)
 
@@ -1057,12 +1213,12 @@ def gerar_mensagem_comunidade(periodo: str) -> str:
     tema = random.choice(TEMAS_COMUNIDADE[periodo])
 
     prompt = (
-        "Você escreve para o CANAL 'Achados Magnum' aplicando os princípios de Contágio, Tribos e Hacking Growth.\n"
-        "Escreva uma mensagem INÉDITA e curta em português do Brasil (máximo 4 linhas curtas, tom humano, direto, honesto e sem cara de propaganda).\n"
+        "Você escreve para o CANAL 'Achados Magnum' aplicando Contágio, Tribos, Vai Fundo! e Satisfação Garantida.\n"
+        "Escreva uma mensagem INÉDITA e curta em português do Brasil (máximo 4 linhas curtas, tom humano, direto, transparente e sem cara de propaganda).\n"
         "REGRAS OBRIGATÓRIAS:\n"
-        "1. Comece ancorando na saudação e na rotina real do horário (café, almoço, domingo à tarde, fim do expediente).\n"
-        "2. Dê prova de confiança (Momento Aha): aqui só caem ofertas conferidas de lojas oficiais (Amazon, Mercado Livre, Shopee, Magalu, Loja do Mecânico) sem spam.\n"
-        "3. Aponte PARA QUEM específico encaminhar (ex.: 'para aquele amigo da família que sempre paga caro por preguiça de pesquisar' — nunca fale genérico 'quem merece').\n"
+        "1. Comece ancorando na saudação e na rotina real do horário (café, almoço, fim de tarde, fim do expediente).\n"
+        "2. Dê prova real de confiança e transparência: aqui só entram ofertas conferidas de lojas oficiais (Amazon, Mercado Livre, Shopee, Magalu, Loja do Mecânico) — se não presta ou o preço é maquiado, fica de fora.\n"
+        "3. Aponte PARA QUEM específico encaminhar (ex.: 'para aquele amigo da família que sempre paga caro por preguiça de pesquisar').\n"
         "4. Refira-se ao Achados Magnum SEMPRE como 'canal' (NUNCA use a palavra 'grupo').\n"
         "5. NÃO cite os nomes 'Telegram' nem 'WhatsApp' nem use asteriscos.\n"
         f"Rotina de hoje ({hoje.strftime('%d/%m')}): {clima}\n"
@@ -1081,9 +1237,9 @@ def gerar_gatilho_pos_almoco() -> str:
     clima = CLIMA_DIA_SEMANA.get(hoje.weekday(), "pausa pós-almoço")
     prompt = (
         "Escreva uma mensagem curta de pós-almoço (máximo 4 linhas) para o CANAL 'Achados Magnum'.\n"
-        "APLIQUE CONTÁGIO + TRIBOS + HACKING GROWTH:\n"
+        "APLIQUE CONTÁGIO + TRIBOS + SATISFAÇÃO GARANTIDA + EVERYTHING STORE:\n"
         "1. Conecte com a rotina pós-almoço do brasileiro (hora em que o pessoal abre loja no celular e paga caro por impulso).\n"
-        "2. Reforce segurança (Momento Aha): só entram ofertas conferidas de lojas oficiais com nota fiscal e garantia, zero golpe e zero spam.\n"
+        "2. Reforce curadoria honesta (Momento Aha): se o item não presta ou o desconto é falso, nem postamos — só entram lojas oficiais com nota fiscal e garantia.\n"
         "3. Moeda Social + alvo específico: peça para mandar o canal pra aquela 1 pessoa da família ou amigo que sempre compra no susto sem pesquisar antes.\n"
         "4. Chame SEMPRE de 'canal' (NUNCA de 'grupo'). NÃO cite WhatsApp nem Telegram no texto. Sem asteriscos.\n"
         f"Contexto do dia ({hoje.strftime('%d/%m')}): {clima}"
@@ -1106,16 +1262,17 @@ def gerar_pauta_video_15s_estruturada(produto: dict) -> Dict[str, str]:
     chamada_economia = regra100["destaque"]
 
     prompt = (
-        "Crie os 4 textos curtos para um vídeo vertical de 15 segundos (Reels/TikTok/Shorts) aplicando One Million Followers (regra 80/20 + shareability) e Contágio (Regra dos 100 + Moeda Social).\n"
+        "Crie os 4 textos curtos para um vídeo vertical de 15 segundos (Reels/TikTok/Shorts) aplicando One Million Followers (80/20 + shareability), Contágio (Regra dos 100) e Foco em Decisão (para quem serve + por que compensa).\n"
         f"Produto: {produto['titulo']}\n"
         f"Preço atual: {formatar_brl(produto['preco'])} ({produto['loja']})\n"
         f"Destaque pela Regra dos 100: {chamada_economia}\n"
+        f"Sinais reais: {formatar_beneficios_card(produto)}\n"
         "REGRAS OBRIGATÓRIAS:\n"
         "- NÃO use asteriscos (*), nem colchetes, nem marcas de tempo tipo '0-3s'.\n"
         "- TELA (0–2s): gancho de interrupção de rolagem (choque de preço ou erro que faz pagar o dobro), máximo 7 palavras em MAIÚSCULAS.\n"
-        "- FALA: parágrafo corrido natural (até 48 palavras) com micro-história ou alerta rápido (80% utilidade/economia real destacando o ganho acima pela Regra dos 100 + loja oficial, 20% chamada para o 1º comentário e link na bio).\n"
+        "- FALA: parágrafo corrido natural (até 48 palavras) explicando PARA QUEM serve e POR QUE compensa (80% utilidade/economia real pela Regra dos 100 + loja oficial com garantia, 20% chamada para o 1º comentário e link na bio).\n"
         "- LEG: legenda que incentiva encaminhar pra alguém específico + cita @achadosmagnum + 2 hashtags.\n"
-        "- COMENT: 1º comentário fixado conduzindo com clareza (estilo Sebrae) para clicar na foto e pegar o link oficial no canal @achadosmagnum.\n"
+        "- COMENT: 1º comentário fixado conduzindo com clareza para clicar na foto e pegar o link oficial no canal @achadosmagnum.\n"
         "- Responda EXATAMENTE nestas 4 linhas:\n"
         "TELA: ...\n"
         "FALA: ...\n"
@@ -1177,13 +1334,13 @@ def gerar_pauta_video_15s_estruturada(produto: dict) -> Dict[str, str]:
 def gerar_kit_atracao(tema: str) -> Dict[str, str]:
     alvo = tema.strip() or "ofertas de casa, ferramentas e eletrônicos"
     prompt = (
-        "Você é o estrategista do Achados Magnum (Contágio + One Million Followers + Tribos + Hacking Growth).\n"
+        "Você é o estrategista do Achados Magnum (Contágio + One Million Followers + Vai Fundo! + Cauda Longa + Tribos).\n"
         f"Tema/Nicho foco de hoje: {alvo}\n"
         "Crie 4 textos curtos em português do Brasil sem asteriscos (*), sem aspas e sem cara de spam:\n"
-        "1. FB_POST: Post curto para grupo do Facebook SEM NENHUM LINK no texto (evitar bloqueio), usando micro-história ou erro comum + Regra dos 100, pedindo pra comentarem 'EU QUERO' ou verem o 1º comentário.\n"
+        "1. FB_POST: Post curto de ajuda genuína para grupo do Facebook SEM NENHUM LINK no texto (evitar bloqueio), explicando um critério prático de compra ou erro comum + Regra dos 100, pedindo pra comentarem 'EU QUERO' ou verem o 1º comentário.\n"
         "2. FB_COMENT: Texto do 1º comentário do Facebook entregando acesso seguro ao Canal WhatsApp e Canal Telegram.\n"
-        "3. REELS_COMENT: Comentário útil e natural para deixar em vídeos virais do Reels/TikTok desse tema atraindo curiosos sem spam.\n"
-        "4. PARCERIA_DM: Mensagem curta e respeitosa (1-a-1) propondo troca de indicação limpa (share-for-share) para uma micro-página do nicho.\n"
+        "3. REELS_COMENT: Comentário útil que entrega valor primeiro em vídeos do Reels/TikTok desse nicho específico (Cauda Longa) atraindo curiosos sem cara de propaganda.\n"
+        "4. PARCERIA_DM: Mensagem curta e humana (Vai Fundo! — 1-a-1) propondo troca de indicação limpa (share-for-share) para uma micro-página do nicho.\n"
         "Responda EXATAMENTE com os rótulos FB_POST:, FB_COMENT:, REELS_COMENT:, PARCERIA_DM:"
     )
     bruto = chamar_gemini(prompt, max_tokens=950)
@@ -1246,15 +1403,15 @@ def gerar_kit_atracao(tema: str) -> Dict[str, str]:
 def gerar_scripts_atendimento_sebrae(assunto: str) -> Dict[str, str]:
     alvo = assunto.strip() or "produto da oferta"
     prompt = (
-        "Você adapta a 'Biblioteca de Scripts do Sebrae' para o atendente do 'Achados Magnum' vender no WhatsApp/Direct/comentários.\n"
+        "Você adapta a 'Biblioteca de Scripts do Sebrae' + 'Satisfação Garantida' (Efeito Pizza / Poder de Um) para o atendente do 'Achados Magnum' vender no WhatsApp/Direct/comentários.\n"
         f"Produto ou dúvida do cliente: {alvo}\n"
-        "REGRAS: Português natural do Brasil, sem asteriscos (*), sem cara de robô, conduzindo até o clique/compra em loja oficial.\n"
+        "REGRAS: Português natural do Brasil, sem asteriscos (*), transparência radical (nunca empurrar item ruim ou caro demais), conduzindo até a melhor compra em loja oficial.\n"
         "Responda EXATAMENTE com estes 5 rótulos (máximo 2-3 frases por bloco):\n"
-        "1_ABERTURA: Acolher sem jogar link seco e perguntar modelo/faixa de preço ou necessidade.\n"
-        "2_VALOR: Sustentar valor antes de preço (loja oficial, nota fiscal, garantia, economia real).\n"
-        "3_OBJECOES: Resposta leve para 'vou pensar' ou 'tá caro' identificando se o freio é orçamento, prazo ou dúvida.\n"
+        "1_ABERTURA: Acolher pelo 'Poder de Um' sem jogar link seco, perguntando uso real/faixa de preço ou necessidade.\n"
+        "2_VALOR: Sustentar valor e honestidade (para quem serve, nota fiscal, garantia e economia real).\n"
+        "3_OBJECOES: Resposta leve para 'vou pensar' ou 'tá caro' identificando se o freio é orçamento, prazo ou dúvida (oferecendo alternativa mais honesta se existir).\n"
         "4_FECHAMENTO: Resumir combinado e pedir confirmação pro próximo passo (mandar o link oficial).\n"
-        "5_RETOMADA: Retomada leve 1-2 dias depois sem cobrar ('você viu?') já convidando pro Canal se o momento mudou."
+        "5_RETOMADA: Retomada leve 1-2 dias depois sem pressão ('você viu?') já convidando pro Canal se quiser acompanhar quedas de preço."
     )
     bruto = chamar_gemini(prompt, max_tokens=1000)
 
@@ -1371,14 +1528,16 @@ def enviar_mensagem_comunidade_canal(periodo: str) -> bool:
 
 def _montar_texto_whatsapp_oferta(produto: dict, gancho: str) -> str:
     regra = descrever_regra_100(produto)
+    benef_txt = formatar_beneficios_card(produto)
     return (
         f"{produto['emoji']} *{produto['titulo'][:110]}*\n\n"
-        f"{gancho[:190]}\n\n"
+        f"{gancho[:180]}\n\n"
+        f"{benef_txt}\n"
         f"{regra['zap']}\n"
         f"🏪 Loja Oficial: {produto['loja']} _(nota e garantia)_\n\n"
         f"👉 {produto['link']}\n\n"
         f"📲 Canal WhatsApp: {CANAL_WHATSAPP_URL}\n"
-        f"🔥 _Achados Magnum — Oferta Verificada_"
+        f"🔥 _Achados Magnum — Curadoria Honesta_"
     )
 
 
@@ -1389,14 +1548,16 @@ def enviar_card_oferta(chat_id: str, produto: dict) -> bool:
     loja_esc = html.escape(produto["loja"])
     link_esc = html.escape(produto["link"], quote=True)
     regra = descrever_regra_100(produto)
+    benef_esc = html.escape(formatar_beneficios_card(produto))
 
     legenda = (
         f"{produto['emoji']} <b>{titulo_esc}</b>\n\n"
         f"{gancho_esc}\n\n"
+        f"<i>{benef_esc}</i>\n"
         f"{regra['tg']}\n"
         f"🏪 Loja Oficial: {loja_esc} <i>(nota fiscal e garantia)</i>\n\n"
         f"👉 <a href=\"{link_esc}\">GARANTIR OFERTA NA LOJA</a>\n\n"
-        f"🔥 <i>Achados Magnum — Oferta Verificada</i>"
+        f"🔥 <i>Achados Magnum — Curadoria Honesta</i>"
     )
     if len(legenda) > 1020:
         legenda = legenda[:1015] + "..."
@@ -1546,9 +1707,9 @@ def enviar_pauta_video_admin(produto: dict) -> bool:
 def enviar_boasvindas_admin() -> bool:
     texto_momento_aha = (
         "🔥 Bem-vindo ao Canal Achados Magnum!\n\n"
-        "Aqui NÃO tem spam nem conversa solta. Só entram ofertas reais e conferidas de lojas oficiais "
-        "(Amazon, Mercado Livre, Shopee, Magalu e Loja do Mecânico), com nota fiscal e garantia.\n\n"
-        "💡 Deixe as notificações ativas no silencioso se preferir e confira todo dia antes de comprar qualquer coisa no preço cheio.\n"
+        "Aqui NÃO tem spam nem conversa solta. Nossa regra é simples: se não presta ou o preço é maquiado, fica de fora. "
+        "Só entram ofertas reais de lojas oficiais (Amazon, Mercado Livre, Shopee, Magalu e Loja do Mecânico), com nota fiscal e garantia.\n\n"
+        "💡 Deixe as notificações ativas no silencioso se preferir e confira antes de pagar o preço cheio em qualquer compra.\n"
         "📲 Mande esse Canal para 1 amigo que vive pagando caro sem pesquisar!"
     )
     msg = (
@@ -1557,6 +1718,157 @@ def enviar_boasvindas_admin() -> bool:
         f"<code>{html.escape(texto_momento_aha)}</code>\n\n"
         f"📲 WhatsApp: <code>{html.escape(CANAL_WHATSAPP_URL)}</code>\n"
         f"✈️ Telegram: <code>{html.escape(CANAL_TELEGRAM_URL)}</code>"
+    )
+    return telegram_api("sendMessage", {"chat_id": ADMIN_CHAT_ID, "text": msg, "parse_mode": "HTML", "disable_web_page_preview": True}) is not None
+
+
+def escolher_enquete_do_dia(dia_ref: Optional[datetime] = None) -> dict:
+    dt = dia_ref or agora_brt()
+    idx = dt.timetuple().tm_yday % len(ENQUETES_CANAL)
+    return ENQUETES_CANAL[idx]
+
+
+def enviar_enquete_canal(chat_id: str, enquete: Optional[dict] = None) -> bool:
+    eq = enquete or escolher_enquete_do_dia()
+    res = telegram_api(
+        "sendPoll",
+        {
+            "chat_id": chat_id,
+            "question": eq["pergunta"][:290],
+            "options": [opt[:95] for opt in eq["opcoes"][:10]],
+            "is_anonymous": True,
+            "allows_multiple_answers": False,
+            "type": "regular",
+        },
+    )
+    return res is not None
+
+
+def _gerar_resposta_garimpo_1a1(pedido: str, selecionados: List[dict]) -> str:
+    resumo_itens = "\n".join(
+        [
+            f"- {p['loja']}: {p['titulo'][:90]} por {formatar_brl(p['preco'])} ({formatar_beneficios_card(p)}) | link: {p['link']}"
+            for p in selecionados
+        ]
+    )
+    prompt = (
+        "Você atende um seguidor no WhatsApp/Direct aplicando 'Satisfação Garantida' (Poder de Um + Efeito Pizza) e 'The Everything Store' (foco em decisão honesta).\n"
+        f"Pedido exato da pessoa: {pedido}\n"
+        f"Melhores opções reais garimpadas agora:\n{resumo_itens}\n\n"
+        "Escreva UMA resposta curta (máximo 5 linhas), calorosa e humana em pt-BR, SEM asteriscos (*), que:\n"
+        "1. Agradeça pelo pedido e indique a melhor opção explicando PARA QUEM serve e POR QUE compensa (ou alerte com honestidade se houver detalhe de voltagem/uso).\n"
+        "2. Entregue o link oficial direto da melhor opção.\n"
+        "3. Convide de forma leve para acompanhar mais quedas reais no canal Achados Magnum (sem spam)."
+    )
+    txt = chamar_gemini(prompt, max_tokens=550)
+    if txt and "http" in txt:
+        return txt.replace("*", "").strip()
+
+    melhor = selecionados[0]
+    regra = descrever_regra_100(melhor)
+    return (
+        f"Oi! Garimpei seu pedido ({pedido}) direto nas lojas oficiais com nota fiscal e garantia. "
+        f"Pelo custo-benefício real de hoje, a opção mais segura é {melhor['titulo'][:80]} na {melhor['loja']} "
+        f"({regra['destaque']} — {formatar_beneficios_card(melhor)}).\n\n"
+        f"Link oficial para conferir no seu CEP: {melhor['link']}\n\n"
+        f"Se quiser continuar pegando achados honestos assim sem spam, acompanha nosso canal: {CANAL_WHATSAPP_URL}"
+    )
+
+
+def enviar_garimpo_sob_demanda(pedido: str) -> bool:
+    if not ADMIN_CHAT_ID:
+        return False
+    alvo = pedido.strip()
+    if len(alvo) < 3:
+        telegram_api(
+            "sendMessage",
+            {
+                "chat_id": ADMIN_CHAT_ID,
+                "text": "🔎 Use: <code>/garimpo [o que a pessoa pediu]</code>\nEx.: <code>/garimpo parafusadeira bosch</code> ou <code>/garimpo air fryer 4 litros</code>",
+                "parse_mode": "HTML",
+            },
+        )
+        return False
+
+    telegram_api(
+        "sendMessage",
+        {
+            "chat_id": ADMIN_CHAT_ID,
+            "text": f"🔎 <b>GARIMPO SOB DEMANDA (1-A-1)</b>\nBuscando <i>{html.escape(alvo)}</i> na Amazon, Mercado Livre e Magalu...",
+            "parse_mode": "HTML",
+        },
+    )
+
+    candidatos = []
+    amz = raspar_url_amazon(f"https://www.amazon.com.br/s?k={quote(alvo)}&s=exact-aware-popularity-rank", DIVISOES[4])
+    if amz:
+        amz.sort(key=lambda x: x["score"], reverse=True)
+        candidatos.append(amz[0])
+    ml = raspar_mercado_livre_ofertas(alvo)
+    if ml:
+        ml.sort(key=lambda x: x.get("score", 0), reverse=True)
+        candidatos.append(ml[0])
+    mg = raspar_magalu_ofertas(alvo, permitir_render=True)
+    if mg:
+        mg.sort(key=lambda x: x.get("score", 0), reverse=True)
+        candidatos.append(mg[0])
+
+    if not candidatos:
+        telegram_api(
+            "sendMessage",
+            {
+                "chat_id": ADMIN_CHAT_ID,
+                "text": f"⚠️ Não encontrei oferta elegível (>= R$ {TICKET_MINIMO:.0f}) para <i>{html.escape(alvo)}</i> agora. Tente um termo mais direto (ex.: <code>/garimpo furadeira wap</code>).",
+                "parse_mode": "HTML",
+            },
+        )
+        return False
+
+    candidatos.sort(key=lambda x: x.get("score", 0), reverse=True)
+    enviados = 0
+    for item in candidatos[:3]:
+        if enviar_card_oferta(ADMIN_CHAT_ID, item):
+            enviados += 1
+            time.sleep(1.5)
+
+    resposta_1a1 = _gerar_resposta_garimpo_1a1(alvo, candidatos[:3])
+    url_comp = montar_url_compartilhar(f"Garimpo: {alvo[:40]}", resposta_1a1)
+    telegram_api(
+        "sendMessage",
+        {
+            "chat_id": ADMIN_CHAT_ID,
+            "text": (
+                f"🤝 <b>RESPOSTA PRONTA 1-A-1 (PODER DE UM · 1 TOQUE PARA COPIAR):</b>\n\n"
+                f"<code>{html.escape(resposta_1a1)}</code>"
+            ),
+            "parse_mode": "HTML",
+            "disable_web_page_preview": True,
+            "reply_markup": {"inline_keyboard": [[{"text": "📲 ENVIAR PELO WHATSAPP / REDES", "url": url_comp}]]},
+        },
+    )
+    return enviados > 0
+
+
+def enviar_playbook_s24_admin() -> bool:
+    if not ADMIN_CHAT_ID:
+        return False
+    msg = (
+        f"📱 <b>PLAYBOOK DIÁRIO GALAXY S24 · 20 MINUTOS (R$ 0)</b>\n"
+        f"<i>Rotina enxuta baseada nos 12 livros para crescer sem gastar 1 real:</i>\n\n"
+        "☀️ <b>09h05 — Curadoria Rápida (3 min):</b>\n"
+        "• Abra o /radar automático que já chegou no privado.\n"
+        "• Toque em <b>📲 ENVIAR WHATSAPP</b> só no que você mesmo compraria (regra: se não presta, fica de fora).\n\n"
+        "🌤️ <b>12h30 — Pausa do Almoço & Vídeo 15s (7 min):</b>\n"
+        "• O bot dispara sozinho a <b>Enquete do Canal (12h)</b> e o <b>Gatilho (13:41)</b>.\n"
+        "• Pegue a pauta do /video, grave a tela do S24 em 15s mostrando o preço oficial e cole Legenda + 1º Comentário no Reels/TikTok/Shorts.\n\n"
+        "🎯 <b>16h00 — Atração Gratuita & Parceria (5 min):</b>\n"
+        "• Rode <code>/atrair ferramentas</code> (ou o nicho do dia).\n"
+        "• Poste o texto SEM link em 2 grupos do Facebook e cole o Canal só no 1º comentário.\n"
+        "• Mande 1 DM de parceria limpa (share-for-share) pra uma micro-página.\n\n"
+        "🤝 <b>19h30 — Poder de Um / Atendimento (5 min):</b>\n"
+        "• Quem pediu produto no Direct/WhatsApp: rode <code>/garimpo [pedido]</code> e responda com 1 toque.\n"
+        "• Se travar na dúvida, use <code>/atender [produto]</code> (Scripts Sebrae).\n\n"
+        "😴 <b>22h00 — Silêncio Total:</b> O bot descansa até 07h e protege sua audiência."
     )
     return telegram_api("sendMessage", {"chat_id": ADMIN_CHAT_ID, "text": msg, "parse_mode": "HTML", "disable_web_page_preview": True}) is not None
 
@@ -1616,9 +1928,12 @@ def escutar_comandos_admin():
                             "text": (
                                 f"🤖 <b>CENTRAL MAGNUM ({BOT_VERSAO})</b>\n"
                                 "Comandos prontos no privado (toque para rodar):\n\n"
-                                "🎯 <b>Crescimento & Vendas (5 Livros):</b>\n"
+                                "🎯 <b>Crescimento, Comunidade & S24 (12 Livros):</b>\n"
+                                "• /playbook — Rotina diária de 20 min no Galaxy S24 (R$ 0)\n"
+                                "• /garimpo [pedido] — Garimpo sob demanda + resposta pronta 1-a-1\n"
+                                "• /enquete — Prévia da enquete do dia (ou /enquete publicar)\n"
                                 "• /atrair [tema] — Post FB sem link + 1º coment + Reels + DM 1-a-1\n"
-                                "• /atender [produto] — 5 Scripts Sebrae de fechamento 1-a-1\n"
+                                "• /atender [produto] — 5 Scripts Sebrae + Poder de Um\n"
                                 "• /boasvindas — Texto 'Momento Aha' pra fixar nos Canais\n"
                                 "• /gatilho — Prévia do Gatilho pós-almoço + botão Redes\n\n"
                                 "📦 <b>Ofertas & Vídeos:</b>\n"
@@ -1631,6 +1946,27 @@ def escutar_comandos_admin():
                     )
                 elif texto.startswith("/boasvindas"):
                     enviar_boasvindas_admin()
+                elif texto.startswith("/playbook"):
+                    enviar_playbook_s24_admin()
+                elif texto.startswith("/garimpo"):
+                    pedido = texto_orig[8:].strip()
+                    threading.Thread(target=enviar_garimpo_sob_demanda, args=(pedido,), daemon=True).start()
+                elif texto.startswith("/enquete"):
+                    arg = texto_orig[8:].strip().lower()
+                    def _rodar_enquete(publicar=(arg in ("publicar", "canal", "enviar"))):
+                        eq = escolher_enquete_do_dia()
+                        if publicar:
+                            if enviar_enquete_canal(CANAL_ID, eq):
+                                est_eq = carregar_estado_dia()
+                                est_eq["enquete_dia_enviada"] = True
+                                salvar_json(SLOTS_DIA_PATH, est_eq)
+                                telegram_api("sendMessage", {"chat_id": ADMIN_CHAT_ID, "text": "✅ Enquete do dia publicada no Canal Telegram!"})
+                            else:
+                                telegram_api("sendMessage", {"chat_id": ADMIN_CHAT_ID, "text": "❌ Falha ao publicar enquete no Canal."})
+                        else:
+                            enviar_enquete_canal(ADMIN_CHAT_ID, eq)
+                            telegram_api("sendMessage", {"chat_id": ADMIN_CHAT_ID, "text": "👆 Prévia da enquete de hoje! Para mandar pro Canal agora, toque em /enquete publicar"})
+                    threading.Thread(target=_rodar_enquete, daemon=True).start()
                 elif texto.startswith("/atrair"):
                     tema = texto_orig[7:].strip()
                     def _rodar_atrair(t=tema):
@@ -1791,6 +2127,7 @@ def escutar_comandos_admin():
                                 f"Versão: <code>{BOT_VERSAO}</code>\n"
                                 f"Ofertas postadas hoje: {est.get('slots_oferta')}\n"
                                 f"Comunidade hoje: {est.get('slots_comunidade')}\n"
+                                f"Enquete do dia (12h): {est.get('enquete_dia_enviada')}\n"
                                 f"Gatilho pós-almoço: 13:41 BRT (enviado={est.get('gatilho_pos_almoco_enviado')})\n"
                                 f"Pauta vídeo enviada: {est.get('pauta_video_enviada')}\n"
                                 f"Radar privado enviado: {est.get('radar_privado_enviado')}\n"
@@ -1798,7 +2135,7 @@ def escutar_comandos_admin():
                                 f"Último ciclo: {html.escape(_status_runtime.get('ultimo_status', ''))}\n"
                                 f"Erro Scraper: {html.escape(_status_runtime.get('ultimo_erro_scraper', 'nenhum'))}\n"
                                 f"Último erro: {html.escape(_status_runtime.get('ultimo_erro', 'nenhum'))}\n"
-                                "Comandos: /start | /atrair | /atender | /boasvindas | /video | /radar | /gatilho | /ia | /mecanico | /shopee | /status"
+                                "Comandos: /start | /playbook | /garimpo | /enquete | /atrair | /atender | /boasvindas | /video | /radar | /gatilho | /ia | /mecanico | /shopee | /status"
                             ),
                             "parse_mode": "HTML",
                         },
@@ -1985,6 +2322,7 @@ class HealthHandler(BaseHTTPRequestHandler):
                 f"Python: {sys.version.split()[0]}\n"
                 f"Ofertas hoje: {est.get('slots_oferta')}\n"
                 f"Comunidade hoje: {est.get('slots_comunidade')}\n"
+                f"Enquete do dia (12h): {est.get('enquete_dia_enviada')}\n"
                 f"Gatilho pos-almoco: 13:41 BRT (enviado={est.get('gatilho_pos_almoco_enviado')})\n"
                 f"Radar privado hoje: {est.get('radar_privado_enviado')}\n"
                 f"Erro Scraper: {_status_runtime.get('ultimo_erro_scraper')}\n"
@@ -2091,6 +2429,13 @@ def executar_ciclo() -> str:
                 estado["slots_comunidade"].append(hora)
                 salvar_json(SLOTS_DIA_PATH, estado)
                 time.sleep(3)
+
+        if hora == HORA_ENQUETE_DIA and not estado.get("enquete_dia_enviada"):
+            log("[ENQUETE] Publicando enquete interativa do dia no Canal...")
+            if enviar_enquete_canal(CANAL_ID):
+                estado["enquete_dia_enviada"] = True
+                salvar_json(SLOTS_DIA_PATH, estado)
+                time.sleep(2)
 
         if hora not in estado["slots_oferta"]:
             chave_hora = str(hora)
