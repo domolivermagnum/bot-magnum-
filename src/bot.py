@@ -34,7 +34,7 @@ def log(msg: str):
     print(msg, flush=True)
 
 
-BOT_VERSAO = "2026-12-13-v11"
+BOT_VERSAO = "2026-12-14-v12"
 
 
 # ==============================================================================
@@ -87,7 +87,9 @@ MAX_HISTORICO = 100
 INTERVALO_RETENTATIVA_SEG = 600  # 10 minutos entre retentativas de um mesmo slot
 MAX_TENTATIVAS_SLOT = 2
 INTERVALO_PULSO_LOG_SEG = 300  # Log de pulso a cada 5 min na janela ativa
-INTERVALO_AUTO_PING_SEG = 300  # Auto-ping no /Health a cada 5 min (07h–21h59 BRT)
+INTERVALO_AUTO_PING_SEG = 300  # Keep-alive 24h no /ping (2 bytes) para nunca dormir antes das 07h
+COOLDOWN_SCRAPER_403_SEG = 1800  # 30 min sem insistir na ScraperAPI se retornar 401/403
+COOLDOWN_GEMINI_429_SEG = 900  # 15 min pulando modelo primario se retornar 429
 
 USER_AGENTS = [
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
@@ -290,6 +292,8 @@ _boot_seed = int(time.time() // 1800)
 _ciclo_contador = _boot_seed
 _fonte_cursor = _boot_seed * 3
 _lock_execucao = threading.Lock()
+_scraper_cooldown_ate = 0.0
+_gemini_cooldown_ate: Dict[str, float] = {}
 _status_runtime = {
     "versao": BOT_VERSAO,
     "boot_brt": "",
@@ -520,7 +524,7 @@ def _extrair_imagem_valida(el) -> str:
         val = (el.get(attr) or "").strip()
         if val.startswith("//"):
             val = "https:" + val
-        if val.startswith("http") and "base64" not in val:
+        if val.startswith("http") and not any(x in val.lower() for x in ("base64", "transparent-pixel", "sprite", ".svg")):
             return val
     for s_attr in ("srcset", "data-srcset"):
         srcset = (el.get(s_attr) or "").strip()
@@ -641,12 +645,15 @@ def registrar_no_historico(produto: dict):
 # RASPAGEM DAS LOJAS
 # ==============================================================================
 def buscar_html(url: str, render_js: bool = False) -> str:
+    global _scraper_cooldown_ate
     headers = {
         "User-Agent": random.choice(USER_AGENTS),
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8",
     }
 
-    if SCRAPER_API_KEY:
+    agora_ts = time.time()
+    if SCRAPER_API_KEY and agora_ts >= _scraper_cooldown_ate:
         try:
             params = {
                 "api_key": SCRAPER_API_KEY,
@@ -655,14 +662,18 @@ def buscar_html(url: str, render_js: bool = False) -> str:
             }
             if render_js:
                 params["render"] = "true"
-            resp = requests.get("https://api.scraperapi.com", params=params, timeout=60 if render_js else 45)
+            resp = requests.get("https://api.scraperapi.com", params=params, timeout=50 if render_js else 35)
             if resp.status_code == 200 and len(resp.text) > 1500:
                 _status_runtime["ultimo_erro_scraper"] = "nenhum"
                 return resp.text
             msg = f"ScraperAPI HTTP {resp.status_code} (len={len(resp.text)})"
             _status_runtime["ultimo_erro_scraper"] = msg
-            _status_runtime["ultimo_erro"] = msg
-            log(f"[SCRAPERAPI] {msg} (render={render_js}) para {url[:60]}")
+            if resp.status_code in (401, 403):
+                _scraper_cooldown_ate = time.time() + COOLDOWN_SCRAPER_403_SEG
+                log(f"[SCRAPERAPI] {msg} -> pausa automatica de 30 min, usando HTTP direto.")
+            else:
+                _status_runtime["ultimo_erro"] = msg
+                log(f"[SCRAPERAPI] {msg} (render={render_js}) para {url[:60]}")
         except Exception as e:
             msg = f"ScraperAPI erro: {e}"
             _status_runtime["ultimo_erro_scraper"] = msg
@@ -672,9 +683,9 @@ def buscar_html(url: str, render_js: bool = False) -> str:
     if not render_js:
         try:
             resp = requests.get(url, headers=headers, timeout=25)
-            if resp.status_code == 200:
+            if resp.status_code == 200 and len(resp.text) > 1500:
                 return resp.text
-            log(f"[HTTP] Status {resp.status_code} para {url[:60]}")
+            log(f"[HTTP] Status {resp.status_code} (len={len(resp.text)}) para {url[:60]}")
         except Exception as e:
             log(f"[HTTP] Erro: {e}")
 
@@ -1143,7 +1154,10 @@ def chamar_gemini(prompt: str, max_tokens: int = 900) -> str:
         ("gemini-3.5-flash-lite", {"thinkingLevel": "MINIMAL"}),
     ]
 
+    agora_ts = time.time()
     for modelo, thinking_cfg in modelos:
+        if agora_ts < _gemini_cooldown_ate.get(modelo, 0.0):
+            continue
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent?key={GEMINI_API_KEY}"
         payload = {
             "contents": [{"parts": [{"text": prompt}]}],
@@ -1153,7 +1167,7 @@ def chamar_gemini(prompt: str, max_tokens: int = 900) -> str:
             },
         }
         try:
-            resp = requests.post(url, json=payload, timeout=30)
+            resp = requests.post(url, json=payload, timeout=20)
             if resp.status_code == 200:
                 data = resp.json()
                 partes = data.get("candidates", [{}])[0].get("content", {}).get("parts", [])
@@ -1166,9 +1180,13 @@ def chamar_gemini(prompt: str, max_tokens: int = 900) -> str:
                 if resultado:
                     return resultado
             else:
-                msg = f"Gemini ({modelo}) HTTP {resp.status_code}: {resp.text[:160]}"
-                _status_runtime["ultimo_erro"] = msg
-                log(f"[GEMINI] {msg}")
+                msg = f"Gemini ({modelo}) HTTP {resp.status_code}: {resp.text[:140]}"
+                if resp.status_code == 429:
+                    _gemini_cooldown_ate[modelo] = time.time() + COOLDOWN_GEMINI_429_SEG
+                    log(f"[GEMINI] {modelo} bateu 429 -> pulando por 15 min para fallback rapido.")
+                else:
+                    _status_runtime["ultimo_erro"] = msg
+                    log(f"[GEMINI] {msg}")
         except Exception as e:
             msg = f"Gemini ({modelo}) erro: {e}"
             _status_runtime["ultimo_erro"] = msg
@@ -1580,6 +1598,7 @@ def enviar_card_oferta(chat_id: str, produto: dict) -> bool:
     }
 
     if produto.get("imagem", "").startswith("http"):
+        erro_anterior = _status_runtime.get("ultimo_erro", "nenhum")
         res = telegram_api(
             "sendPhoto",
             {
@@ -1592,7 +1611,8 @@ def enviar_card_oferta(chat_id: str, produto: dict) -> bool:
         )
         if res is not None:
             return True
-        log("[TELEGRAM] sendPhoto falhou, tentando sendMessage com link.")
+        _status_runtime["ultimo_erro"] = erro_anterior
+        log("[TELEGRAM] sendPhoto falhou -> enviando card via sendMessage.")
 
     res = telegram_api(
         "sendMessage",
@@ -1868,7 +1888,7 @@ def enviar_playbook_s24_admin() -> bool:
         "🤝 <b>19h30 — Poder de Um / Atendimento (5 min):</b>\n"
         "• Quem pediu produto no Direct/WhatsApp: rode <code>/garimpo [pedido]</code> e responda com 1 toque.\n"
         "• Se travar na dúvida, use <code>/atender [produto]</code> (Scripts Sebrae).\n\n"
-        "😴 <b>22h00 — Silêncio Total:</b> O bot descansa até 07h e protege sua audiência."
+        "😴 <b>22h00 — Silêncio Total:</b> O bot descansa em vigília para disparar às 07h00 em ponto."
     )
     return telegram_api("sendMessage", {"chat_id": ADMIN_CHAT_ID, "text": msg, "parse_mode": "HTML", "disable_web_page_preview": True}) is not None
 
@@ -2131,7 +2151,7 @@ def escutar_comandos_admin():
                                 f"Gatilho pós-almoço: 13:41 BRT (enviado={est.get('gatilho_pos_almoco_enviado')})\n"
                                 f"Pauta vídeo enviada: {est.get('pauta_video_enviada')}\n"
                                 f"Radar privado enviado: {est.get('radar_privado_enviado')}\n"
-                                f"Auto-ping: {html.escape(_status_runtime.get('ultimo_ping', ''))}\n"
+                                f"Auto-ping 24h: {html.escape(_status_runtime.get('ultimo_ping', ''))}\n"
                                 f"Último ciclo: {html.escape(_status_runtime.get('ultimo_status', ''))}\n"
                                 f"Erro Scraper: {html.escape(_status_runtime.get('ultimo_erro_scraper', 'nenhum'))}\n"
                                 f"Último erro: {html.escape(_status_runtime.get('ultimo_erro', 'nenhum'))}\n"
@@ -2306,11 +2326,28 @@ def _render_pagina_compartilhar(titulo: str, texto: str) -> str:
 
 
 class HealthHandler(BaseHTTPRequestHandler):
+    def do_HEAD(self):
+        parsed = urlparse(self.path)
+        if parsed.path in ("/", "/Health", "/health", "/ping"):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
+            self.end_headers()
+        else:
+            self.send_response(404)
+            self.end_headers()
+
     def do_GET(self):
         parsed = urlparse(self.path)
         rota = parsed.path
 
-        if rota in ("/", "/Health", "/health"):
+        if rota == "/ping":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
+            self.end_headers()
+            self.wfile.write(b"OK")
+        elif rota in ("/", "/Health", "/health"):
             est = carregar_estado_dia()
             agora = agora_brt().strftime("%d/%m/%Y %H:%M:%S BRT")
             corpo = (
@@ -2318,15 +2355,15 @@ class HealthHandler(BaseHTTPRequestHandler):
                 f"BRT: {agora}\n"
                 f"Boot: {_status_runtime.get('boot_brt')}\n"
                 f"Ultimo ciclo: {_status_runtime.get('ultimo_ciclo_brt')} ({_status_runtime.get('ultimo_status')})\n"
-                f"Auto-ping: {_status_runtime.get('ultimo_ping')}\n"
+                f"Auto-ping 24h: {_status_runtime.get('ultimo_ping')}\n"
                 f"Python: {sys.version.split()[0]}\n"
                 f"Ofertas hoje: {est.get('slots_oferta')}\n"
                 f"Comunidade hoje: {est.get('slots_comunidade')}\n"
                 f"Enquete do dia (12h): {est.get('enquete_dia_enviada')}\n"
                 f"Gatilho pos-almoco: 13:41 BRT (enviado={est.get('gatilho_pos_almoco_enviado')})\n"
                 f"Radar privado hoje: {est.get('radar_privado_enviado')}\n"
-                f"Erro Scraper: {_status_runtime.get('ultimo_erro_scraper')}\n"
-                f"Ultimo erro: {_status_runtime.get('ultimo_erro')}\n"
+                f"Erro Scraper: {str(_status_runtime.get('ultimo_erro_scraper'))[:180]}\n"
+                f"Ultimo erro: {str(_status_runtime.get('ultimo_erro'))[:180]}\n"
             )
             self.send_response(200)
             self.send_header("Content-Type", "text/plain; charset=utf-8")
@@ -2360,18 +2397,16 @@ def iniciar_servidor_http():
 
 
 def auto_ping_render():
-    url_health = f"{RENDER_URL}/Health"
+    url_ping = f"{RENDER_URL}/ping"
     time.sleep(45)
     while True:
         agora = agora_brt()
-        if HORA_INICIO_BRT <= agora.hour < HORA_SILENCIO_BRT:
-            try:
-                resp = requests.get(url_health, timeout=15)
-                _status_runtime["ultimo_ping"] = f"{agora.strftime('%H:%M BRT')} ({resp.status_code})"
-            except Exception as e:
-                _status_runtime["ultimo_ping"] = f"{agora.strftime('%H:%M BRT')} (erro: {str(e)[:40]})"
-        else:
-            _status_runtime["ultimo_ping"] = f"{agora.strftime('%H:%M BRT')} (repouso noturno)"
+        modo = "silencio" if (agora.hour >= HORA_SILENCIO_BRT or agora.hour < HORA_INICIO_BRT) else "ativo"
+        try:
+            resp = requests.get(url_ping, timeout=15)
+            _status_runtime["ultimo_ping"] = f"{agora.strftime('%H:%M BRT')} ({resp.status_code} · {modo})"
+        except Exception as e:
+            _status_runtime["ultimo_ping"] = f"{agora.strftime('%H:%M BRT')} (erro: {str(e)[:35]})"
         time.sleep(INTERVALO_AUTO_PING_SEG)
 
 
