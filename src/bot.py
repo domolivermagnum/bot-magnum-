@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Bot Magnum - Achados Magnum (2026-12-15-v13)
+Bot Magnum - Achados Magnum (2026-12-15-v13.1)
 Operacao 100% automatizada | Custo R$ 0,00 | Silencio 22h-06h59 BRT
 Arquivo unico para Render (Python 3.11+ / 3.14, stdlib + requests + bs4)
 """
@@ -24,7 +24,7 @@ from bs4 import BeautifulSoup
 # ==============================================================================
 # CONFIGURACAO E VARIAVEIS DE AMBIENTE (ZERO SEGREDOS NO CODIGO)
 # ==============================================================================
-VERSAO = "2026-12-15-v13"
+VERSAO = "2026-12-15-v13.1"
 BRT = timezone(timedelta(hours=-3))
 
 PORT = int(os.environ.get("PORT", "10000"))
@@ -61,7 +61,7 @@ SILENCIO_INICIO = 22
 SILENCIO_FIM = 7  # 22:00 ate 06:59 BRT
 TICKET_MINIMO = 59.0
 MAX_LOJA_SEGUIDA = 2
-SHOPEE_ATIVA_AUTO = False  # Sem Open API ativa, evita gastar cota na tela de login
+SHOPEE_ATIVA_AUTO = False
 
 # Agenda v13: Qualidade > Volume (4 ofertas/dia + 12h enquete + 13h41 + domingo 20h15)
 HORARIOS_OFERTA = [7, 12, 16, 20]
@@ -83,20 +83,20 @@ ARQ_SLOTS = "/tmp/magnum_slots_dia.json"
 ARQ_PRECOS = "/tmp/magnum_precos.json"
 ARQ_SEMANAL = "/tmp/magnum_semanal.json"
 
-HEADERS_DESKTOP = {
-    "User-Agent": (
+USER_AGENTS = [
+    (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-        "AppleWebKit/537.36 (KHTML, like Gecko) "
-        "Chrome/131.0.0.0 Safari/537.36"
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     ),
-    "Accept": (
-        "text/html,application/xhtml+xml,application/xml;q=0.9,"
-        "image/avif,image/webp,*/*;q=0.8"
+    (
+        "Mozilla/5.0 (X11; Linux x86_64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
     ),
-    "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7",
-    "Cache-Control": "no-cache",
-    "Pragma": "no-cache",
-}
+    (
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    ),
+]
 
 TERMOS_OFERTA = [
     "parafusadeira bosch",
@@ -136,13 +136,13 @@ ENQUETES_COMUNIDADE = [
 
 DICAS_COMUNIDADE = [
     (
-        "📌 *Radar Achados Magnum*\n"
+        "📌 <b>Radar Achados Magnum</b>\n"
         "Aqui filtramos ofertas a partir de R$ 59 focando em utilidade real e procedência.\n\n"
         f"🎥 Veja análises rápidas e bastidores no Instagram: {INSTAGRAM_VITRINE}\n"
         f"📲 Espelho WhatsApp: {CANAL_WHATSAPP_URL}"
     ),
     (
-        "💡 *Dica de compra inteligente*\n"
+        "💡 <b>Dica de compra inteligente</b>\n"
         "Antes de clicar em qualquer promoção, confira sempre se o vendedor é oficial ou bem avaliado e se o frete compensa para o seu CEP.\n\n"
         f"🔎 Precisa de algo específico? Peça no nosso canal ou confira os vídeos no {INSTAGRAM_VITRINE}"
     ),
@@ -183,6 +183,22 @@ def inicializar_status_proxies():
         }
         for nome, ativo in mapa.items():
             ESTADO["proxies"][nome]["status"] = "pronto" if ativo else "nao_configurado"
+
+
+def _headers_desktop():
+    return {
+        "User-Agent": random.choice(USER_AGENTS),
+        "Accept": (
+            "text/html,application/xhtml+xml,application/xml;q=0.9,"
+            "image/avif,image/webp,*/*;q=0.8"
+        ),
+        "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7",
+        "Upgrade-Insecure-Requests": "1",
+    }
+
+
+def _esc(texto):
+    return html.escape(str(texto or ""))
 
 
 # ==============================================================================
@@ -269,11 +285,6 @@ def registrar_semanal(loja, erro=None):
 
 
 def registrar_e_comparar_preco(chave_produto, preco_atual):
-    """
-    Historico de preco R$ 0 em /tmp/ (efemero entre deploys).
-    Regra honesta: so retorna selo de menor preco se ja existir observacao anterior
-    e o preco atual for estritamente menor.
-    """
     if not chave_produto or preco_atual <= 0:
         return None
     dados = _ler_json(ARQ_PRECOS, {"boot": ESTADO["boot_date"], "produtos": {}})
@@ -306,7 +317,7 @@ def registrar_e_comparar_preco(chave_produto, preco_atual):
 
 
 # ==============================================================================
-# UTILITARIOS DE TEMPO, TEXTO E VALIDACAO
+# UTILITARIOS DE TEMPO, TEXTO E DETECCAO ANTI-BOT
 # ==============================================================================
 def agora_brt():
     return datetime.now(BRT)
@@ -341,7 +352,6 @@ def formatar_brl(valor):
 
 
 def extrair_beneficios_texto(texto_bruto):
-    """Extrai apenas sinais explicitamente presentes no HTML/texto. Nunca inventa."""
     if not texto_bruto:
         return []
     low = texto_bruto.lower()
@@ -387,15 +397,27 @@ def eh_pagina_bloqueio(html_txt, loja=""):
     if not html_txt or len(html_txt.strip()) < 900:
         return "conteudo_curto"
     low = html_txt.lower()
-    if "validate.perfdrive.com" in low or "radware" in low:
+    if (
+        "validate.perfdrive.com" in low
+        or "radware" in low
+        or "ssjsinternal" in low
+        or "__uzdbm_" in low
+    ):
         return "radware_antibot"
+    if "captcha magalu" in low or "<title>captcha" in low:
+        return "magalu_captcha"
     if "just a moment..." in low and "cloudflare" in low:
         return "cloudflare_challenge"
     if "api-services-support@amazon" in low or "validatecaptcha" in low:
         return "amazon_captcha"
     if "digite os caracteres" in low or "type the characters you see" in low:
         return "captcha"
-    if loja == "mercadolivre" and ("suspicious traffic" in low or "recaptcha" in low):
+    if loja == "mercadolivre" and (
+        "suspicious-traffic" in low
+        or "suspicious traffic" in low
+        or "account-verification" in low
+        or "recaptcha" in low
+    ):
         return "ml_antibot"
     if loja == "shopee" and ("/buyer/login" in low or "login to continue" in low):
         return "shopee_login"
@@ -407,8 +429,23 @@ def registrar_ultimo_erro(msg):
         ESTADO["ultimo_erro"] = f"{agora_brt().strftime('%d/%m %H:%M')} - {str(msg)[:180]}"
 
 
+def _resumir_erro_api(texto, limite=70):
+    if not texto:
+        return ""
+    t = re.sub(r"\s+", " ", str(texto)).strip()
+    try:
+        j = json.loads(t)
+        if isinstance(j, dict):
+            det = j.get("detail") or j.get("message") or j.get("code") or j.get("error")
+            if det:
+                return str(det)[:limite]
+    except Exception:
+        pass
+    return t[:limite]
+
+
 # ==============================================================================
-# TELEGRAM API (ENVIO ROBUSTO + CONTROLE DE FALHA LIMPO)
+# TELEGRAM API (HTML LIMPO COM FALLBACK SEM PARSE_MODE)
 # ==============================================================================
 def telegram_api(metodo, payload=None, timeout=20):
     if not TELEGRAM_TOKEN:
@@ -421,7 +458,7 @@ def telegram_api(metodo, payload=None, timeout=20):
         return {"ok": False, "description": str(exc)}
 
 
-def enviar_mensagem_privada(texto, reply_markup=None):
+def enviar_mensagem_privada(texto, reply_markup=None, parse_mode="HTML"):
     if not ADMIN_CHAT_ID:
         return {"ok": False}
     payload = {
@@ -429,9 +466,16 @@ def enviar_mensagem_privada(texto, reply_markup=None):
         "text": texto[:4000],
         "disable_web_page_preview": True,
     }
+    if parse_mode:
+        payload["parse_mode"] = parse_mode
     if reply_markup:
         payload["reply_markup"] = reply_markup
-    return telegram_api("sendMessage", payload)
+    res = telegram_api("sendMessage", payload)
+    if not res.get("ok") and parse_mode:
+        payload.pop("parse_mode", None)
+        payload["text"] = re.sub(r"</?(?:b|i|code|a)[^>]*>", "", payload["text"])
+        res = telegram_api("sendMessage", payload)
+    return res
 
 
 def alerta_proxy_privado(provedor, motivo):
@@ -444,7 +488,7 @@ def alerta_proxy_privado(provedor, motivo):
             return
         ESTADO["alertas_proxy_hoje"][chave] = True
     enviar_mensagem_privada(
-        f"⚠️ Alerta Proxy ({provedor}): {motivo}\n"
+        f"⚠️ <b>Alerta Proxy ({_esc(provedor)}):</b> {_esc(motivo)}\n"
         "Entrou em cooldown automático para não travar a fila. "
         "Confira os créditos ou variáveis no Render."
     )
@@ -458,6 +502,7 @@ def enviar_telegram_oferta(chat_id, texto, imagem_url="", reply_markup=None):
             "chat_id": chat_id,
             "photo": img,
             "caption": texto[:1024],
+            "parse_mode": "HTML",
         }
         if reply_markup:
             payload_foto["reply_markup"] = reply_markup
@@ -468,11 +513,17 @@ def enviar_telegram_oferta(chat_id, texto, imagem_url="", reply_markup=None):
     payload_txt = {
         "chat_id": chat_id,
         "text": texto[:4000],
+        "parse_mode": "HTML",
         "disable_web_page_preview": False,
     }
     if reply_markup:
         payload_txt["reply_markup"] = reply_markup
     res_txt = telegram_api("sendMessage", payload_txt, timeout=20)
+    if not res_txt.get("ok"):
+        payload_txt.pop("parse_mode", None)
+        payload_txt["text"] = re.sub(r"</?(?:b|i|code|a)[^>]*>", "", payload_txt["text"])
+        res_txt = telegram_api("sendMessage", payload_txt, timeout=20)
+
     if res_txt.get("ok"):
         with STATE_LOCK:
             ESTADO["ultimo_erro"] = erro_anterior
@@ -482,7 +533,8 @@ def enviar_telegram_oferta(chat_id, texto, imagem_url="", reply_markup=None):
 
 
 def montar_botoes_oferta(link_afiliado, texto_zap):
-    msg_wa = urllib.parse.quote(texto_zap[:700])
+    texto_limpo = re.sub(r"</?(?:b|i|code|a)[^>]*>", "", texto_zap)
+    msg_wa = urllib.parse.quote(texto_limpo[:700])
     link_share = f"{RENDER_EXTERNAL_URL}/compartilhar?t={msg_wa}"
     return {
         "inline_keyboard": [
@@ -535,20 +587,21 @@ def _chamar_scrapingant(url, loja="", use_browser=False):
                 "https://api.scrapingant.com/v2/general",
                 params=params,
                 headers=headers,
-                timeout=30 if use_browser else 20,
+                timeout=35 if use_browser else 20,
             )
             if r.status_code == 200:
                 bloq = eh_pagina_bloqueio(r.text, loja)
                 if bloq:
-                    return None, f"scrapingant_{bloq}"
+                    return None, f"scrapingant_{'js_' if use_browser else ''}{bloq}"
                 _marcar_proxy_ok("scrapingant")
                 return r.text, "ok"
+            det = _resumir_erro_api(r.text, 55)
             if r.status_code in (401, 402, 403, 429):
-                _marcar_proxy_erro("scrapingant", r.status_code, r.text[:80])
-                return None, f"scrapingant_http_{r.status_code}"
-            return None, f"scrapingant_http_{r.status_code}"
+                _marcar_proxy_erro("scrapingant", r.status_code, det)
+            tag_b = "_js" if use_browser else ""
+            return None, f"scrapingant{tag_b}_http_{r.status_code}" + (f":{det}" if det else "")
         except Exception as exc:
-            return None, f"scrapingant_exc:{str(exc)[:50]}"
+            return None, f"scrapingant_exc:{str(exc)[:45]}"
 
 
 def _chamar_zenrows(url, loja=""):
@@ -563,12 +616,12 @@ def _chamar_zenrows(url, loja=""):
                 return None, f"zenrows_{bloq}"
             _marcar_proxy_ok("zenrows")
             return r.text, "ok"
+        det = _resumir_erro_api(r.text, 55)
         if r.status_code in (401, 402, 403, 429):
-            _marcar_proxy_erro("zenrows", r.status_code, r.text[:80])
-            return None, f"zenrows_http_{r.status_code}"
-        return None, f"zenrows_http_{r.status_code}"
+            _marcar_proxy_erro("zenrows", r.status_code, det)
+        return None, f"zenrows_http_{r.status_code}" + (f":{det}" if det else "")
     except Exception as exc:
-        return None, f"zenrows_exc:{str(exc)[:50]}"
+        return None, f"zenrows_exc:{str(exc)[:45]}"
 
 
 def _chamar_scrapedo(url, loja=""):
@@ -584,11 +637,10 @@ def _chamar_scrapedo(url, loja=""):
             _marcar_proxy_ok("scrapedo")
             return r.text, "ok"
         if r.status_code in (401, 402, 403, 429):
-            _marcar_proxy_erro("scrapedo", r.status_code, r.text[:80])
-            return None, f"scrapedo_http_{r.status_code}"
+            _marcar_proxy_erro("scrapedo", r.status_code, _resumir_erro_api(r.text, 55))
         return None, f"scrapedo_http_{r.status_code}"
     except Exception as exc:
-        return None, f"scrapedo_exc:{str(exc)[:50]}"
+        return None, f"scrapedo_exc:{str(exc)[:45]}"
 
 
 def _chamar_scraperapi(url, loja=""):
@@ -605,15 +657,24 @@ def _chamar_scraperapi(url, loja=""):
             return r.text, "ok"
         if r.status_code in (401, 402, 403, 429):
             _marcar_proxy_erro("scraperapi", r.status_code, f"len={len(r.text)}")
-            return None, f"scraperapi_http_{r.status_code}"
         return None, f"scraperapi_http_{r.status_code}"
     except Exception as exc:
-        return None, f"scraperapi_exc:{str(exc)[:50]}"
+        return None, f"scraperapi_exc:{str(exc)[:45]}"
 
 
 def _chamar_direto(url, loja=""):
     try:
-        r = requests.get(url, headers=HEADERS_DESKTOP, timeout=15, allow_redirects=True)
+        sess = requests.Session() if hasattr(requests, "Session") else None
+        if sess is not None:
+            if loja == "amazon":
+                try:
+                    sess.get("https://www.amazon.com.br/", headers=_headers_desktop(), timeout=10)
+                except Exception:
+                    pass
+            r = sess.get(url, headers=_headers_desktop(), timeout=15, allow_redirects=True)
+        else:
+            r = requests.get(url, headers=_headers_desktop(), timeout=15, allow_redirects=True)
+
         if r.status_code == 200:
             bloq = eh_pagina_bloqueio(r.text, loja)
             if bloq:
@@ -621,7 +682,7 @@ def _chamar_direto(url, loja=""):
             return r.text, "ok"
         return None, f"direto_http_{r.status_code}"
     except Exception as exc:
-        return None, f"direto_exc:{str(exc)[:50]}"
+        return None, f"direto_exc:{str(exc)[:45]}"
 
 
 def baixar_html_inteligente(url, loja="", permitir_browser_js=False):
@@ -660,7 +721,7 @@ def baixar_html_inteligente(url, loja="", permitir_browser_js=False):
 
 
 # ==============================================================================
-# SCRAPERS DAS LOJAS (PARSERS ROBUSTOS + LINKS DE AFILIADO)
+# SCRAPERS DAS LOJAS (PARSERS ROBUSTOS + ESCALONAMENTO SE 0 ITENS)
 # ==============================================================================
 def _link_afiliado_ml(url_bruta):
     if not url_bruta:
@@ -694,12 +755,7 @@ def _link_afiliado_mecanico(url_bruta):
     return f"{url_bruta}{sep}utm_source=afiliado&utm_campaign={urllib.parse.quote(LOJA_MECANICO_ID)}"
 
 
-def buscar_amazon(termo):
-    q = urllib.parse.quote_plus(termo)
-    url = f"https://www.amazon.com.br/s?k={q}"
-    html_txt, via = baixar_html_inteligente(url, loja="amazon", permitir_browser_js=False)
-    if not html_txt:
-        return [], via
+def _parse_amazon_html(html_txt, via):
     soup = BeautifulSoup(html_txt, "html.parser")
     itens = []
     for card in soup.select('div[data-component-type="s-search-result"]'):
@@ -719,12 +775,9 @@ def buscar_amazon(termo):
             continue
         sp_ant = card.select_one("span.a-price.a-text-price span.a-offscreen")
         preco_ant = limpar_preco(sp_ant.get_text(" ", strip=True) if sp_ant else "")
-        desc_pct = 0
-        if preco_ant > preco:
-            desc_pct = int(round(((preco_ant - preco) / preco_ant) * 100))
+        desc_pct = int(round(((preco_ant - preco) / preco_ant) * 100)) if preco_ant > preco else 0
         img_el = card.select_one("img.s-image")
         img = img_el.get("src", "") if img_el else ""
-        texto_card = card.get_text(" ", strip=True)
         link = f"https://www.amazon.com.br/dp/{asin}?tag={AMAZON_TAG}"
         itens.append(
             {
@@ -736,21 +789,33 @@ def buscar_amazon(termo):
                 "desconto_pct": desc_pct,
                 "link": link,
                 "imagem": _extrair_imagem_valida(img),
-                "beneficios": extrair_beneficios_texto(texto_card),
+                "beneficios": extrair_beneficios_texto(card.get_text(" ", strip=True)),
                 "via": via,
             }
         )
         if len(itens) >= 12:
             break
+    return itens
+
+
+def buscar_amazon(termo):
+    q = urllib.parse.quote_plus(termo)
+    url = f"https://www.amazon.com.br/s?k={q}"
+    html_txt, via = baixar_html_inteligente(url, loja="amazon", permitir_browser_js=True)
+    if not html_txt:
+        return [], via
+    itens = _parse_amazon_html(html_txt, via)
+    if not itens and via != "scrapingant_js" and SCRAPINGANT_API_KEY and not _proxy_em_cooldown("scrapingant"):
+        html_js, via_js = _chamar_scrapingant(url, loja="amazon", use_browser=True)
+        if html_js:
+            itens = _parse_amazon_html(html_js, "scrapingant_js")
+            if itens:
+                return itens, "scrapingant_js"
+        return [], f"{via} -> 0_itens ({via_js})"
     return itens, via
 
 
-def buscar_mercadolivre(termo):
-    q = urllib.parse.quote(termo.strip().replace(" ", "-"))
-    url = f"https://lista.mercadolivre.com.br/{q}"
-    html_txt, via = baixar_html_inteligente(url, loja="mercadolivre", permitir_browser_js=True)
-    if not html_txt:
-        return [], via
+def _parse_ml_html(html_txt, via):
     soup = BeautifulSoup(html_txt, "html.parser")
     itens = []
     cards = soup.select("div.poly-card, li.ui-search-layout__item")
@@ -780,13 +845,9 @@ def buscar_mercadolivre(termo):
             continue
         ant_box = card.select_one("s.andes-money-amount")
         preco_ant = limpar_preco(ant_box.get_text(" ", strip=True) if ant_box else "")
-        desc_pct = 0
-        if preco_ant > preco:
-            desc_pct = int(round(((preco_ant - preco) / preco_ant) * 100))
+        desc_pct = int(round(((preco_ant - preco) / preco_ant) * 100)) if preco_ant > preco else 0
         img_el = card.select_one("img")
-        img = ""
-        if img_el:
-            img = img_el.get("data-src") or img_el.get("src") or ""
+        img = (img_el.get("data-src") or img_el.get("src") or "") if img_el else ""
         mlb = re.search(r"(MLB-?\d+)", href)
         chave_id = f"ml_{mlb.group(1).replace('-', '')}" if mlb else f"ml_{idx}_{hash(href) & 0xFFFF}"
         itens.append(
@@ -805,21 +866,29 @@ def buscar_mercadolivre(termo):
         )
         if len(itens) >= 12:
             break
+    return itens
+
+
+def buscar_mercadolivre(termo):
+    q = urllib.parse.quote(termo.strip().replace(" ", "-"))
+    url = f"https://lista.mercadolivre.com.br/{q}"
+    html_txt, via = baixar_html_inteligente(url, loja="mercadolivre", permitir_browser_js=True)
+    if not html_txt:
+        return [], via
+    itens = _parse_ml_html(html_txt, via)
+    if not itens and via != "scrapingant_js" and SCRAPINGANT_API_KEY and not _proxy_em_cooldown("scrapingant"):
+        html_js, via_js = _chamar_scrapingant(url, loja="mercadolivre", use_browser=True)
+        if html_js:
+            itens = _parse_ml_html(html_js, "scrapingant_js")
+            if itens:
+                return itens, "scrapingant_js"
+        return [], f"{via} -> 0_itens ({via_js})"
     return itens, via
 
 
-def buscar_magalu(termo):
-    q = urllib.parse.quote(termo.strip())
-    if MAGALU_LOJA:
-        url = f"https://www.magazinevoce.com.br/{MAGALU_LOJA}/busca/{q}/"
-    else:
-        url = f"https://www.magazineluiza.com.br/busca/{q}/"
-    html_txt, via = baixar_html_inteligente(url, loja="magalu", permitir_browser_js=True)
-    if not html_txt:
-        return [], via
+def _parse_magalu_html(html_txt, via):
     soup = BeautifulSoup(html_txt, "html.parser")
     itens = []
-
     next_tag = soup.select_one("script#__NEXT_DATA__")
     if next_tag and next_tag.string:
         try:
@@ -904,18 +973,33 @@ def buscar_magalu(termo):
             )
             if len(itens) >= 12:
                 break
+    return itens
+
+
+def buscar_magalu(termo):
+    q = urllib.parse.quote(termo.strip())
+    if MAGALU_LOJA:
+        url = f"https://www.magazinevoce.com.br/{MAGALU_LOJA}/busca/{q}/"
+    else:
+        url = f"https://www.magazineluiza.com.br/busca/{q}/"
+    html_txt, via = baixar_html_inteligente(url, loja="magalu", permitir_browser_js=True)
+    if not html_txt:
+        return [], via
+    itens = _parse_magalu_html(html_txt, via)
+    if not itens and via != "scrapingant_js" and SCRAPINGANT_API_KEY and not _proxy_em_cooldown("scrapingant"):
+        html_js, via_js = _chamar_scrapingant(url, loja="magalu", use_browser=True)
+        if html_js:
+            itens = _parse_magalu_html(html_js, "scrapingant_js")
+            if itens:
+                return itens, "scrapingant_js"
+        return [], f"{via} -> 0_itens ({via_js})"
     return itens, via
 
 
-def buscar_loja_mecanico(termo):
-    q = urllib.parse.quote_plus(termo)
-    url = f"https://www.lojadomecanico.com.br/busca?q={q}"
-    html_txt, via = baixar_html_inteligente(url, loja="mecanico", permitir_browser_js=False)
-    if not html_txt:
-        return [], via
+def _parse_mecanico_html(html_txt, via):
     soup = BeautifulSoup(html_txt, "html.parser")
     itens = []
-    for idx, card in enumerate(soup.select(".product-card, .product-item, li.item")):
+    for idx, card in enumerate(soup.select(".product-card, .product-item, li.item, div[data-product-id]")):
         a_tit = card.select_one("a[title], h2 a, h3 a, .product-name a")
         if not a_tit:
             continue
@@ -945,6 +1029,23 @@ def buscar_loja_mecanico(termo):
         )
         if len(itens) >= 10:
             break
+    return itens
+
+
+def buscar_loja_mecanico(termo):
+    q = urllib.parse.quote_plus(termo)
+    url = f"https://www.lojadomecanico.com.br/busca?q={q}"
+    html_txt, via = baixar_html_inteligente(url, loja="mecanico", permitir_browser_js=True)
+    if not html_txt:
+        return [], via
+    itens = _parse_mecanico_html(html_txt, via)
+    if not itens and via != "scrapingant_js" and SCRAPINGANT_API_KEY and not _proxy_em_cooldown("scrapingant"):
+        html_js, via_js = _chamar_scrapingant(url, loja="mecanico", use_browser=True)
+        if html_js:
+            itens = _parse_mecanico_html(html_js, "scrapingant_js")
+            if itens:
+                return itens, "scrapingant_js"
+        return [], f"{via} -> 0_itens ({via_js})"
     return itens, via
 
 
@@ -989,7 +1090,7 @@ def gerar_copy_oferta(oferta, selo_preco=None):
     beneficios_str = " | ".join(oferta.get("beneficios") or []) or "nenhum sinal extra capturado"
     desc = oferta.get("desconto_pct", 0)
     prompt = (
-        "Escreva uma legenda curta em Portugues-BR para canal de ofertas no Telegram (max 4 linhas).\n"
+        "Escreva uma legenda curta em Portugues-BR sem formatacao markdown para canal de ofertas (max 4 linhas).\n"
         "REGRAS DURAS: NUNCA invente frete gratis, cupom, garantia ou menor preco.\n"
         "Inclua 1 linha 'Para quem serve:' e 1 linha 'Por que compensa:'.\n"
         f"Produto: {oferta['titulo']}\n"
@@ -1000,29 +1101,29 @@ def gerar_copy_oferta(oferta, selo_preco=None):
     )
     ia_txt = chamar_gemini(prompt)
 
-    cabecalho = f"🔥 *{oferta['titulo']}*\n"
-    linha_preco = f"💰 *{formatar_brl(oferta['preco'])}*"
+    cabecalho = f"🔥 <b>{_esc(oferta['titulo'])}</b>\n"
+    linha_preco = f"💰 <b>{_esc(formatar_brl(oferta['preco']))}</b>"
     if oferta.get("preco_antigo", 0) > oferta["preco"] and desc > 0:
-        linha_preco += f"  ~(de {formatar_brl(oferta['preco_antigo'])})~ · *-{desc}% OFF*"
-    linha_preco += f"\n🏪 Loja: *{oferta['loja']}*\n"
+        linha_preco += f"  <s>de {_esc(formatar_brl(oferta['preco_antigo']))}</s> · <b>-{desc}% OFF</b>"
+    linha_preco += f"\n🏪 Loja: <b>{_esc(oferta['loja'])}</b>\n"
 
-    bloco_selo = f"{selo_preco}\n" if selo_preco else ""
+    bloco_selo = f"{_esc(selo_preco)}\n" if selo_preco else ""
     bloco_benef = ""
     if oferta.get("beneficios"):
-        bloco_benef = "✅ " + " · ".join(oferta["beneficios"]) + "\n"
+        bloco_benef = "✅ " + _esc(" · ".join(oferta["beneficios"])) + "\n"
 
     if ia_txt and len(ia_txt) >= 25:
-        corpo = ia_txt.strip() + "\n"
+        corpo = _esc(ia_txt.strip()) + "\n"
     else:
         corpo = (
-            "🎯 *Para quem serve:* quem busca item prático e bem avaliado sem pagar caro.\n"
-            "📌 *Por que compensa:* preço conferido agora na loja oficial com rastreio direto.\n"
+            "🎯 <b>Para quem serve:</b> quem busca item prático e bem avaliado sem pagar caro.\n"
+            "📌 <b>Por que compensa:</b> preço conferido agora na loja oficial com rastreio direto.\n"
         )
 
     rodape = (
         f"\n{bloco_selo}{bloco_benef}"
-        f"🔗 {oferta['link']}\n\n"
-        f"ℹ️ _{AVISO_CONAR}_"
+        f"🔗 {_esc(oferta['link'])}\n\n"
+        f"ℹ️ <i>{_esc(AVISO_CONAR)}</i>"
     )
     return f"{cabecalho}{linha_preco}\n{corpo}{rodape}".strip()
 
@@ -1141,14 +1242,14 @@ def enviar_resumo_domingo(forcar=False):
         return False
     lojas_txt = ", ".join(f"{k}: {v}" for k, v in (dados.get("lojas") or {}).items()) or "nenhuma registrada desde o último boot"
     msg = (
-        "📊 *RESUMO SEMANAL — ACHADOS MAGNUM*\n"
-        f"🗓️ Semana: {semana_id} (dados em /tmp/ desde {ESTADO['boot_str']})\n"
+        "📊 <b>RESUMO SEMANAL — ACHADOS MAGNUM</b>\n"
+        f"🗓️ Semana: {_esc(semana_id)} (dados em /tmp/ desde {_esc(ESTADO['boot_str'])})\n"
         f"• Ofertas postadas: {dados.get('ofertas_total', 0)}\n"
-        f"• Lojas usadas: {lojas_txt}\n"
+        f"• Lojas usadas: {_esc(lojas_txt)}\n"
         f"• Erros registrados: {dados.get('erros', 0)}\n\n"
-        "❓ *Check-in rápido de crescimento (responda quando puder):*\n"
+        "❓ <b>Check-in rápido de crescimento (responda quando puder):</b>\n"
         "1) Quantos inscritos novos entraram no @achadosmagnum e no WhatsApp esta semana?\n"
-        f"2) Qual vídeo no {INSTAGRAM_VITRINE} trouxe mais visitas ao perfil?"
+        f"2) Qual vídeo no {_esc(INSTAGRAM_VITRINE)} trouxe mais visitas ao perfil?"
     )
     res = enviar_mensagem_privada(msg)
     if res.get("ok") and not forcar:
@@ -1193,7 +1294,12 @@ def executar_ciclo():
         dica = random.choice(DICAS_COMUNIDADE)
         res = telegram_api(
             "sendMessage",
-            {"chat_id": CANAL_ID, "text": dica, "disable_web_page_preview": True},
+            {
+                "chat_id": CANAL_ID,
+                "text": dica,
+                "parse_mode": "HTML",
+                "disable_web_page_preview": True,
+            },
         )
         if res.get("ok"):
             slots["comunidade"].append(hora)
@@ -1203,8 +1309,8 @@ def executar_ciclo():
     if (hora > HORA_ALMOCO or (hora == HORA_ALMOCO and minuto >= MINUTO_ALMOCO)) and not slots.get("almoco"):
         termo_v = random.choice(TERMOS_OFERTA)
         enviar_mensagem_privada(
-            f"🎬 *Pauta Pós-Almoço ({INSTAGRAM_VITRINE})*\n"
-            f"Tema sugerido: *{termo_v}*\n"
+            f"🎬 <b>Pauta Pós-Almoço ({_esc(INSTAGRAM_VITRINE)})</b>\n"
+            f"Tema sugerido: <b>{_esc(termo_v)}</b>\n"
             "• Gancho (0–2s): \"Pare de pagar caro nisso antes de ver esse achado\"\n"
             "• Tela: preço real na cara + para quem serve\n"
             "• CTA: \"Link na bio e no Telegram @achadosmagnum\"\n"
@@ -1231,13 +1337,13 @@ def executar_ciclo():
 def gerar_pauta_video(tema):
     tema = tema.strip() or random.choice(TERMOS_OFERTA)
     return (
-        f"🎥 *PAUTA DE VÍDEO CURTO — {INSTAGRAM_VITRINE}*\n"
-        f"📦 Produto/Tema: *{tema}*\n\n"
-        "1️⃣ *Gancho (0–2s):* \"Se você tá procurando isso aqui, segura 10 segundos antes de comprar.\"\n"
-        "2️⃣ *Preço na tela:* mostre o valor real em destaque + para quem serve.\n"
-        "3️⃣ *Benefício real:* diga sem exagero o que entrega na prática.\n"
-        f"4️⃣ *CTA final:* \"O link seguro tá nos Stories / bio do {INSTAGRAM_VITRINE} e no canal @achadosmagnum.\"\n"
-        "5️⃣ *CONAR:* ative o rótulo de parceria paga ou coloque *#publicidade* visível."
+        f"🎥 <b>PAUTA DE VÍDEO CURTO — {_esc(INSTAGRAM_VITRINE)}</b>\n"
+        f"📦 Produto/Tema: <b>{_esc(tema)}</b>\n\n"
+        "1️⃣ <b>Gancho (0–2s):</b> \"Se você tá procurando isso aqui, segura 10 segundos antes de comprar.\"\n"
+        "2️⃣ <b>Preço na tela:</b> mostre o valor real em destaque + para quem serve.\n"
+        "3️⃣ <b>Benefício real:</b> diga sem exagero o que entrega na prática.\n"
+        f"4️⃣ <b>CTA final:</b> \"O link seguro tá nos Stories / bio do {_esc(INSTAGRAM_VITRINE)} e no canal @achadosmagnum.\"\n"
+        "5️⃣ <b>CONAR:</b> ative o rótulo de parceria paga ou coloque <b>#publicidade</b> visível."
     )
 
 
@@ -1247,18 +1353,18 @@ def processar_comando_admin(texto):
 
     if low.startswith("/start") or low.startswith("/ajuda") or low.startswith("/comandos"):
         enviar_mensagem_privada(
-            f"🤖 *Magnum {VERSAO}* — Comandos Admin:\n"
-            "• `/garimpo [termo]` — busca 1-a-1 >= R$ 59 nas 4 lojas\n"
-            "• `/video [tema]` — roteiro curto para @dom_oliver_7\n"
-            "• `/enquete` — dispara enquete anônima no canal\n"
-            "• `/resumo` — prévia do resumo semanal\n"
-            "• `/playbook` — regras operacionais e janela segura\n"
-            "• `/status` ou `/health` — saúde dos proxies e ciclos"
+            f"🤖 <b>Magnum {_esc(VERSAO)}</b> — Comandos Admin:\n"
+            "• <code>/garimpo [termo]</code> — busca 1-a-1 >= R$ 59 nas 4 lojas\n"
+            "• <code>/video [tema]</code> — roteiro curto para @dom_oliver_7\n"
+            "• <code>/enquete</code> — dispara enquete anônima no canal\n"
+            "• <code>/resumo</code> — prévia do resumo semanal\n"
+            "• <code>/playbook</code> — regras operacionais e janela segura\n"
+            "• <code>/status</code> ou <code>/health</code> — saúde dos proxies e ciclos"
         )
         return
 
     if low.startswith("/status") or low.startswith("/health"):
-        enviar_mensagem_privada(montar_texto_health())
+        enviar_mensagem_privada(montar_texto_health(), parse_mode=None)
         return
 
     if low.startswith("/enquete"):
@@ -1277,10 +1383,10 @@ def processar_comando_admin(texto):
 
     if low.startswith("/playbook"):
         enviar_mensagem_privada(
-            "📘 *PLAYBOOK ACHADOS MAGNUM (v13)*\n"
+            "📘 <b>PLAYBOOK ACHADOS MAGNUM (v13.1)</b>\n"
             "• Custo: R$ 0,00 | Silêncio: 22h às 06h59 BRT\n"
             f"• Slots de oferta: {HORARIOS_OFERTA} | Máx. {MAX_LOJA_SEGUIDA}x seguidas da mesma loja\n"
-            f"• Ticket mínimo: {formatar_brl(TICKET_MINIMO)} | Vitrine: {INSTAGRAM_VITRINE}\n"
+            f"• Ticket mínimo: {_esc(formatar_brl(TICKET_MINIMO))} | Vitrine: {_esc(INSTAGRAM_VITRINE)}\n"
             "• CONAR: #publicidade visível em todo post e vídeo\n"
             "• Janela segura de deploy: longe de 07h, 12h, 13h41, 16h e 20h BRT"
         )
@@ -1290,14 +1396,14 @@ def processar_comando_admin(texto):
         termo = t[8:].strip()
         if not termo:
             enviar_mensagem_privada(
-                "🔎 Use: `/garimpo [o que a pessoa pediu]`\n"
-                "Ex.: `/garimpo parafusadeira bosch` ou `/garimpo fone bluetooth`"
+                "🔎 Use: <code>/garimpo [o que a pessoa pediu]</code>\n"
+                "Ex.: <code>/garimpo parafusadeira bosch</code> ou <code>/garimpo fone bluetooth</code>"
             )
             return
 
         enviar_mensagem_privada(
-            f"🔎 *GARIMPO SOB DEMANDA (1-A-1)*\n"
-            f"Buscando *{termo}* na Amazon, Mercado Livre, Magalu e Loja do Mecânico..."
+            f"🔎 <b>GARIMPO SOB DEMANDA (1-A-1)</b>\n"
+            f"Buscando <b>{_esc(termo)}</b> na Amazon, Mercado Livre, Magalu e Loja do Mecânico..."
         )
         elegiveis, diag, total_brutos, menor_visto = garimpar_todas_lojas(termo, modo_garimpo=True)
 
@@ -1307,15 +1413,15 @@ def processar_comando_admin(texto):
             )
             if total_brutos == 0:
                 enviar_mensagem_privada(
-                    f"⚠️ Nenhuma loja retornou produtos para *{termo}* (bloqueio anti-bot ou proxy sem resposta).\n"
-                    f"Diagnóstico: `{detalhes}`"
+                    f"⚠️ Nenhuma loja retornou produtos para <b>{_esc(termo)}</b> (bloqueio anti-bot ou proxy sem resposta).\n"
+                    f"Diagnóstico: <code>{_esc(detalhes)}</code>"
                 )
             else:
                 menor_txt = formatar_brl(menor_visto) if menor_visto else "N/D"
                 enviar_mensagem_privada(
-                    f"⚠️ Encontrei {total_brutos} itens brutos, mas nenhum elegível >= {formatar_brl(TICKET_MINIMO)} "
-                    f"para *{termo}* (menor preço visto: {menor_txt}).\n"
-                    f"Diagnóstico: `{detalhes}`"
+                    f"⚠️ Encontrei {total_brutos} itens brutos, mas nenhum elegível >= {_esc(formatar_brl(TICKET_MINIMO))} "
+                    f"para <b>{_esc(termo)}</b> (menor preço visto: {_esc(menor_txt)}).\n"
+                    f"Diagnóstico: <code>{_esc(detalhes)}</code>"
                 )
             return
 
@@ -1463,7 +1569,6 @@ def iniciar_servidor_http():
 
 
 def auto_ping_render():
-    """Mantem Render Free acordado 24h (silencio continua travado nas tarefas)."""
     while True:
         time.sleep(540)
         try:
