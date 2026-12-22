@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Bot Magnum - Achados Magnum + Dom Oliver | Estoicismo (2026-12-22-v14.7)
+Bot Magnum - Achados Magnum + Dom Oliver | Estoicismo (2026-12-22-v14.8)
 Operacao 100% gratuita (R$ 0,00) | Render Free (512 MB RAM, 0.1 vCPU, Python 3.11+ / 3.14)
 - Achados Magnum: ofertas 24/7 (silencio 22h-06h59 BRT) + Shorts automaticos (YT OAuth)
 - Dom Oliver | Estoicismo: Upload Web privado streaming (ate 200 MB, sem compressao manual) +
   TURBO ESTUDIO YUV-NATIVO (sem colorbalance/curves/unsharp lentos; lutyuv roll-off janela +
   pele natural + vinheta assada no PNG + cortes/chunks <= 14s + close progressivo no rosto +
   audio -14 LUFS + legendas em lotes + titulo/descricao/hashtags automaticos via Gemini JSON) +
-  botoes individuais para YouTube, Instagram Reels (@dom_oliver_7), Facebook Page e TikTok (@dom.oliver7).
+  REVISAO EM 2 ETAPAS (Baixar 1 toque, Aprovar Video, Sugerir Mudanca -> Publicacao) +
+  retry automatico contra HTTP 503 nas legendas + botoes YT, IG (@dom_oliver_7), FB e TikTok (@dom.oliver7).
 Arquivo unico completo para Render: src/bot.py
 """
 
@@ -58,7 +59,7 @@ def _extrair_id_mecanico(valor):
 # ==============================================================================
 # CONFIGURACAO E VARIAVEIS DE AMBIENTE (ZERO SEGREDOS NO CODIGO)
 # ==============================================================================
-VERSAO = "2026-12-22-v14.7"
+VERSAO = "2026-12-22-v14.8"
 BRT = timezone(timedelta(hours=-3))
 
 PORT = int(os.environ.get("PORT", "10000"))
@@ -294,6 +295,8 @@ ESTADO = {
     "ultimo_estoico": "nenhum",
     "etapa_estoico": "livre",
     "etapa_estoico_ts": "",
+    "aguardando_sugestao_job": "",
+    "aguardando_sugestao_ts": 0.0,
     "gemini_cooldown_until": 0.0,
     "proxies": {
         "scrapingant": {"cooldown_until": 0.0, "status": "nao_configurado", "usos": 0},
@@ -320,6 +323,16 @@ def _url_upload_web():
     if not tok:
         return ""
     return f"{RENDER_EXTERNAL_URL}/upload?k={urllib.parse.quote(tok)}"
+
+
+def _url_download_estoico(job_id):
+    tok, _ = _obter_upload_token()
+    if not tok or not job_id:
+        return ""
+    return (
+        f"{RENDER_EXTERNAL_URL}/download/{urllib.parse.quote(str(job_id))}"
+        f"?k={urllib.parse.quote(tok)}"
+    )
 
 
 def _token_upload_valido(candidato):
@@ -882,25 +895,50 @@ def montar_botao_upload_web(texto="📤 Subir Vídeo Original (até 200 MB)"):
     return {"inline_keyboard": [[{"text": texto, "url": url}]]}
 
 
-def montar_botoes_estoico(job_id, legenda_copia):
+def montar_botoes_estoico_revisao(job_id):
+    """Etapa 1: assistir e revisar ANTES de liberar os botoes de publicacao."""
+    linhas = []
+    dl_url = _url_download_estoico(job_id)
+    if dl_url:
+        linhas.append([{"text": "⬇️ Baixar MP4 (1 toque)", "url": dl_url}])
+    linhas.append([
+        {"text": "✅ Aprovar Vídeo", "callback_data": f"est_apr:{job_id}"},
+        {"text": "✏️ Sugerir Mudança", "callback_data": f"est_sug:{job_id}"},
+    ])
+    linhas.append([{"text": "🗑️ Descartar", "callback_data": f"est_del:{job_id}"}])
+    return {"inline_keyboard": linhas}
+
+
+def montar_botoes_estoico_publicar(job_id, legenda_copia):
+    """Etapa 2: so aparece depois de tocar em Aprovar Video."""
     copy_str = (legenda_copia or "Dom Oliver | Estoicismo #shorts #estoicismo")[:250].strip()
-    return {
-        "inline_keyboard": [
-            [{"text": "🚀 Publicar em TODAS (YT · IG · FB · TT)", "callback_data": f"est_all:{job_id}"}],
-            [
-                {"text": "▶️ YouTube", "callback_data": f"est_yt:{job_id}"},
-                {"text": "📸 Instagram", "callback_data": f"est_ig:{job_id}"},
-            ],
-            [
-                {"text": "📘 Facebook", "callback_data": f"est_fb:{job_id}"},
-                {"text": "🎵 TikTok (Inbox)", "callback_data": f"est_tt:{job_id}"},
-            ],
-            [
-                {"text": "📋 Copiar Legenda", "copy_text": {"text": copy_str}},
-                {"text": "🗑️ Descartar", "callback_data": f"est_del:{job_id}"},
-            ],
-        ]
-    }
+    linhas = [
+        [{"text": "🚀 Publicar em TODAS (YT · IG · FB · TT)", "callback_data": f"est_all:{job_id}"}],
+        [
+            {"text": "▶️ YouTube", "callback_data": f"est_yt:{job_id}"},
+            {"text": "📸 Instagram", "callback_data": f"est_ig:{job_id}"},
+        ],
+        [
+            {"text": "📘 Facebook", "callback_data": f"est_fb:{job_id}"},
+            {"text": "🎵 TikTok (Inbox)", "callback_data": f"est_tt:{job_id}"},
+        ],
+    ]
+    linha_util = [{"text": "📋 Copiar", "copy_text": {"text": copy_str}}]
+    dl_url = _url_download_estoico(job_id)
+    if dl_url:
+        linha_util.append({"text": "⬇️ Baixar", "url": dl_url})
+    linhas.append(linha_util)
+    linhas.append([
+        {"text": "↩️ Revisão", "callback_data": f"est_rev:{job_id}"},
+        {"text": "🗑️ Descartar", "callback_data": f"est_del:{job_id}"},
+    ])
+    return {"inline_keyboard": linhas}
+
+
+def montar_botoes_estoico(job_id, legenda_copia, aprovado=False):
+    if aprovado:
+        return montar_botoes_estoico_publicar(job_id, legenda_copia)
+    return montar_botoes_estoico_revisao(job_id)
 
 
 # ==============================================================================
@@ -1502,9 +1540,9 @@ def buscar_loja_mecanico(termo):
 
 
 # ==============================================================================
-# COBERTURA IA (GEMINI COM FALLBACK DETERMINISTICO)
+# COBERTURA IA (GEMINI COM RETRY CONTRA HTTP 503 / TIMEOUT)
 # ==============================================================================
-def chamar_gemini(
+def _chamar_gemini_com_diag(
     prompt_txt,
     max_tokens=260,
     temperature=0.5,
@@ -1512,11 +1550,12 @@ def chamar_gemini(
     timeout=30,
     response_json=False,
     modelos_override=None,
+    retries_transiente=0,
 ):
     if not GEMINI_API_KEY:
-        return None
+        return None, "GEMINI_API_KEY_ausente"
     if time.time() < ESTADO.get("gemini_cooldown_until", 0.0):
-        return None
+        return None, "gemini_cooldown_429"
     parts = [{"text": prompt_txt}]
     if inline_audio_path and os.path.exists(inline_audio_path):
         try:
@@ -1524,8 +1563,9 @@ def chamar_gemini(
                 b64 = base64.b64encode(f.read()).decode("ascii")
             parts.append({"inline_data": {"mime_type": "audio/mp3", "data": b64}})
         except Exception as exc:
-            registrar_ultimo_erro(f"Gemini audio read: {str(exc)[:80]}")
-            return None
+            msg = f"audio_read:{str(exc)[:60]}"
+            registrar_ultimo_erro(f"Gemini {msg}")
+            return None, msg
 
     modelos = list(modelos_override) if modelos_override else [
         "gemini-4-hydrogen",
@@ -1534,32 +1574,75 @@ def chamar_gemini(
     gen_cfg = {"temperature": temperature, "maxOutputTokens": max_tokens}
     if response_json:
         gen_cfg["responseMimeType"] = "application/json"
+
+    ultimo_mot = "sem_resposta"
+    esperas = (4, 9, 15)
     for mod in modelos:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{mod}:generateContent?key={GEMINI_API_KEY}"
         body = {
             "contents": [{"parts": parts}],
             "generationConfig": gen_cfg,
         }
-        try:
-            r = requests.post(url, json=body, timeout=timeout)
-            if r.status_code == 200:
-                data = r.json()
-                cands = data.get("candidates") or []
-                if cands:
-                    partes = cands[0].get("content", {}).get("parts", [])
-                    txt = "".join(p.get("text", "") for p in partes).strip()
-                    if txt:
-                        return txt
-            elif r.status_code == 429:
-                with STATE_LOCK:
-                    ESTADO["gemini_cooldown_until"] = time.time() + 900
-                registrar_ultimo_erro(f"Gemini ({mod}) HTTP 429 - cooldown 15m")
-                continue
-            else:
+        tentativas = max(1, int(retries_transiente) + 1)
+        for tent in range(tentativas):
+            try:
+                r = requests.post(url, json=body, timeout=timeout)
+                if r.status_code == 200:
+                    data = r.json()
+                    cands = data.get("candidates") or []
+                    if cands:
+                        partes = cands[0].get("content", {}).get("parts", [])
+                        txt = "".join(p.get("text", "") for p in partes).strip()
+                        if txt:
+                            return txt, "ok"
+                    ultimo_mot = f"{mod}:resposta_vazia"
+                    break
+                if r.status_code == 429:
+                    with STATE_LOCK:
+                        ESTADO["gemini_cooldown_until"] = time.time() + 900
+                    ultimo_mot = f"{mod}_HTTP_429"
+                    registrar_ultimo_erro(f"Gemini ({mod}) HTTP 429 - cooldown 15m")
+                    break
+                ultimo_mot = f"{mod}_HTTP_{r.status_code}"
                 registrar_ultimo_erro(f"Gemini ({mod}) HTTP {r.status_code}")
-        except Exception as exc:
-            registrar_ultimo_erro(f"Gemini ({mod}) {_mascarar_segredo(exc)[:100]}")
-    return None
+                if r.status_code in (500, 502, 503, 504) and tent + 1 < tentativas:
+                    time.sleep(esperas[min(tent, len(esperas) - 1)])
+                    continue
+                break
+            except Exception as exc:
+                ultimo_mot = f"{mod}:{_mascarar_segredo(exc)[:55]}"
+                registrar_ultimo_erro(f"Gemini ({mod}) {_mascarar_segredo(exc)[:100]}")
+                eh_trans = any(
+                    s in str(exc).lower() for s in ("timed out", "timeout", "connection", "reset", "temporar")
+                )
+                if eh_trans and tent + 1 < tentativas:
+                    time.sleep(esperas[min(tent, len(esperas) - 1)])
+                    continue
+                break
+    return None, ultimo_mot
+
+
+def chamar_gemini(
+    prompt_txt,
+    max_tokens=260,
+    temperature=0.5,
+    inline_audio_path=None,
+    timeout=30,
+    response_json=False,
+    modelos_override=None,
+    retries_transiente=0,
+):
+    txt, _ = _chamar_gemini_com_diag(
+        prompt_txt,
+        max_tokens=max_tokens,
+        temperature=temperature,
+        inline_audio_path=inline_audio_path,
+        timeout=timeout,
+        response_json=response_json,
+        modelos_override=modelos_override,
+        retries_transiente=retries_transiente,
+    )
+    return txt
 
 
 def gerar_copy_oferta(oferta, selo_preco=None):
@@ -2080,7 +2163,7 @@ def renderizar_short_achados(oferta, roteiro, prefixo_tmp):
 
 
 # ==============================================================================
-# ENGINE #2: DOM OLIVER | ESTOICISMO (TURBO ESTUDIO YUV-NATIVO v14.7)
+# ENGINE #2: DOM OLIVER | ESTOICISMO (TURBO ESTUDIO YUV-NATIVO v14.8)
 # ==============================================================================
 def _formatar_exc_ffmpeg(exc, etapa=""):
     pref = f"{etapa}: " if etapa else ""
@@ -2138,7 +2221,6 @@ def _normalizar_legendas_sync(itens_raw, duracao_video):
                 continue
             e = min(e, duracao_video - 0.02)
         if saida and s < saida[-1][1]:
-            # Ajusta fim do bloco anterior para zero piscar/sobreposicao
             ps, pe, pt = saida[-1]
             novo_pe = round(max(ps + 0.15, s - 0.02), 2)
             saida[-1] = (ps, novo_pe, pt)
@@ -2163,9 +2245,13 @@ def _limpar_hashtags(tags_raw):
 
 
 def _gerar_legendas_e_meta_gemini(caminho_video_cortado, prefixo_tmp, dur_corte=0.0):
-    """Transcreve audio POS-CORTE (16kHz mono 24kbps) e gera legendas + titulo + descricao + hashtags em 1 chamada."""
-    meta_padrao = {"titulo": "", "descricao": "", "hashtags": []}
-    if not GEMINI_API_KEY or not _tem_stream_audio(caminho_video_cortado):
+    """Transcreve audio POS-CORTE (16kHz mono 24kbps) com retry contra 503 + titulo/descricao/hashtags."""
+    meta_padrao = {"titulo": "", "descricao": "", "hashtags": [], "diag_legenda": ""}
+    if not GEMINI_API_KEY:
+        meta_padrao["diag_legenda"] = "GEMINI_API_KEY_ausente"
+        return [], meta_padrao
+    if not _tem_stream_audio(caminho_video_cortado):
+        meta_padrao["diag_legenda"] = "video_sem_audio"
         return [], meta_padrao
 
     if dur_corte <= 0:
@@ -2194,8 +2280,10 @@ def _gerar_legendas_e_meta_gemini(caminho_video_cortado, prefixo_tmp, dur_corte=
             timeout=60,
         )
         if not os.path.exists(mp3_leve) or os.path.getsize(mp3_leve) < 500:
+            meta_padrao["diag_legenda"] = "audio_vazio"
             return [], meta_padrao
         if os.path.getsize(mp3_leve) > 4 * 1024 * 1024:
+            meta_padrao["diag_legenda"] = "audio_maior_4mb"
             return [], meta_padrao
 
         dur_txt = f"{dur_corte:.2f}" if dur_corte > 0 else "exata"
@@ -2210,7 +2298,7 @@ def _gerar_legendas_e_meta_gemini(caminho_video_cortado, prefixo_tmp, dur_corte=
             '{"titulo": "...", "descricao": "...", "hashtags": ["estoicismo", "disciplina"], '
             '"legendas": [{"s": 0.0, "e": 1.8, "t": "texto exato falado"}]}\n'
         )
-        resp = chamar_gemini(
+        resp, diag_g = _chamar_gemini_com_diag(
             prompt,
             max_tokens=2200,
             temperature=0.1,
@@ -2218,8 +2306,10 @@ def _gerar_legendas_e_meta_gemini(caminho_video_cortado, prefixo_tmp, dur_corte=
             timeout=70,
             response_json=True,
             modelos_override=["gemini-3.5-flash-lite", "gemini-4-hydrogen"],
+            retries_transiente=2,
         )
         if not resp:
+            meta_padrao["diag_legenda"] = diag_g
             return [], meta_padrao
 
         parsed = None
@@ -2247,10 +2337,12 @@ def _gerar_legendas_e_meta_gemini(caminho_video_cortado, prefixo_tmp, dur_corte=
             "titulo": re.sub(r"\s+", " ", str(parsed.get("titulo") or "")).strip()[:85],
             "descricao": re.sub(r"\s+", " ", str(parsed.get("descricao") or "")).strip()[:400],
             "hashtags": _limpar_hashtags(parsed.get("hashtags") or []),
+            "diag_legenda": "ok" if legendas else "json_sem_legendas",
         }
         return legendas, meta
     except Exception as exc:
         registrar_ultimo_erro(f"Legenda Gemini: {str(exc)[:90]}")
+        meta_padrao["diag_legenda"] = f"parse_exc:{str(exc)[:50]}"
         return [], meta_padrao
     finally:
         if os.path.exists(mp3_leve):
@@ -2262,7 +2354,6 @@ def _gerar_legendas_e_meta_gemini(caminho_video_cortado, prefixo_tmp, dur_corte=
 
 def _criar_png_topo_estudio(caminho_png, largura=720, altura=1280):
     """Moldura editorial + vinheta radial ASSADA no PNG (zero custo de filtro FFmpeg por frame!)."""
-    # Gera mascara de vinheta em baixa resolucao (90x160 = ~10ms) e amplia com bilinear suave
     mw, mh = 90, 160
     alpha_mask = Image.new("L", (mw, mh), 0)
     px = alpha_mask.load()
@@ -2274,7 +2365,6 @@ def _criar_png_topo_estudio(caminho_png, largura=720, altura=1280):
             dist2 = dx * dx + dy * dy
             vig = max(0.0, min(1.0, (dist2 - 0.52) / 0.95))
             a_vig = int(132 * (vig ** 1.45))
-            # Degrade suave topo (editorial) e base (area da legenda)
             a_topo = int(125 * max(0.0, 1.0 - (y / (mh * 0.12))) ** 1.55)
             a_base = int(155 * max(0.0, (y - mh * 0.80) / (mh * 0.20)) ** 1.45)
             px[x, y] = min(195, max(a_vig, a_topo, a_base))
@@ -2412,14 +2502,104 @@ def _queimar_legendas_em_lotes(video_in, legendas, video_out, prefixo_tmp, batch
                     pass
 
 
-def editar_video_estoico(caminho_in, prefixo_tmp, avisar_progresso=False):
+def _finalizar_sem_legenda_faststart(video_corte, video_final):
+    res_fs = subprocess.run(
+        [_FFMPEG_EXE, "-y", "-loglevel", "error", "-i", video_corte, "-c", "copy", "-movflags", "+faststart", video_final],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        timeout=90,
+    )
+    if res_fs.returncode != 0 or not os.path.exists(video_final) or os.path.getsize(video_final) < 1000:
+        shutil.copyfile(video_corte, video_final)
+    return video_final
+
+
+def _remover_arquivo_silencioso(caminho):
+    if caminho and os.path.exists(caminho):
+        try:
+            os.remove(caminho)
+        except Exception:
+            pass
+
+
+def _limpar_arquivos_job_estoico(job, manter_final=False):
+    if not isinstance(job, dict):
+        return
+    if not manter_final:
+        _remover_arquivo_silencioso(job.get("path", ""))
+    _remover_arquivo_silencioso(job.get("corte_path", ""))
+    _remover_arquivo_silencioso(job.get("preview_path", ""))
+
+
+def _garantir_preview_telegram_mb(caminho_mp4, prefixo_tmp, limite_mb=47.0):
+    """Se o MP4 final passar de 47 MB (teto bot Telegram), gera copia mais leve so pro preview."""
+    if not caminho_mp4 or not os.path.exists(caminho_mp4):
+        return caminho_mp4
+    tam_mb = os.path.getsize(caminho_mp4) / (1024 * 1024)
+    if tam_mb <= limite_mb:
+        return caminho_mp4
+    prev_out = f"{prefixo_tmp}_tgprev.mp4"
+    try:
+        res = subprocess.run(
+            [
+                _FFMPEG_EXE, "-y", "-loglevel", "error", "-i", caminho_mp4,
+                "-c:v", "libx264", "-preset", "superfast", "-crf", "28", "-threads", "1",
+                "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k",
+                "-movflags", "+faststart", prev_out,
+            ],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=240,
+        )
+        if res.returncode == 0 and os.path.exists(prev_out) and os.path.getsize(prev_out) < 49 * 1024 * 1024:
+            return prev_out
+    except Exception:
+        pass
+    _remover_arquivo_silencioso(prev_out)
+    return caminho_mp4
+
+
+def _aplicar_legendas_em_corte(video_corte, prefixo_tmp, avisar_progresso=False):
+    """Roda SOMENTE [3/4] Gemini (com retry 503) + [4/4] legendas sobre o video ja cortado!"""
+    video_final = f"{prefixo_tmp}_final_{int(time.time())}.mp4"
+    try:
+        _definir_etapa_estoico(
+            "3/4_gemini",
+            "📝 <b>[3/4]</b> Sincronizando legendas com sua fala e criando título, descrição e hashtags..."
+            if avisar_progresso
+            else None,
+        )
+        dur_corte = _inspecionar_midia(video_corte).get("dur", 0.0)
+        legendas, meta_ia = _gerar_legendas_e_meta_gemini(video_corte, prefixo_tmp, dur_corte=dur_corte)
+        if not legendas:
+            _finalizar_sem_legenda_faststart(video_corte, video_final)
+            return video_final, [], meta_ia, "ok_turbo_sem_legenda"
+
+        _definir_etapa_estoico(
+            f"4/4_legendas({len(legendas)})",
+            f"✨ <b>[4/4]</b> Gravando {len(legendas)} blocos de legenda sincronizada no vídeo final..."
+            if avisar_progresso
+            else None,
+        )
+        ok_leg, info_leg = _queimar_legendas_em_lotes(video_corte, legendas, video_final, prefixo_tmp)
+        if not ok_leg:
+            registrar_ultimo_erro(f"Legenda overlay fallback: {info_leg[:100]}")
+            _finalizar_sem_legenda_faststart(video_corte, video_final)
+            meta_ia["diag_legenda"] = f"overlay_erro:{info_leg[:50]}"
+            return video_final, legendas, meta_ia, "ok_turbo_fallback_sem_overlay"
+        return video_final, legendas, meta_ia, "ok_estudio_turbo_yuv"
+    except Exception as exc:
+        return None, [], {"diag_legenda": str(exc)[:60]}, _formatar_exc_ffmpeg(exc, "3/4_4/4")
+    finally:
+        _definir_etapa_estoico("livre")
+
+
+def editar_video_estoico(caminho_in, prefixo_tmp, avisar_progresso=False, manter_corte=True):
     if _status_deps_estoico() != "ok":
-        return None, [], {}, _status_deps_estoico()
+        return None, "", [], {}, _status_deps_estoico()
 
     info_in = _inspecionar_midia(caminho_in)
     dur_in = float(info_in.get("dur") or 0.0)
     if dur_in < 0.8:
-        return None, [], {}, "video_muito_curto"
+        return None, "", [], {}, "video_muito_curto"
 
     video_base = f"{prefixo_tmp}_base.mp4"
     video_corte = f"{prefixo_tmp}_corte.mp4"
@@ -2490,13 +2670,11 @@ def editar_video_estoico(caminho_in, prefixo_tmp, avisar_progresso=False):
             else:
                 cmd_base.append("-an")
             cmd_base.append(video_base)
-            # 600s cobre folgado videos de ~127.5 MB em 0.1 vCPU (medido ~281s no Render Free)
             res_b = subprocess.run(cmd_base, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=600)
             if res_b.returncode != 0 or not os.path.exists(video_base) or os.path.getsize(video_base) < 2000:
                 err_b = res_b.stderr.decode("utf-8", errors="ignore")[:140]
-                return None, [], {}, f"ffmpeg_1/4_base: {err_b}"
+                return None, "", [], {}, f"ffmpeg_1/4_base: {err_b}"
 
-            # Libera os 100+ MB originais do /tmp/ imediatamente!
             if os.path.exists(caminho_in):
                 try:
                     os.remove(caminho_in)
@@ -2506,7 +2684,7 @@ def editar_video_estoico(caminho_in, prefixo_tmp, avisar_progresso=False):
         dur_base = _inspecionar_midia(video_base).get("dur") or dur_in
         segs = _detectar_segmentos_fala(video_base, dur_base)
 
-        # [2/4] Processa 1 chunk curto (<= 14s) por vez usando grade YUV-NATIVO (5.6x+ mais rapido!)
+        # [2/4] Processa 1 chunk curto (<= 14s) por vez usando grade YUV-NATIVO
         etapa_atual = "2/4_cortes"
         _definir_etapa_estoico(
             f"2/4_cortes(0/{len(segs)})",
@@ -2516,14 +2694,8 @@ def editar_video_estoico(caminho_in, prefixo_tmp, avisar_progresso=False):
             else None,
         )
 
-        # Moldura + vinheta radial ja assadas no PNG (custo zero de filtro vignette por frame!)
         _criar_png_topo_estudio(png_topo)
 
-        # Grade YUV420P NATIVO (ZERO conversao RGB! Evita colorbalance/curves/unsharp que travam 0.1 vCPU)
-        # - eq: contraste limpo, saturacao controlada (evita pele avermelhada), leve escurecimento
-        # - lutyuv Y: roll-off forte acima de 188 (controla janela estourada) + ancora sombras abaixo de 58
-        # - lutyuv U: leve frescor cinema (teal sutil)
-        # - lutyuv V: atenua excesso de vermelho na pele (V > 136) mantendo tom natural
         grade_yuv = (
             r"eq=contrast=1.08:saturation=1.04:brightness=-0.012:gamma=0.95,"
             r"lutyuv="
@@ -2604,15 +2776,13 @@ def editar_video_estoico(caminho_in, prefixo_tmp, avisar_progresso=False):
                 cmd_seg.append("-an")
             cmd_seg.append(seg_out)
 
-            # Timeout dinamico generoso para chunks curtos em 0.1 vCPU
             seg_timeout = max(240, int(dur_seg * 25))
             res_s = subprocess.run(cmd_seg, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=seg_timeout)
             if res_s.returncode != 0 or not os.path.exists(seg_out) or os.path.getsize(seg_out) < 1000:
                 err_s = res_s.stderr.decode("utf-8", errors="ignore")[:140]
-                return None, [], {}, f"ffmpeg_{etapa_atual}: {err_s}"
+                return None, "", [], {}, f"ffmpeg_{etapa_atual}: {err_s}"
             seg_files.append(seg_out)
 
-        # Libera video_base (exceto se for o proprio caminho_in)
         if video_base != caminho_in and os.path.exists(video_base):
             try:
                 os.remove(video_base)
@@ -2624,7 +2794,6 @@ def editar_video_estoico(caminho_in, prefixo_tmp, avisar_progresso=False):
             except Exception:
                 pass
 
-        # Concatena sem re-encodar o video (-c:v copy!) e masteriza audio global (-14 LUFS)
         etapa_atual = "2/4_concat_lufs"
         _definir_etapa_estoico(etapa_atual)
         with open(lista_concat, "w", encoding="utf-8") as f:
@@ -2671,7 +2840,7 @@ def editar_video_estoico(caminho_in, prefixo_tmp, avisar_progresso=False):
         res_c = subprocess.run(cmd_concat, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=240)
         if res_c.returncode != 0 or not os.path.exists(video_corte) or os.path.getsize(video_corte) < 2000:
             err_c = res_c.stderr.decode("utf-8", errors="ignore")[:140]
-            return None, [], {}, f"ffmpeg_2/4_concat: {err_c}"
+            return None, "", [], {}, f"ffmpeg_2/4_concat: {err_c}"
 
         for sf in seg_files:
             if os.path.exists(sf):
@@ -2681,52 +2850,24 @@ def editar_video_estoico(caminho_in, prefixo_tmp, avisar_progresso=False):
                     pass
         seg_files = []
 
-        # [3/4] Transcricao pos-corte + titulo/descricao/hashtags (Gemini JSON)
+        # [3/4] + [4/4] reaproveitando _aplicar_legendas_em_corte (mantem video_corte p/ refazer legenda!)
         etapa_atual = "3/4_gemini"
-        _definir_etapa_estoico(
-            etapa_atual,
-            "📝 <b>[3/4]</b> Sincronizando legendas com sua fala e criando título, descrição e hashtags..."
-            if avisar_progresso
-            else None,
+        video_final, legendas, meta_ia, status_e = _aplicar_legendas_em_corte(
+            video_corte, prefixo_tmp, avisar_progresso=avisar_progresso
         )
-        dur_corte = _inspecionar_midia(video_corte).get("dur", 0.0)
-        legendas, meta_ia = _gerar_legendas_e_meta_gemini(video_corte, prefixo_tmp, dur_corte=dur_corte)
-        if not legendas:
-            # Garante +faststart antes de entregar mesmo sem legendas
-            res_fs = subprocess.run(
-                [_FFMPEG_EXE, "-y", "-loglevel", "error", "-i", video_corte, "-c", "copy", "-movflags", "+faststart", video_final],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                timeout=90,
-            )
-            if res_fs.returncode != 0 or not os.path.exists(video_final):
-                os.replace(video_corte, video_final)
-            return video_final, [], meta_ia, "ok_turbo_sem_legenda"
-
-        # [4/4] Queima legendas em lotes de 16 PNGs (RAM constante em 512 MB!)
-        etapa_atual = "4/4_legendas"
-        _definir_etapa_estoico(
-            f"4/4_legendas({len(legendas)})",
-            f"✨ <b>[4/4]</b> Gravando {len(legendas)} blocos de legenda sincronizada no vídeo final..."
-            if avisar_progresso
-            else None,
-        )
-        ok_leg, info_leg = _queimar_legendas_em_lotes(video_corte, legendas, video_final, prefixo_tmp)
-        if not ok_leg:
-            registrar_ultimo_erro(f"Legenda overlay fallback: {info_leg[:100]}")
-            os.replace(video_corte, video_final)
-            return video_final, legendas, meta_ia, "ok_turbo_fallback_sem_overlay"
-        return video_final, legendas, meta_ia, "ok_estudio_turbo_yuv"
+        if not video_final:
+            return None, "", [], meta_ia, status_e
+        if manter_corte:
+            return video_final, video_corte, legendas, meta_ia, status_e
+        _remover_arquivo_silencioso(video_corte)
+        return video_final, "", legendas, meta_ia, status_e
     except Exception as exc:
-        return None, [], {}, _formatar_exc_ffmpeg(exc, etapa_atual)
+        return None, "", [], {}, _formatar_exc_ffmpeg(exc, etapa_atual)
     finally:
         _definir_etapa_estoico("livre")
-        for p in seg_files + [video_base if video_base != caminho_in else "", video_corte, png_topo, lista_concat]:
-            if p and os.path.exists(p):
-                try:
-                    os.remove(p)
-                except Exception:
-                    pass
+        limpar_corte = "" if (manter_corte and os.path.exists(video_final)) else video_corte
+        for p in seg_files + [video_base if video_base != caminho_in else "", limpar_corte, png_topo, lista_concat]:
+            _remover_arquivo_silencioso(p)
 
 
 # ==============================================================================
@@ -3028,7 +3169,7 @@ def escolher_melhor_oferta_ciclo():
 
 
 # ==============================================================================
-# PIPELINES COMPLETOS: SHORT ACHADOS & VIDEO ESTOICO
+# PIPELINES COMPLETOS: SHORT ACHADOS & VIDEO ESTOICO (REVISAO 2 ETAPAS)
 # ==============================================================================
 def executar_short_achados(oferta, manual=False):
     if not VIDEO_LOCK.acquire(blocking=False):
@@ -3117,11 +3258,63 @@ def _montar_desc_estoico(job):
     return f"{titulo}\n\n{corpo}\n\n{tags_txt}".strip()
 
 
+def _enviar_previa_revisao_estoico(job_id, job_data, status_e, num_legendas, elapsed_s, diag_leg=""):
+    caminho_out = job_data.get("path", "")
+    tam_mb = (os.path.getsize(caminho_out) / (1024 * 1024)) if caminho_out and os.path.exists(caminho_out) else 0.0
+    titulo_sug = job_data.get("titulo") or "Reflexão Estoica — Dom Oliver"
+    hashtags = job_data.get("hashtags") or ["shorts", "estoicismo", "disciplina", "domoliver"]
+    botoes = montar_botoes_estoico_revisao(job_id)
+
+    aviso_leg = ""
+    if num_legendas == 0:
+        mot_l = f" ({diag_leg})" if diag_leg else ""
+        aviso_leg = (
+            f"\n⚠️ <b>Sem legenda agora{_esc(mot_l)}</b> — toque em <b>✏️ Sugerir Mudança</b> e mande "
+            "<code>refazer legenda</code> (não perde os cortes!).\n"
+        )
+
+    cap_prev = (
+        f"🏛️ <b>Revisão — Dom Oliver | Estoicismo</b>\n"
+        f"📌 Título: <b>{_esc(titulo_sug)}</b>\n"
+        f"🎛️ Edição: <code>{_esc(status_e)}</code> | {num_legendas} legendas | {tam_mb:.1f} MB | {elapsed_s}s\n"
+        f"🏷️ Tags: <code>{_esc(' '.join('#' + h for h in hashtags[:6]))}</code>"
+        f"{aviso_leg}\n"
+        "<i>1) Baixe/assista acima · 2) Se quiser ajustar, toque em <b>Sugerir Mudança</b> · "
+        "3) Só depois toque em <b>Aprovar Vídeo</b> para liberar a publicação.</i>"
+    )
+
+    prev_path = _garantir_preview_telegram_mb(caminho_out, f"/tmp/estoico_{job_id}")
+    if prev_path != caminho_out:
+        jobs = _ler_json(ARQ_ESTOICO_JOBS, {})
+        if job_id in jobs:
+            jobs[job_id]["preview_path"] = prev_path
+            _salvar_json(ARQ_ESTOICO_JOBS, jobs)
+
+    res_vid = enviar_video_telegram(ADMIN_CHAT_ID, prev_path, caption=cap_prev, reply_markup=botoes)
+    if not res_vid.get("ok"):
+        desc_err = _mascarar_segredo(res_vid.get("description", "erro"))[:120]
+        registrar_ultimo_erro(f"sendVideo Estoico: {desc_err}")
+        enviar_mensagem_privada(
+            f"✅ Vídeo editado ({tam_mb:.1f} MB, {elapsed_s}s), mas o Telegram não exibiu a prévia: "
+            f"<code>{_esc(desc_err)}</code>\nUse o botão <b>⬇️ Baixar MP4</b> abaixo.",
+            reply_markup=botoes,
+        )
+
+
+def _limpar_jobs_expirados(jobs):
+    agora = time.time()
+    for k in list(jobs.keys()):
+        if agora - float(jobs[k].get("ts", 0)) > 21600:
+            _limpar_arquivos_job_estoico(jobs[k], manter_final=False)
+            jobs.pop(k, None)
+    return jobs
+
+
 def _executar_pipeline_estoico(caminho_in, prefixo, job_id, legenda_orig="", origem="telegram"):
     t0 = time.time()
     try:
-        caminho_out, legendas, meta_ia, status_e = editar_video_estoico(
-            caminho_in, prefixo, avisar_progresso=True
+        caminho_out, caminho_corte, legendas, meta_ia, status_e = editar_video_estoico(
+            caminho_in, prefixo, avisar_progresso=True, manter_corte=True
         )
         elapsed = int(round(time.time() - t0))
         if not caminho_out:
@@ -3143,54 +3336,37 @@ def _executar_pipeline_estoico(caminho_in, prefixo, job_id, legenda_orig="", ori
         hashtags = meta_ia.get("hashtags") or ["shorts", "estoicismo", "disciplina", "domoliver"]
         job_data = {
             "path": caminho_out,
+            "corte_path": caminho_corte,
+            "preview_path": "",
             "titulo": titulo_sug,
             "descricao_ia": meta_ia.get("descricao", ""),
             "hashtags": hashtags,
             "caption": legenda_orig,
+            "status_e": status_e,
+            "num_legendas": len(legendas),
+            "diag_legenda": meta_ia.get("diag_legenda", ""),
+            "aprovado": False,
+            "notas": [],
             "ts": time.time(),
             "publicados": {},
         }
-        jobs = _ler_json(ARQ_ESTOICO_JOBS, {})
+        jobs = _limpar_jobs_expirados(_ler_json(ARQ_ESTOICO_JOBS, {}))
         jobs[job_id] = job_data
-        agora = time.time()
-        for k in list(jobs.keys()):
-            if agora - float(jobs[k].get("ts", 0)) > 21600:
-                p_old = jobs[k].get("path", "")
-                if p_old and os.path.exists(p_old):
-                    try:
-                        os.remove(p_old)
-                    except Exception:
-                        pass
-                jobs.pop(k, None)
         _salvar_json(ARQ_ESTOICO_JOBS, jobs)
 
         with STATE_LOCK:
             ESTADO["ultimo_estoico"] = (
-                f"{agora_brt().strftime('%d/%m %H:%M')} (aguardando_aprovacao:{elapsed}s)"
+                f"{agora_brt().strftime('%d/%m %H:%M')} (revisao:{elapsed}s,leg={len(legendas)})"
             )
 
-        desc_pronta = _montar_desc_estoico(job_data)
-        botoes = montar_botoes_estoico(job_id, desc_pronta)
-        tam_mb = os.path.getsize(caminho_out) / (1024 * 1024)
-        cap_prev = (
-            f"🏛️ <b>Prévia Turbo Estúdio — Dom Oliver | Estoicismo</b>\n"
-            f"📌 Título: <b>{_esc(titulo_sug)}</b>\n"
-            f"🎛️ Edição: <code>{_esc(status_e)}</code> | {len(legendas)} legendas | {tam_mb:.1f} MB | {elapsed}s\n"
-            f"🏷️ Tags: <code>{_esc(' '.join('#' + h for h in hashtags[:6]))}</code>\n\n"
-            f"<b>Status das redes:</b>\n"
-            f"• YT: <code>{_esc(_status_yt('estoico'))}</code>\n"
-            f"• IG ({_esc(INSTAGRAM_VITRINE)}): <code>{_esc(_status_ig())}</code>\n"
-            f"• FB Page: <code>{_esc(_status_fb_estoico())}</code>\n"
-            f"• TikTok ({_esc(TIKTOK_PRINCIPAL)}): <code>{_esc(_status_tiktok())}</code>\n\n"
-            "<i>Toque no vídeo → ⋮ → Salvar na galeria para baixar, ou escolha a rede abaixo.</i>"
+        _enviar_previa_revisao_estoico(
+            job_id,
+            job_data,
+            status_e,
+            len(legendas),
+            elapsed,
+            diag_leg=meta_ia.get("diag_legenda", ""),
         )
-        res_vid = enviar_video_telegram(ADMIN_CHAT_ID, caminho_out, caption=cap_prev, reply_markup=botoes)
-        if not res_vid.get("ok"):
-            enviar_mensagem_privada(
-                f"✅ Vídeo editado ({tam_mb:.1f} MB, {elapsed}s), mas o Telegram recusou o envio: "
-                f"<code>{_esc(res_vid.get('description', 'erro'))}</code>",
-                reply_markup=botoes,
-            )
         return True
     except Exception as exc:
         elapsed = int(round(time.time() - t0))
@@ -3258,6 +3434,273 @@ def processar_video_estoico_recebido(msg):
     _executar_pipeline_estoico(caminho_in, prefixo, job_id, legenda_orig=legenda_orig, origem="telegram")
 
 
+def _limpar_modo_sugestao(job_id=None):
+    with STATE_LOCK:
+        if job_id is None or ESTADO.get("aguardando_sugestao_job") == job_id:
+            ESTADO["aguardando_sugestao_job"] = ""
+            ESTADO["aguardando_sugestao_ts"] = 0.0
+
+
+def _mostrar_painel_publicacao(job_id, job):
+    desc = _montar_desc_estoico(job)
+    titulo = job.get("titulo") or "Reflexão Estoica — Dom Oliver"
+    msg = (
+        f"✅ <b>Aprovado para publicação — Dom Oliver | Estoicismo</b>\n"
+        f"📌 Título: <b>{_esc(titulo)}</b>\n"
+        f"📝 Prévia da legenda:\n<code>{_esc(desc[:320])}</code>\n\n"
+        f"<b>Status das redes:</b>\n"
+        f"• YT: <code>{_esc(_status_yt('estoico'))}</code>\n"
+        f"• IG ({_esc(INSTAGRAM_VITRINE)}): <code>{_esc(_status_ig())}</code>\n"
+        f"• FB Page: <code>{_esc(_status_fb_estoico())}</code>\n"
+        f"• TikTok ({_esc(TIKTOK_PRINCIPAL)}): <code>{_esc(_status_tiktok())}</code>\n\n"
+        "<i>Agora escolha 1 rede ou toque em Publicar em TODAS.</i>"
+    )
+    enviar_mensagem_privada(msg, reply_markup=montar_botoes_estoico_publicar(job_id, desc))
+
+
+def _reprocessar_sugestao_legenda(job_id, modo="refazer"):
+    if not VIDEO_LOCK.acquire(blocking=False):
+        enviar_mensagem_privada("⏳ Já existe outro vídeo em processamento. Aguarde ~1 min e tente novamente.")
+        return
+    t0 = time.time()
+    try:
+        jobs = _ler_json(ARQ_ESTOICO_JOBS, {})
+        job = jobs.get(job_id)
+        if not job:
+            enviar_mensagem_privada("⚠️ Prévia expirada. Reenvie o vídeo.")
+            return
+        corte_path = job.get("corte_path", "")
+        if not corte_path or not os.path.exists(corte_path):
+            enviar_mensagem_privada(
+                "⚠️ A base cortada deste vídeo não está mais no servidor (já foi aprovado ou expirou). "
+                "Reenvie o vídeo original pelo /upload para refazer a legenda."
+            )
+            return
+
+        prefixo = f"/tmp/estoico_{job_id}_sug"
+        if modo == "sem_legenda":
+            novo_final = f"{prefixo}_semleg_{int(time.time())}.mp4"
+            _finalizar_sem_legenda_faststart(corte_path, novo_final)
+            legendas, meta_ia, status_e = [], {"diag_legenda": "removida_manual"}, "ok_sem_legenda"
+        else:
+            enviar_mensagem_privada(
+                "🔄 <b>Refazendo somente a legenda</b> (com retry automático contra 503) "
+                "sobre o vídeo já cortado — sem refazer os cortes!"
+            )
+            novo_final, legendas, meta_ia, status_e = _aplicar_legendas_em_corte(
+                corte_path, prefixo, avisar_progresso=True
+            )
+            if not novo_final:
+                enviar_mensagem_privada(
+                    f"⚠️ Não consegui refazer a legenda agora: <code>{_esc(status_e)}</code>",
+                    reply_markup=montar_botoes_estoico_revisao(job_id),
+                )
+                return
+
+        antigo_final = job.get("path", "")
+        antigo_prev = job.get("preview_path", "")
+        job["path"] = novo_final
+        job["preview_path"] = ""
+        job["status_e"] = status_e
+        job["num_legendas"] = len(legendas)
+        job["diag_legenda"] = (meta_ia or {}).get("diag_legenda", "")
+        if modo != "sem_legenda":
+            if (meta_ia or {}).get("titulo") and not job.get("titulo_manual"):
+                job["titulo"] = meta_ia["titulo"]
+            if (meta_ia or {}).get("descricao") and not job.get("desc_manual"):
+                job["descricao_ia"] = meta_ia["descricao"]
+            if (meta_ia or {}).get("hashtags") and not job.get("tags_manual"):
+                job["hashtags"] = meta_ia["hashtags"]
+        job["aprovado"] = False
+        job["ts"] = time.time()
+        jobs[job_id] = job
+        _salvar_json(ARQ_ESTOICO_JOBS, jobs)
+
+        if antigo_final and antigo_final != novo_final:
+            _remover_arquivo_silencioso(antigo_final)
+        if antigo_prev and antigo_prev != novo_final:
+            _remover_arquivo_silencioso(antigo_prev)
+
+        elapsed = int(round(time.time() - t0))
+        with STATE_LOCK:
+            ESTADO["ultimo_estoico"] = (
+                f"{agora_brt().strftime('%d/%m %H:%M')} (revisao_sug:{elapsed}s,leg={len(legendas)})"
+            )
+        _enviar_previa_revisao_estoico(
+            job_id,
+            job,
+            status_e,
+            len(legendas),
+            elapsed,
+            diag_leg=job.get("diag_legenda", ""),
+        )
+    except Exception as exc:
+        registrar_ultimo_erro(f"Sugestao legenda: {_mascarar_segredo(exc)[:100]}")
+        enviar_mensagem_privada(f"⚠️ Erro ao refazer legenda: <code>{_esc(str(exc)[:100])}</code>")
+    finally:
+        VIDEO_LOCK.release()
+
+
+def processar_sugestao_estoico_texto(texto):
+    with STATE_LOCK:
+        job_id = ESTADO.get("aguardando_sugestao_job", "")
+        ts_sug = float(ESTADO.get("aguardando_sugestao_ts") or 0.0)
+    if not job_id or (time.time() - ts_sug > 1800):
+        _limpar_modo_sugestao()
+        return False
+
+    t = (texto or "").strip()
+    if not t:
+        return False
+    low = t.lower()
+
+    if low in ("cancelar", "voltar", "sair"):
+        _limpar_modo_sugestao(job_id)
+        enviar_mensagem_privada("↩️ Modo de ajuste cancelado.", reply_markup=montar_botoes_estoico_revisao(job_id))
+        return True
+
+    jobs = _ler_json(ARQ_ESTOICO_JOBS, {})
+    job = jobs.get(job_id)
+    if not job or not os.path.exists(job.get("path", "")):
+        _limpar_modo_sugestao(job_id)
+        enviar_mensagem_privada("⚠️ Prévia expirada. Reenvie o vídeo.")
+        return True
+
+    # 1) Campos diretos instantaneos (< 1s)
+    m_tit = re.match(r"^(?:t[ií]tulo|title)\s*[:\-]\s*(.+)$", t, re.IGNORECASE | re.DOTALL)
+    if m_tit:
+        novo_tit = re.sub(r"\s+", " ", m_tit.group(1)).strip()[:85]
+        job["titulo"] = novo_tit
+        job["titulo_manual"] = True
+        job.setdefault("notas", []).append(f"titulo:{novo_tit[:40]}")
+        jobs[job_id] = job
+        _salvar_json(ARQ_ESTOICO_JOBS, jobs)
+        _limpar_modo_sugestao(job_id)
+        enviar_mensagem_privada(
+            f"✅ Título atualizado para: <b>{_esc(novo_tit)}</b>\n"
+            "Quando estiver tudo certo, toque em <b>✅ Aprovar Vídeo</b>.",
+            reply_markup=montar_botoes_estoico_revisao(job_id),
+        )
+        return True
+
+    m_desc = re.match(r"^(?:descri[cç][aã]o|desc|legenda\s+post)\s*[:\-]\s*(.+)$", t, re.IGNORECASE | re.DOTALL)
+    if m_desc:
+        nova_desc = re.sub(r"\s+", " ", m_desc.group(1)).strip()[:400]
+        job["descricao_ia"] = nova_desc
+        job["desc_manual"] = True
+        jobs[job_id] = job
+        _salvar_json(ARQ_ESTOICO_JOBS, jobs)
+        _limpar_modo_sugestao(job_id)
+        enviar_mensagem_privada(
+            f"✅ Descrição atualizada!\n<code>{_esc(nova_desc[:240])}</code>",
+            reply_markup=montar_botoes_estoico_revisao(job_id),
+        )
+        return True
+
+    m_tags = re.match(r"^(?:hashtags?|tags?)\s*[:\-]\s*(.+)$", t, re.IGNORECASE | re.DOTALL)
+    if m_tags:
+        raw_tags = re.findall(r"#?([A-Za-z0-9À-ÿ]+)", m_tags.group(1))
+        novas_tags = _limpar_hashtags(raw_tags)
+        job["hashtags"] = novas_tags
+        job["tags_manual"] = True
+        jobs[job_id] = job
+        _salvar_json(ARQ_ESTOICO_JOBS, jobs)
+        _limpar_modo_sugestao(job_id)
+        enviar_mensagem_privada(
+            f"✅ Hashtags atualizadas: <code>{_esc(' '.join('#' + h for h in novas_tags))}</code>",
+            reply_markup=montar_botoes_estoico_revisao(job_id),
+        )
+        return True
+
+    # 2) Acoes rapidas sobre o video ja cortado (pula [1/4] e [2/4]!)
+    if any(p in low for p in ("sem legenda", "tirar legenda", "remover legenda", "apagar legenda")):
+        _limpar_modo_sugestao(job_id)
+        enviar_mensagem_privada("🧹 Removendo legendas do vídeo (leva só alguns segundos)...")
+        threading.Thread(target=_reprocessar_sugestao_legenda, args=(job_id, "sem_legenda"), daemon=True).start()
+        return True
+
+    if any(p in low for p in ("refazer legenda", "legenda", "legendas", "legendar", "tentar de novo", "tenta de novo")):
+        _limpar_modo_sugestao(job_id)
+        threading.Thread(target=_reprocessar_sugestao_legenda, args=(job_id, "refazer"), daemon=True).start()
+        return True
+
+    # 3) Tentativa transparente de interpretacao via Gemini para texto livre
+    if GEMINI_API_KEY:
+        prompt_int = (
+            "Classifique o pedido do usuario sobre um video curto em JSON valido:\n"
+            '{"acao":"refazer_legenda|sem_legenda|titulo|descricao|hashtags|enquadramento|outro","valor":""}\n'
+            "Use 'refazer_legenda' se pedir para colocar/corrigir/sincronizar legenda na fala.\n"
+            "Use 'titulo', 'descricao' ou 'hashtags' se mandar texto novo para esses campos.\n"
+            "Use 'enquadramento' se pedir zoom, rosto, ombros, subir, descer, cor ou vinheta.\n"
+            f"Pedido: {t[:240]}"
+        )
+        resp_int = chamar_gemini(prompt_int, max_tokens=120, temperature=0.0, timeout=15, response_json=True)
+        if resp_int:
+            try:
+                obj = json.loads(resp_int.strip())
+                ac_i = str(obj.get("acao") or "").lower()
+                val_i = str(obj.get("valor") or "").strip()
+                if ac_i == "refazer_legenda":
+                    _limpar_modo_sugestao(job_id)
+                    threading.Thread(target=_reprocessar_sugestao_legenda, args=(job_id, "refazer"), daemon=True).start()
+                    return True
+                if ac_i == "sem_legenda":
+                    _limpar_modo_sugestao(job_id)
+                    threading.Thread(target=_reprocessar_sugestao_legenda, args=(job_id, "sem_legenda"), daemon=True).start()
+                    return True
+                if ac_i == "titulo" and val_i:
+                    job["titulo"] = val_i[:85]
+                    job["titulo_manual"] = True
+                    jobs[job_id] = job
+                    _salvar_json(ARQ_ESTOICO_JOBS, jobs)
+                    _limpar_modo_sugestao(job_id)
+                    enviar_mensagem_privada(
+                        f"✅ Título atualizado para: <b>{_esc(job['titulo'])}</b>",
+                        reply_markup=montar_botoes_estoico_revisao(job_id),
+                    )
+                    return True
+                if ac_i == "descricao" and val_i:
+                    job["descricao_ia"] = val_i[:400]
+                    job["desc_manual"] = True
+                    jobs[job_id] = job
+                    _salvar_json(ARQ_ESTOICO_JOBS, jobs)
+                    _limpar_modo_sugestao(job_id)
+                    enviar_mensagem_privada(
+                        f"✅ Descrição atualizada!\n<code>{_esc(job['descricao_ia'][:240])}</code>",
+                        reply_markup=montar_botoes_estoico_revisao(job_id),
+                    )
+                    return True
+            except Exception:
+                pass
+
+    # 4) Resposta honesta (nunca finge que editou!)
+    job.setdefault("notas", []).append(t[:180])
+    jobs[job_id] = job
+    _salvar_json(ARQ_ESTOICO_JOBS, jobs)
+    _limpar_modo_sugestao(job_id)
+
+    if any(p in low for p in ("zoom", "rosto", "ombro", "subir", "descer", "cor", "vinheta", "claro", "escuro", "enquadr")):
+        enviar_mensagem_privada(
+            f"📝 Anotei sua observação: <i>{_esc(t[:180])}</i>\n\n"
+            f"Ajuste de <b>zoom/enquadramento/cor</b> precisa ser feito na base original (atual: "
+            f"<code>ESTOICO_Y_ANCHOR={ESTOICO_Y_ANCHOR:.2f}</code>). "
+            "Você pode alterar <code>ESTOICO_Y_ANCHOR</code> no Render (<code>0.45</code> sobe o foco · "
+            "<code>0.62</code> desce) e reenviar o vídeo original pelo <code>/upload</code>.",
+            reply_markup=montar_botoes_estoico_revisao(job_id),
+        )
+    else:
+        enviar_mensagem_privada(
+            f"📝 Anotei: <i>{_esc(t[:180])}</i>\n\n"
+            "O que consigo aplicar automaticamente agora neste vídeo:\n"
+            "• <code>refazer legenda</code> (ou <code>sem legenda</code>)\n"
+            "• <code>título: novo título</code>\n"
+            "• <code>descrição: novo texto</code>\n"
+            "• <code>hashtags: tag1 tag2 tag3</code>",
+            reply_markup=montar_botoes_estoico_revisao(job_id),
+        )
+    return True
+
+
 def processar_callback_admin(cb):
     cb_id = cb.get("id")
     data = str(cb.get("data") or "")
@@ -3268,25 +3711,73 @@ def processar_callback_admin(cb):
         return
     acao, job_id = data.split(":", 1)
 
+    if acao == "est_cancel_sug":
+        _limpar_modo_sugestao(job_id)
+        enviar_mensagem_privada("↩️ Ajuste cancelado.", reply_markup=montar_botoes_estoico_revisao(job_id))
+        return
+
     if acao == "est_del":
+        _limpar_modo_sugestao(job_id)
         jobs = _ler_json(ARQ_ESTOICO_JOBS, {})
         job = jobs.pop(job_id, None)
         _salvar_json(ARQ_ESTOICO_JOBS, jobs)
-        if job and job.get("path") and os.path.exists(job["path"]):
-            try:
-                os.remove(job["path"])
-            except Exception:
-                pass
+        _limpar_arquivos_job_estoico(job, manter_final=False)
         enviar_mensagem_privada("🗑️ Vídeo descartado e removido da memória.")
         return
 
-    if acao not in ("est_all", "est_yt", "est_ig", "est_fb", "est_tt", "est_pub"):
+    if acao not in ("est_apr", "est_rev", "est_sug", "est_all", "est_yt", "est_ig", "est_fb", "est_tt", "est_pub"):
         return
 
     jobs = _ler_json(ARQ_ESTOICO_JOBS, {})
     job = jobs.get(job_id)
     if not job or not os.path.exists(job.get("path", "")):
+        _limpar_modo_sugestao(job_id)
         enviar_mensagem_privada("⚠️ Prévia expirada (servidor reiniciou ou foi descartada). Reenvie o vídeo.")
+        return
+
+    if acao == "est_sug":
+        with STATE_LOCK:
+            ESTADO["aguardando_sugestao_job"] = job_id
+            ESTADO["aguardando_sugestao_ts"] = time.time()
+        bt_cancel = {"inline_keyboard": [[{"text": "✖️ Cancelar", "callback_data": f"est_cancel_sug:{job_id}"}]]}
+        enviar_mensagem_privada(
+            "✏️ <b>Envie agora uma mensagem normal dizendo o que mudar:</b>\n"
+            "• <code>refazer legenda</code> — tenta legendar de novo (sem refazer cortes)\n"
+            "• <code>sem legenda</code> — remove legendas rápido\n"
+            "• <code>título: Seu novo título</code>\n"
+            "• <code>descrição: Sua nova descrição</code>\n"
+            "• <code>hashtags: estoicismo disciplina foco</code>\n"
+            "• ou escreva qualquer observação (zoom/cor/enquadramento).",
+            reply_markup=bt_cancel,
+        )
+        return
+
+    if acao == "est_rev":
+        _limpar_modo_sugestao(job_id)
+        job["aprovado"] = False
+        jobs[job_id] = job
+        _salvar_json(ARQ_ESTOICO_JOBS, jobs)
+        enviar_mensagem_privada(
+            "↩️ Voltamos para a <b>Revisão</b>. Baixe/assista ou sugira mudanças antes de aprovar.",
+            reply_markup=montar_botoes_estoico_revisao(job_id),
+        )
+        return
+
+    if acao == "est_apr":
+        _limpar_modo_sugestao(job_id)
+        job["aprovado"] = True
+        jobs[job_id] = job
+        _salvar_json(ARQ_ESTOICO_JOBS, jobs)
+        with STATE_LOCK:
+            ESTADO["ultimo_estoico"] = f"{agora_brt().strftime('%d/%m %H:%M')} (aprovado)"
+        _mostrar_painel_publicacao(job_id, job)
+        return
+
+    if not job.get("aprovado"):
+        enviar_mensagem_privada(
+            "⏸️ Primeiro assista e toque em <b>✅ Aprovar Vídeo</b> para liberar a publicação.",
+            reply_markup=montar_botoes_estoico_revisao(job_id),
+        )
         return
 
     caminho = job["path"]
@@ -3346,7 +3837,7 @@ def processar_callback_admin(cb):
         + "\n".join(resultados)
         + "\n\n<i>O vídeo continua salvo por até 6h para você postar nas outras redes ou tocar em Descartar.</i>"
     )
-    enviar_mensagem_privada(msg_res, reply_markup=montar_botoes_estoico(job_id, desc))
+    enviar_mensagem_privada(msg_res, reply_markup=montar_botoes_estoico_publicar(job_id, desc))
 
 
 # ==============================================================================
@@ -3512,7 +4003,7 @@ def processar_comando_admin(texto):
             "• <code>/short [termo]</code> — gera Short para um produto específico\n"
             "• <code>/video [tema]</code> — roteiro curto para @dom_oliver_7\n"
             "• <code>/upload</code> — link privado para vídeo original (até 200 MB)\n"
-            "• <b>Enviar vídeo (&lt;= 20 MB)</b> — edição Turbo Estúdio + botões YT · IG · FB · TikTok\n"
+            "• <b>Enviar vídeo (&lt;= 20 MB)</b> — Turbo Estúdio + Revisão (Baixar · Aprovar · Mudança) → Publicar\n"
             "• <code>/enquete</code> — dispara enquete anônima no canal\n"
             "• <code>/resumo</code> — prévia do resumo semanal\n"
             "• <code>/playbook</code> — regras operacionais e janela segura\n"
@@ -3588,7 +4079,7 @@ def processar_comando_admin(texto):
             f"• Slots de oferta: {HORARIOS_OFERTA} | Máx. {MAX_LOJA_SEGUIDA}x seguidas da mesma loja\n"
             f"• Ticket mínimo: {_esc(formatar_brl(TICKET_MINIMO))} | Vitrine IG: {_esc(INSTAGRAM_VITRINE)}\n"
             "• Achados Magnum: automação total (Telegram + Shorts YT + botão WhatsApp)\n"
-            f"• Dom Oliver | Estoicismo: /upload até 200 MB + Turbo Estúdio + botões individuais (YT · IG · FB · TikTok {_esc(TIKTOK_PRINCIPAL)})\n"
+            f"• Dom Oliver | Estoicismo: /upload até 200 MB + Turbo Estúdio + Revisão (Baixar/Aprovar/Mudança) → YT · IG · FB · TikTok {_esc(TIKTOK_PRINCIPAL)}\n"
             "• Contas ISOLADAS: IG @dom.oliver_7 · TikTok @adrianomotosdeoli8 · YT @dom.oliver_7 · YT @adrianomotosdeoliveira"
         )
         return
@@ -3671,8 +4162,17 @@ def escutar_comandos_admin():
                             target=processar_video_estoico_recebido, args=(msg,), daemon=True
                         ).start()
                     elif msg.get("text"):
+                        txt_in = str(msg["text"])
+                        if not txt_in.strip().startswith("/"):
+                            with STATE_LOCK:
+                                _tem_sug = bool(ESTADO.get("aguardando_sugestao_job"))
+                            if _tem_sug:
+                                threading.Thread(
+                                    target=processar_sugestao_estoico_texto, args=(txt_in,), daemon=True
+                                ).start()
+                                continue
                         threading.Thread(
-                            target=processar_comando_admin, args=(msg["text"],), daemon=True
+                            target=processar_comando_admin, args=(txt_in,), daemon=True
                         ).start()
             else:
                 time.sleep(5)
@@ -3683,7 +4183,7 @@ def escutar_comandos_admin():
 
 
 # ==============================================================================
-# SERVIDOR HTTP (/ping, /Health, /upload, /compartilhar, /media/<tok>.mp4) + AUTO-PING
+# SERVIDOR HTTP (/ping, /Health, /upload, /download/<id>, /compartilhar, /media/<tok>.mp4)
 # ==============================================================================
 def montar_texto_health():
     dt = agora_brt()
@@ -3713,7 +4213,7 @@ def montar_texto_health():
         f"Python: {sys.version.split()[0]}",
         f"Proxies: {proxies_txt}",
         f"Video Achados: deps={_status_deps_achados()} | yt={_status_yt('achados')} | auto_short={AUTO_SHORT_ACHADOS} | ultimo={ult_short}",
-        f"Upload Web: {'ok(' + _obter_upload_token()[1] + ')' if _obter_upload_token()[0] else 'off'} (max 200MB)",
+        f"Upload/Download Web: {'ok(' + _obter_upload_token()[1] + ')' if _obter_upload_token()[0] else 'off'} (max 200MB)",
         f"Video Estoico: deps={_status_deps_estoico()} | y_anchor={ESTOICO_Y_ANCHOR:.2f} | etapa={ESTADO.get('etapa_estoico', 'livre')} ({ESTADO.get('etapa_estoico_ts', '-')}) | yt={_status_yt('estoico')} | ig={_status_ig()} | fb={_status_fb_estoico()} | tiktok={_status_tiktok()} | ultimo={ult_est}",
         f"Deps Erros: {deps_err_txt}",
         f"Ofertas hoje: {slots.get('ofertas', [])}",
@@ -3759,13 +4259,45 @@ class MagnumHTTPHandler(BaseHTTPRequestHandler):
             with open(arq, "rb") as f:
                 shutil.copyfileobj(f, self.wfile)
 
+    def _servir_download_estoico(self, caminho, query, only_head=False):
+        qs = urllib.parse.parse_qs(query)
+        k = (qs.get("k") or [""])[0]
+        if not _token_upload_valido(k):
+            self._enviar(403, "text/plain; charset=utf-8", b"Acesso negado", only_head=only_head)
+            return
+        m = re.fullmatch(r"/download/([A-Za-z0-9_-]{4,40})", caminho)
+        if not m:
+            self._enviar(404, "text/plain; charset=utf-8", b"Not Found", only_head=only_head)
+            return
+        job_id = m.group(1)
+        jobs = _ler_json(ARQ_ESTOICO_JOBS, {})
+        job = jobs.get(job_id) or {}
+        arq = job.get("path", "")
+        if not arq or not os.path.exists(arq):
+            self._enviar(404, "text/plain; charset=utf-8", b"Video expirado ou descartado", only_head=only_head)
+            return
+        tam = os.path.getsize(arq)
+        self.send_response(200)
+        self.send_header("Content-Type", "video/mp4")
+        self.send_header("Content-Length", str(tam))
+        self.send_header("Content-Disposition", f'attachment; filename="dom_oliver_{job_id}.mp4"')
+        self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
+        self.send_header("X-Robots-Tag", "noindex, nofollow")
+        self.end_headers()
+        if not only_head:
+            with open(arq, "rb") as f:
+                shutil.copyfileobj(f, self.wfile)
+
     def do_HEAD(self):
-        caminho = urllib.parse.urlparse(self.path).path
+        parsed = urllib.parse.urlparse(self.path)
+        caminho = parsed.path
         low = caminho.lower()
         if low in ("/ping", "/ping/"):
             self._enviar(200, "text/plain; charset=utf-8", b"OK", only_head=True)
         elif low.startswith("/media/"):
             self._servir_media_mp4(caminho, only_head=True)
+        elif low.startswith("/download/"):
+            self._servir_download_estoico(caminho, parsed.query, only_head=True)
         elif low in ("/health", "/", "/compartilhar"):
             self._enviar(200, "text/plain; charset=utf-8", b"", only_head=True)
         else:
@@ -3787,6 +4319,10 @@ class MagnumHTTPHandler(BaseHTTPRequestHandler):
 
         if low.startswith("/media/"):
             self._servir_media_mp4(caminho, only_head=False)
+            return
+
+        if low.startswith("/download/"):
+            self._servir_download_estoico(caminho, parsed.query, only_head=False)
             return
 
         if low == "/compartilhar":
@@ -3836,7 +4372,7 @@ class MagnumHTTPHandler(BaseHTTPRequestHandler):
                 "</style></head><body><div class='card'>"
                 "<h2>🏛️ Dom Oliver | Estoicismo</h2>"
                 "<p>Envie seu vídeo original (até <b>200 MB</b>). Sem compressão manual: "
-                "eu edito no servidor (cortes, close no rosto, cor cinema, -14 LUFS e legendas) e te mando a prévia no Telegram.</p>"
+                "eu edito no servidor (cortes, close no rosto, cor cinema, -14 LUFS e legendas) e te mando a prévia no Telegram para revisar antes de publicar.</p>"
                 f"<input type='hidden' id='k' value='{k_esc}'>"
                 "<label>1) Escolha o vídeo na galeria</label>"
                 "<input type='file' id='f' accept='video/*'>"
