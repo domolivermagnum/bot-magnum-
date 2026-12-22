@@ -1,140 +1,135 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Bot Magnum - Achados Magnum + Dom Oliver | Estoicismo (2026-12-19-v14.1)
-Operacao gratuita (R$ 0,00) | Render Free (512 MB RAM, Python 3.14)
-Silencio noturno: 22:00-06:59 BRT | Arquivo unico completo (src/bot.py)
+Bot Magnum - Achados Magnum + Dom Oliver | Estoicismo (2026-12-21-v14.4)
+Operacao 100% gratuita (R$ 0,00) | Render Free (512 MB RAM, Python 3.11+ / 3.14)
+- Achados Magnum: ofertas 24/7 (silencio 22h-06h59 BRT) + Shorts automaticos (YT OAuth)
+- Dom Oliver | Estoicismo: tratamento ESTUDIO/CINEMA (aproximacao suave + teal/gold +
+  audio masterizado -14 LUFS + legendas destaque dourado) + botoes individuais
+  para YouTube, Instagram Reels (@dom_oliver_7), Facebook Page e TikTok (@dom.oliver7).
+Arquivo unico completo para Render: src/bot.py
 """
 
-import asyncio
 import base64
-import gc
 import html
+import io
 import json
+import math
 import os
 import random
 import re
+import secrets
 import shutil
 import subprocess
 import sys
 import threading
 import time
 import urllib.parse
-import uuid
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import requests
 from bs4 import BeautifulSoup
 
-# Dependencias de midia opcionais (boot seguro + diagnostico real no /Health)
-_DEP_ERROS = {}
+# ==============================================================================
+# UTILITARIOS DE AMBIENTE (LIMPA ASPAS E URLS ACIDENTAIS)
+# ==============================================================================
+def _limpar_aspas(valor):
+    s = str(valor or "").strip()
+    if len(s) >= 2 and ((s[0] == '"' and s[-1] == '"') or (s[0] == "'" and s[-1] == "'")):
+        s = s[1:-1].strip()
+    return s
 
-try:
-    import edge_tts  # type: ignore
-except Exception as _exc:
-    edge_tts = None
-    _DEP_ERROS["edge-tts"] = f"{type(_exc).__name__}: {str(_exc)[:80]}"
 
-try:
-    import imageio_ffmpeg  # type: ignore
-except Exception as _exc:
-    imageio_ffmpeg = None
-    _DEP_ERROS["imageio-ffmpeg"] = f"{type(_exc).__name__}: {str(_exc)[:80]}"
+def _extrair_id_mecanico(valor):
+    s = _limpar_aspas(valor)
+    if not s:
+        return ""
+    m = re.search(r"/parceiro/([^/?#&]+)", s)
+    if m:
+        return m.group(1).strip()
+    return s
 
-try:
-    from PIL import Image, ImageDraw, ImageFont, ImageOps  # type: ignore
-except Exception as _exc:
-    Image = None
-    ImageDraw = None
-    ImageFont = None
-    ImageOps = None
-    _DEP_ERROS["Pillow"] = f"{type(_exc).__name__}: {str(_exc)[:80]}"
 
 # ==============================================================================
 # CONFIGURACAO E VARIAVEIS DE AMBIENTE (ZERO SEGREDOS NO CODIGO)
 # ==============================================================================
-VERSAO = "2026-12-19-v14.1"
+VERSAO = "2026-12-21-v14.4"
 BRT = timezone(timedelta(hours=-3))
 
 PORT = int(os.environ.get("PORT", "10000"))
-RENDER_EXTERNAL_URL = os.environ.get(
-    "RENDER_EXTERNAL_URL", "https://bot-magnum.onrender.com"
+RENDER_EXTERNAL_URL = _limpar_aspas(
+    os.environ.get("RENDER_EXTERNAL_URL", "https://bot-magnum.onrender.com")
 ).rstrip("/")
 
-TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN", "").strip()
-ADMIN_CHAT_ID = os.environ.get("ADMIN_CHAT_ID", "1602279196").strip()
-CANAL_ID = os.environ.get("CANAL_ID", "-1005729333678").strip()
+TELEGRAM_TOKEN = _limpar_aspas(os.environ.get("TELEGRAM_TOKEN", ""))
+ADMIN_CHAT_ID = _limpar_aspas(os.environ.get("ADMIN_CHAT_ID", "1602279196"))
+CANAL_ID = _limpar_aspas(os.environ.get("CANAL_ID", "-1005729333678"))
 
 CANAL_TELEGRAM_URL = "https://t.me/achadosmagnum"
 CANAL_WHATSAPP_URL = "https://whatsapp.com/channel/0029VbEAO3k6xCSXJKyy7i29"
 INSTAGRAM_VITRINE = "@dom_oliver_7"
 TIKTOK_PRINCIPAL = "@dom.oliver7"
-CANAL_ESTOICO_NOME = "Dom Oliver | Estoicismo"
 
 # Tags e IDs de afiliado (Render Environment)
-AMAZON_TAG = os.environ.get("AMAZON_TAG", "domoliver7-20").strip()
-MELI_AFFILIATE = os.environ.get(
-    "MELI_AFFILIATE", "matt_word=adrianomotosdeoliveira&matt_tool=50876663"
-).strip()
-MAGALU_LOJA = os.environ.get("MAGALU_LOJA", "magazinein_33035").strip()
-SHOPEE_AFFILIATE_ID = os.environ.get("SHOPEE_AFFILIATE_ID", "").strip()
-LOJA_MECANICO_ID = os.environ.get("LOJA_MECANICO_ID", "").strip()
+AMAZON_TAG = _limpar_aspas(os.environ.get("AMAZON_TAG", "domoliver7-20"))
+MELI_AFFILIATE = _limpar_aspas(
+    os.environ.get("MELI_AFFILIATE", "matt_word=adrianomotosdeoliveira&matt_tool=50876663")
+)
+MAGALU_LOJA = _limpar_aspas(os.environ.get("MAGALU_LOJA", "magazinein_33035"))
+SHOPEE_AFFILIATE_ID = _limpar_aspas(os.environ.get("SHOPEE_AFFILIATE_ID", ""))
+LOJA_MECANICO_ID = _extrair_id_mecanico(os.environ.get("LOJA_MECANICO_ID", ""))
 
 # Proxies gratuitos e IA (Render Environment)
-SCRAPINGANT_API_KEY = os.environ.get("SCRAPINGANT_API_KEY", "").strip()
-ZENROWS_API_KEY = os.environ.get("ZENROWS_API_KEY", "").strip()
-SCRAPEDO_TOKEN = os.environ.get("SCRAPEDO_TOKEN", "").strip()
-SCRAPER_API_KEY = os.environ.get("SCRAPER_API_KEY", "").strip()
-GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+SCRAPINGANT_API_KEY = _limpar_aspas(os.environ.get("SCRAPINGANT_API_KEY", ""))
+ZENROWS_API_KEY = _limpar_aspas(os.environ.get("ZENROWS_API_KEY", ""))
+SCRAPEDO_TOKEN = _limpar_aspas(os.environ.get("SCRAPEDO_TOKEN", ""))
+SCRAPER_API_KEY = _limpar_aspas(os.environ.get("SCRAPER_API_KEY", ""))
+GEMINI_API_KEY = _limpar_aspas(os.environ.get("GEMINI_API_KEY", ""))
 
-# YouTube Data API v3 (OAuth 2.0 obrigatorio p/ upload; API_KEY nao faz upload)
-YOUTUBE_API_KEY = os.environ.get("YOUTUBE_API_KEY", "").strip()
-YT_CLIENT_ID = os.environ.get("YT_CLIENT_ID", "").strip()
-YT_CLIENT_SECRET = os.environ.get("YT_CLIENT_SECRET", "").strip()
-
-# Canal 1: Achados Magnum (100% automatico)
-YT_ACHADOS_REFRESH_TOKEN = os.environ.get("YT_ACHADOS_REFRESH_TOKEN", "").strip()
-YT_PRIVACY_STATUS = os.environ.get("YT_PRIVACY_STATUS", "unlisted").strip().lower()
+# YouTube Data API v3 (OAuth 2.0 obrigatorio para upload; API key NAO sobe video)
+YOUTUBE_API_KEY = _limpar_aspas(os.environ.get("YOUTUBE_API_KEY", ""))
+YT_CLIENT_ID = _limpar_aspas(os.environ.get("YT_CLIENT_ID", ""))
+YT_CLIENT_SECRET = _limpar_aspas(os.environ.get("YT_CLIENT_SECRET", ""))
+YT_ACHADOS_REFRESH_TOKEN = _limpar_aspas(os.environ.get("YT_ACHADOS_REFRESH_TOKEN", ""))
+YT_ESTOICO_REFRESH_TOKEN = _limpar_aspas(os.environ.get("YT_ESTOICO_REFRESH_TOKEN", ""))
+YT_PRIVACY_STATUS = _limpar_aspas(os.environ.get("YT_PRIVACY_STATUS", "unlisted")).lower() or "unlisted"
+YT_ESTOICO_PRIVACY = _limpar_aspas(os.environ.get("YT_ESTOICO_PRIVACY", "unlisted")).lower() or "unlisted"
 if YT_PRIVACY_STATUS not in ("public", "unlisted", "private"):
     YT_PRIVACY_STATUS = "unlisted"
-YT_ACHADOS_AUTO_SHORT = os.environ.get("YT_ACHADOS_AUTO_SHORT", "1").strip() == "1"
-
-# Canal 2: Dom Oliver | Estoicismo (edicao cuidadosa + aprovacao 1 toque)
-YT_ESTOICO_REFRESH_TOKEN = os.environ.get("YT_ESTOICO_REFRESH_TOKEN", "").strip()
-YT_ESTOICO_PRIVACY = os.environ.get("YT_ESTOICO_PRIVACY", "unlisted").strip().lower()
 if YT_ESTOICO_PRIVACY not in ("public", "unlisted", "private"):
     YT_ESTOICO_PRIVACY = "unlisted"
 
-# Facebook Page Estoicismo (1E8MDm4Rz7) — opcional Fase 2
-FB_ESTOICO_PAGE_ID = os.environ.get("FB_ESTOICO_PAGE_ID", "").strip()
-FB_ESTOICO_PAGE_TOKEN = os.environ.get("FB_ESTOICO_PAGE_TOKEN", "").strip()
+AUTO_SHORT_ACHADOS = _limpar_aspas(os.environ.get("AUTO_SHORT_ACHADOS", "true")).lower() not in (
+    "0",
+    "false",
+    "no",
+    "off",
+)
+TTS_VOZ_ACHADOS = _limpar_aspas(os.environ.get("TTS_VOZ_ACHADOS", "pt-BR-AntonioNeural"))
 
-# TikTok Upload to Inbox (rascunhos sem auditoria) — opcional Fase 2
-TIKTOK_CLIENT_KEY = os.environ.get("TIKTOK_CLIENT_KEY", "").strip()
-TIKTOK_CLIENT_SECRET = os.environ.get("TIKTOK_CLIENT_SECRET", "").strip()
-TIKTOK_REFRESH_TOKEN = os.environ.get("TIKTOK_REFRESH_TOKEN", "").strip()
+# Facebook Page (Estoicismo - opcional)
+FB_ESTOICO_PAGE_ID = _limpar_aspas(os.environ.get("FB_ESTOICO_PAGE_ID", ""))
+FB_ESTOICO_PAGE_TOKEN = _limpar_aspas(os.environ.get("FB_ESTOICO_PAGE_TOKEN", ""))
 
-# Ajustes de video (otimizados p/ Render Free 512 MB RAM)
-VIDEO_W = 540
-VIDEO_H = 960
-VIDEO_FPS = 15
-TTS_VOICE_PRINCIPAL = os.environ.get("TTS_VOICE", "pt-BR-AntonioNeural").strip()
-TTS_VOICE_FALLBACK = "pt-BR-FranciscaNeural"
-TTS_RATE = os.environ.get("TTS_RATE", "+12%").strip()
-ESTOICO_SILENCE_DB = os.environ.get("ESTOICO_SILENCE_DB", "-32").strip()
-ESTOICO_SILENCE_MIN_S = float(os.environ.get("ESTOICO_SILENCE_MIN_S", "0.60"))
-ESTOICO_ZOOM_FACTOR = float(os.environ.get("ESTOICO_ZOOM_FACTOR", "1.07"))
-ESTOICO_MAX_TG_BYTES = 20 * 1024 * 1024  # Limite Bot API getFile = 20 MB
+# Instagram Reels (@dom_oliver_7 - opcional, Meta Graph API)
+IG_USER_ID = _limpar_aspas(os.environ.get("IG_USER_ID", ""))
+IG_ACCESS_TOKEN = _limpar_aspas(os.environ.get("IG_ACCESS_TOKEN", ""))
+
+# TikTok Upload to Inbox (@dom.oliver7 - rascunho sem auditoria - opcional)
+TIKTOK_CLIENT_KEY = _limpar_aspas(os.environ.get("TIKTOK_CLIENT_KEY", ""))
+TIKTOK_CLIENT_SECRET = _limpar_aspas(os.environ.get("TIKTOK_CLIENT_SECRET", ""))
+TIKTOK_REFRESH_TOKEN = _limpar_aspas(os.environ.get("TIKTOK_REFRESH_TOKEN", ""))
 
 # Regras inegociaveis
 SILENCIO_INICIO = 22
 SILENCIO_FIM = 7  # 22:00 ate 06:59 BRT
 TICKET_MINIMO = 59.0
 MAX_LOJA_SEGUIDA = 2
-SHOPEE_ATIVA_AUTO = False
+MAX_SHORTS_DIA = 4
+VIDEO_MAX_BYTES = 20 * 1024 * 1024  # Limite Telegram getFile (20 MB)
 
-# Agenda: 4 ofertas/dia + 12h enquete + 13h41 pauta + domingo 20h15
+# Agenda (4 ofertas/dia + 12h enquete + 13h41 + domingo 20h15)
 HORARIOS_OFERTA = [7, 12, 16, 20]
 HORARIOS_COMUNIDADE = [7, 16]
 HORA_ENQUETE = 12
@@ -153,8 +148,7 @@ ARQ_HISTORICO = "/tmp/magnum_historico.json"
 ARQ_SLOTS = "/tmp/magnum_slots_dia.json"
 ARQ_PRECOS = "/tmp/magnum_precos.json"
 ARQ_SEMANAL = "/tmp/magnum_semanal.json"
-DIR_MEDIA_TMP = "/tmp/magnum_media"
-DIR_ESTOICO_DRAFTS = "/tmp/magnum_estoico_drafts"
+ARQ_ESTOICO_JOBS = "/tmp/magnum_estoico_jobs.json"
 
 USER_AGENTS = [
     (
@@ -227,13 +221,49 @@ DICAS_COMUNIDADE = [
 ]
 
 # ==============================================================================
+# DETECCAO DE DEPENDENCIAS DE VIDEO (DIAGNOSTICO EXATO)
+# ==============================================================================
+_DEP_ERROS = {}
+_FFMPEG_EXE = None
+_HAS_EDGE_TTS = False
+_HAS_PILLOW = False
+
+try:
+    import edge_tts  # noqa: F401
+
+    _HAS_EDGE_TTS = True
+except Exception as exc:
+    _DEP_ERROS["edge-tts"] = f"{type(exc).__name__}: {str(exc)[:100]}"
+
+try:
+    from PIL import Image, ImageDraw, ImageFont, ImageOps  # noqa: F401
+
+    _HAS_PILLOW = True
+except Exception as exc:
+    _DEP_ERROS["Pillow"] = f"{type(exc).__name__}: {str(exc)[:100]}"
+
+try:
+    import imageio_ffmpeg
+
+    _FFMPEG_EXE = imageio_ffmpeg.get_ffmpeg_exe()
+except Exception as exc:
+    _DEP_ERROS["imageio-ffmpeg"] = f"{type(exc).__name__}: {str(exc)[:100]}"
+    _sys_ff = shutil.which("ffmpeg")
+    if _sys_ff:
+        _FFMPEG_EXE = _sys_ff
+    else:
+        _DEP_ERROS["ffmpeg_exe"] = "nao encontrado no PATH"
+
+# ==============================================================================
 # ESTADO GLOBAL EM MEMORIA (THREAD-SAFE)
 # ==============================================================================
 STATE_LOCK = threading.Lock()
 SCRAPINGANT_LOCK = threading.Lock()
-_MEDIA_LOCK = threading.Lock()
-_AMAZON_SESSION = requests.Session() if hasattr(requests, "Session") else None
-_AMAZON_SESSION_AQUECIDA = False
+VIDEO_LOCK = threading.Lock()
+MEDIA_LOCK = threading.Lock()
+_PUBLIC_MEDIA = {}  # token -> {"path": str, "expires_at": float}
+_AMAZON_SESSION = None
+_AMAZON_COOKIE_TS = 0.0
 
 BOOT_DT = datetime.now(BRT)
 ESTADO = {
@@ -243,8 +273,8 @@ ESTADO = {
     "auto_ping_str": "iniciando",
     "erro_scraper": "nenhum",
     "ultimo_erro": "nenhum",
-    "ultimo_short_achados": "nenhum",
-    "ultimo_video_estoico": "nenhum",
+    "ultimo_short": "nenhum",
+    "ultimo_estoico": "nenhum",
     "gemini_cooldown_until": 0.0,
     "proxies": {
         "scrapingant": {"cooldown_until": 0.0, "status": "nao_configurado", "usos": 0},
@@ -256,9 +286,106 @@ ESTADO = {
 }
 
 
+def _mascarar_segredo(texto):
+    s = str(texto or "")
+    for seg in (
+        TELEGRAM_TOKEN,
+        GEMINI_API_KEY,
+        YOUTUBE_API_KEY,
+        YT_CLIENT_SECRET,
+        YT_ACHADOS_REFRESH_TOKEN,
+        YT_ESTOICO_REFRESH_TOKEN,
+        SCRAPINGANT_API_KEY,
+        ZENROWS_API_KEY,
+        SCRAPEDO_TOKEN,
+        SCRAPER_API_KEY,
+        FB_ESTOICO_PAGE_TOKEN,
+        IG_ACCESS_TOKEN,
+        TIKTOK_CLIENT_SECRET,
+        TIKTOK_REFRESH_TOKEN,
+    ):
+        if seg and len(seg) >= 8 and seg in s:
+            s = s.replace(seg, "***")
+    return s
+
+
+def _registrar_midia_temporaria(caminho_mp4, ttl_seg=900):
+    tok = secrets.token_urlsafe(24)
+    with MEDIA_LOCK:
+        agora = time.time()
+        for k in list(_PUBLIC_MEDIA.keys()):
+            if _PUBLIC_MEDIA[k]["expires_at"] < agora:
+                _PUBLIC_MEDIA.pop(k, None)
+        _PUBLIC_MEDIA[tok] = {"path": caminho_mp4, "expires_at": agora + ttl_seg}
+    return tok, f"{RENDER_EXTERNAL_URL}/media/{tok}.mp4"
+
+
+def _remover_midia_temporaria(tok):
+    with MEDIA_LOCK:
+        _PUBLIC_MEDIA.pop(tok, None)
+
+
+def _obter_midia_temporaria(tok):
+    with MEDIA_LOCK:
+        info = _PUBLIC_MEDIA.get(tok)
+        if not info:
+            return None
+        if time.time() > info["expires_at"]:
+            _PUBLIC_MEDIA.pop(tok, None)
+            return None
+        p = info["path"]
+        return p if p and os.path.exists(p) else None
+
+
+def _status_deps_achados():
+    faltam = []
+    if not _HAS_EDGE_TTS:
+        faltam.append("edge-tts")
+    if not _HAS_PILLOW:
+        faltam.append("Pillow")
+    if not _FFMPEG_EXE:
+        faltam.append("ffmpeg")
+    return "ok" if not faltam else f"faltando({','.join(faltam)})"
+
+
+def _status_deps_estoico():
+    faltam = []
+    if not _HAS_PILLOW:
+        faltam.append("Pillow")
+    if not _FFMPEG_EXE:
+        faltam.append("ffmpeg")
+    return "ok" if not faltam else f"faltando({','.join(faltam)})"
+
+
+def _status_yt(canal):
+    token = YT_ACHADOS_REFRESH_TOKEN if canal == "achados" else YT_ESTOICO_REFRESH_TOKEN
+    priv = YT_PRIVACY_STATUS if canal == "achados" else YT_ESTOICO_PRIVACY
+    if YT_CLIENT_ID and YT_CLIENT_SECRET and token:
+        return f"oauth_ok({priv})"
+    if YOUTUBE_API_KEY:
+        return "so_api_key_falta_oauth"
+    return "nao_configurado"
+
+
+def _status_ig():
+    if IG_USER_ID and IG_ACCESS_TOKEN:
+        return "ok"
+    return "nao_configurado"
+
+
+def _status_fb_estoico():
+    if FB_ESTOICO_PAGE_ID and FB_ESTOICO_PAGE_TOKEN:
+        return "ok"
+    return "nao_configurado"
+
+
+def _status_tiktok():
+    if TIKTOK_CLIENT_KEY and TIKTOK_CLIENT_SECRET and TIKTOK_REFRESH_TOKEN:
+        return "ok(inbox)"
+    return "nao_configurado"
+
+
 def inicializar_status_proxies():
-    os.makedirs(DIR_MEDIA_TMP, exist_ok=True)
-    os.makedirs(DIR_ESTOICO_DRAFTS, exist_ok=True)
     with STATE_LOCK:
         mapa = {
             "scrapingant": bool(SCRAPINGANT_API_KEY),
@@ -268,29 +395,6 @@ def inicializar_status_proxies():
         }
         for nome, ativo in mapa.items():
             ESTADO["proxies"][nome]["status"] = "pronto" if ativo else "nao_configurado"
-
-
-def _mascarar_segredos(texto):
-    s = str(texto or "")
-    segredos = [
-        TELEGRAM_TOKEN,
-        GEMINI_API_KEY,
-        SCRAPINGANT_API_KEY,
-        ZENROWS_API_KEY,
-        SCRAPEDO_TOKEN,
-        SCRAPER_API_KEY,
-        YOUTUBE_API_KEY,
-        YT_CLIENT_SECRET,
-        YT_ACHADOS_REFRESH_TOKEN,
-        YT_ESTOICO_REFRESH_TOKEN,
-        FB_ESTOICO_PAGE_TOKEN,
-        TIKTOK_CLIENT_SECRET,
-        TIKTOK_REFRESH_TOKEN,
-    ]
-    for seg in segredos:
-        if seg and len(seg) >= 6:
-            s = s.replace(seg, "***")
-    return s
 
 
 def _headers_desktop():
@@ -307,55 +411,6 @@ def _headers_desktop():
 
 def _esc(texto):
     return html.escape(str(texto or ""))
-
-
-def _obter_ffmpeg_exe():
-    if imageio_ffmpeg is not None:
-        try:
-            exe = imageio_ffmpeg.get_ffmpeg_exe()
-            if exe and os.path.exists(exe):
-                return exe
-        except Exception as exc:
-            _DEP_ERROS["ffmpeg_exe"] = f"{type(exc).__name__}: {str(_mascarar_segredos(exc))[:70]}"
-    return shutil.which("ffmpeg") or ""
-
-
-def _status_deps_achados():
-    faltando = []
-    if edge_tts is None:
-        faltando.append("edge-tts")
-    if Image is None:
-        faltando.append("Pillow")
-    if not _obter_ffmpeg_exe():
-        faltando.append("ffmpeg")
-    return "ok" if not faltando else f"faltando({','.join(faltando)})"
-
-
-def _status_deps_estoico():
-    faltando = []
-    if Image is None:
-        faltando.append("Pillow")
-    if not _obter_ffmpeg_exe():
-        faltando.append("ffmpeg")
-    return "ok" if not faltando else f"faltando({','.join(faltando)})"
-
-
-def _resumo_erros_deps():
-    if not _DEP_ERROS:
-        return "nenhum"
-    return " | ".join(f"{k}: {_mascarar_segredos(v)}" for k, v in _DEP_ERROS.items())
-
-
-def youtube_status_canal(canal="achados"):
-    refresh = (
-        YT_ACHADOS_REFRESH_TOKEN if canal == "achados" else YT_ESTOICO_REFRESH_TOKEN
-    )
-    priv = YT_PRIVACY_STATUS if canal == "achados" else YT_ESTOICO_PRIVACY
-    if YT_CLIENT_ID and YT_CLIENT_SECRET and refresh:
-        return f"oauth_ok({priv})"
-    if YOUTUBE_API_KEY:
-        return "so_api_key_falta_oauth"
-    return "nao_configurado"
 
 
 # ==============================================================================
@@ -389,6 +444,7 @@ def obter_slots_hoje():
             "data": hoje,
             "ofertas": [],
             "comunidade": [],
+            "shorts": 0,
             "enquete": False,
             "almoco": False,
             "radar_privado": False,
@@ -582,41 +638,28 @@ def eh_pagina_bloqueio(html_txt, loja=""):
 
 
 def registrar_ultimo_erro(msg):
-    limpo = _mascarar_segredos(msg)
+    limpo = _mascarar_segredo(msg)[:180]
     with STATE_LOCK:
-        ESTADO["ultimo_erro"] = f"{agora_brt().strftime('%d/%m %H:%M')} - {limpo[:180]}"
+        ESTADO["ultimo_erro"] = f"{agora_brt().strftime('%d/%m %H:%M')} - {limpo}"
 
 
 def _resumir_erro_api(texto, limite=70):
     if not texto:
         return ""
-    t = _mascarar_segredos(re.sub(r"\s+", " ", str(texto)).strip())
+    t = _mascarar_segredo(re.sub(r"\s+", " ", str(texto)).strip())
     try:
         j = json.loads(t)
         if isinstance(j, dict):
             det = j.get("detail") or j.get("message") or j.get("code") or j.get("error")
             if det:
-                return _mascarar_segredos(str(det))[:limite]
+                return str(det)[:limite]
     except Exception:
         pass
     return t[:limite]
 
 
-def _limpar_arquivos_tmp(*caminhos):
-    for c in caminhos:
-        if not c:
-            continue
-        try:
-            if os.path.isdir(c):
-                shutil.rmtree(c, ignore_errors=True)
-            elif os.path.exists(c):
-                os.remove(c)
-        except Exception:
-            pass
-
-
 # ==============================================================================
-# TELEGRAM API (HTML LIMPO + ENVIO DE VIDEO + DOWNLOAD <= 20 MB)
+# TELEGRAM API (TEXTO, VIDEO E BOTOES COMPACTOS)
 # ==============================================================================
 def telegram_api(metodo, payload=None, timeout=20):
     if not TELEGRAM_TOKEN:
@@ -626,73 +669,7 @@ def telegram_api(metodo, payload=None, timeout=20):
         r = requests.post(url, json=payload or {}, timeout=timeout)
         return r.json()
     except Exception as exc:
-        return {"ok": False, "description": _mascarar_segredos(exc)}
-
-
-def telegram_send_video(chat_id, video_path, caption="", reply_markup=None, timeout=90):
-    if not TELEGRAM_TOKEN or not os.path.exists(video_path):
-        return {"ok": False, "description": "token ou video ausente"}
-    url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendVideo"
-    data = {
-        "chat_id": str(chat_id),
-        "caption": (caption or "")[:1024],
-        "parse_mode": "HTML",
-        "supports_streaming": "true",
-    }
-    if reply_markup:
-        data["reply_markup"] = json.dumps(reply_markup, ensure_ascii=False)
-    try:
-        with open(video_path, "rb") as f:
-            r = requests.post(
-                url,
-                data=data,
-                files={"video": ("video.mp4", f, "video/mp4")},
-                timeout=timeout,
-            )
-        res = r.json()
-        if not res.get("ok") and data.get("parse_mode"):
-            data.pop("parse_mode", None)
-            data["caption"] = re.sub(r"</?(?:b|i|code|a|s)[^>]*>", "", data["caption"])
-            with open(video_path, "rb") as f:
-                r = requests.post(
-                    url,
-                    data=data,
-                    files={"video": ("video.mp4", f, "video/mp4")},
-                    timeout=timeout,
-                )
-            res = r.json()
-        return res
-    except Exception as exc:
-        return {"ok": False, "description": _mascarar_segredos(exc)}
-
-
-def telegram_baixar_arquivo(file_id, destino):
-    info = telegram_api("getFile", {"file_id": file_id}, timeout=25)
-    if not info.get("ok"):
-        return False, info.get("description", "getFile falhou")
-    fp = (info.get("result") or {}).get("file_path", "")
-    fsize = int((info.get("result") or {}).get("file_size", 0) or 0)
-    if fsize > ESTOICO_MAX_TG_BYTES:
-        return False, "arquivo maior que 20 MB (limite Bot API)"
-    if not fp:
-        return False, "file_path vazio"
-    url = f"https://api.telegram.org/file/bot{TELEGRAM_TOKEN}/{fp}"
-    try:
-        with requests.get(url, stream=True, timeout=60) as r:
-            if r.status_code != 200:
-                return False, f"HTTP {r.status_code}"
-            total = 0
-            with open(destino, "wb") as out:
-                for chunk in r.iter_content(chunk_size=131072):
-                    if not chunk:
-                        continue
-                    total += len(chunk)
-                    if total > ESTOICO_MAX_TG_BYTES + (2 * 1024 * 1024):
-                        return False, "excedeu limite de 20 MB"
-                    out.write(chunk)
-        return True, "ok"
-    except Exception as exc:
-        return False, _mascarar_segredos(exc)
+        return {"ok": False, "description": _mascarar_segredo(exc)}
 
 
 def enviar_mensagem_privada(texto, reply_markup=None, parse_mode="HTML"):
@@ -715,6 +692,46 @@ def enviar_mensagem_privada(texto, reply_markup=None, parse_mode="HTML"):
     return res
 
 
+def enviar_video_telegram(chat_id, caminho_mp4, caption="", reply_markup=None):
+    if not TELEGRAM_TOKEN or not os.path.exists(caminho_mp4):
+        return {"ok": False, "description": "arquivo_ou_token_ausente"}
+    tam = os.path.getsize(caminho_mp4)
+    if tam > 49 * 1024 * 1024:
+        return {"ok": False, "description": "video_maior_que_50mb"}
+    url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendVideo"
+    data = {
+        "chat_id": str(chat_id),
+        "caption": caption[:1024],
+        "parse_mode": "HTML",
+        "supports_streaming": "true",
+    }
+    if reply_markup:
+        data["reply_markup"] = json.dumps(reply_markup, ensure_ascii=False)
+    try:
+        with open(caminho_mp4, "rb") as f:
+            r = requests.post(
+                url,
+                data=data,
+                files={"video": (os.path.basename(caminho_mp4), f, "video/mp4")},
+                timeout=120,
+            )
+        res = r.json()
+        if not res.get("ok"):
+            data.pop("parse_mode", None)
+            data["caption"] = re.sub(r"</?(?:b|i|code|a|s)[^>]*>", "", data["caption"])
+            with open(caminho_mp4, "rb") as f:
+                r2 = requests.post(
+                    url,
+                    data=data,
+                    files={"video": (os.path.basename(caminho_mp4), f, "video/mp4")},
+                    timeout=120,
+                )
+            res = r2.json()
+        return res
+    except Exception as exc:
+        return {"ok": False, "description": _mascarar_segredo(exc)}
+
+
 def alerta_proxy_privado(provedor, motivo):
     if em_silencio_noturno():
         return
@@ -725,7 +742,7 @@ def alerta_proxy_privado(provedor, motivo):
             return
         ESTADO["alertas_proxy_hoje"][chave] = True
     enviar_mensagem_privada(
-        f"⚠️ <b>Alerta Proxy ({_esc(provedor)}):</b> {_esc(_mascarar_segredos(motivo))}\n"
+        f"⚠️ <b>Alerta Proxy ({_esc(provedor)}):</b> {_esc(motivo)}\n"
         "Entrou em cooldown automático para não travar a fila. "
         "Confira os créditos ou variáveis no Render."
     )
@@ -769,50 +786,60 @@ def enviar_telegram_oferta(chat_id, texto, imagem_url="", reply_markup=None):
     return res_txt
 
 
-def montar_link_whatsapp_compacto(titulo, preco_fmt, loja, link_afiliado):
-    tit_curto = re.sub(r"\s+", " ", str(titulo or "")).strip()[:72]
-    msg = (
-        f"🔥 {tit_curto}\n"
-        f"💰 {preco_fmt} ({loja})\n"
-        f"🔗 {link_afiliado}\n"
-        "#publicidade"
-    )
-    enc = urllib.parse.quote(msg, safe="")
-    if len(enc) > 880:
-        msg_min = f"🔥 {tit_curto[:45]}\n💰 {preco_fmt}\n{link_afiliado}\n#publicidade"
-        enc = urllib.parse.quote(msg_min, safe="")
-    return f"https://wa.me/?text={enc}", msg
-
-
 def montar_botoes_oferta(link_afiliado, texto_zap, oferta=None):
     if oferta:
-        wa_url, texto_curto = montar_link_whatsapp_compacto(
-            oferta.get("titulo", ""),
-            formatar_brl(float(oferta.get("preco", 0))),
-            oferta.get("loja", ""),
-            link_afiliado,
+        resumo_curto = (
+            f"{oferta['titulo'][:75]} - {formatar_brl(oferta['preco'])} ({oferta['loja']})\n"
+            f"{oferta['link']}\n#publicidade"
         )
     else:
-        texto_limpo = re.sub(r"</?(?:b|i|code|a|s)[^>]*>", "", str(texto_zap or "")).strip()
-        texto_curto = texto_limpo[:240]
-        enc = urllib.parse.quote(texto_limpo[:320], safe="")
-        wa_url = f"https://wa.me/?text={enc}"
+        resumo_curto = re.sub(r"</?(?:b|i|code|a|s)[^>]*>", "", texto_zap)
+    copy_str = resumo_curto[:250].strip()
+    if len(copy_str) < 1:
+        copy_str = link_afiliado[:250]
 
-    copiar_txt = texto_curto[:256]
+    wa_base = resumo_curto[:420].strip()
+    wa_enc = urllib.parse.quote(wa_base)
+    while len(wa_enc) > 880 and len(wa_base) > 40:
+        wa_base = wa_base[:-20].rstrip()
+        wa_enc = urllib.parse.quote(wa_base)
+    link_share = f"https://wa.me/?text={wa_enc}"
+
     return {
         "inline_keyboard": [
             [{"text": "🛒 Abrir Oferta na Loja", "url": link_afiliado}],
             [
-                {"text": "📲 Canal Whats", "url": CANAL_WHATSAPP_URL},
-                {"text": "💬 Enviar Whats", "url": wa_url},
+                {"text": "📋 Copiar (1 toque)", "copy_text": {"text": copy_str}},
+                {"text": "📲 Enviar no Whats", "url": link_share},
             ],
-            [{"text": "📋 Copiar Oferta", "copy_text": {"text": copiar_txt}}],
+            [{"text": "📣 Canal WhatsApp", "url": CANAL_WHATSAPP_URL}],
+        ]
+    }
+
+
+def montar_botoes_estoico(job_id, legenda_copia):
+    copy_str = (legenda_copia or "Dom Oliver | Estoicismo #shorts #estoicismo")[:250].strip()
+    return {
+        "inline_keyboard": [
+            [{"text": "🚀 Publicar em TODAS (YT · IG · FB · TT)", "callback_data": f"est_all:{job_id}"}],
+            [
+                {"text": "▶️ YouTube", "callback_data": f"est_yt:{job_id}"},
+                {"text": "📸 Instagram", "callback_data": f"est_ig:{job_id}"},
+            ],
+            [
+                {"text": "📘 Facebook", "callback_data": f"est_fb:{job_id}"},
+                {"text": "🎵 TikTok (Inbox)", "callback_data": f"est_tt:{job_id}"},
+            ],
+            [
+                {"text": "📋 Copiar Legenda", "copy_text": {"text": copy_str}},
+                {"text": "🗑️ Descartar", "callback_data": f"est_del:{job_id}"},
+            ],
         ]
     }
 
 
 # ==============================================================================
-# CAMADA MULTI-PROXY GRATUITA R$ 0
+# CAMADA MULTI-PROXY GRATUITA R$ 0 (ScrapingAnt -> ZenRows -> Scrape.do -> ScraperAPI)
 # ==============================================================================
 def _proxy_em_cooldown(nome):
     with STATE_LOCK:
@@ -823,14 +850,13 @@ def _proxy_em_cooldown(nome):
 def _marcar_proxy_erro(nome, status_code, detalhe=""):
     agora = time.time()
     cd = 1800 if status_code in (401, 402, 403) else 900
-    det_limpo = _mascarar_segredos(detalhe)
     with STATE_LOCK:
         p = ESTADO["proxies"][nome]
         p["cooldown_until"] = agora + cd
         p["status"] = f"cooldown_{status_code}"
-        ESTADO["erro_scraper"] = f"{nome} HTTP {status_code} ({det_limpo[:60]})"
+        ESTADO["erro_scraper"] = f"{nome} HTTP {status_code} ({detalhe[:60]})"
     if status_code in (401, 402, 403):
-        alerta_proxy_privado(nome, f"HTTP {status_code} ({det_limpo[:80]})")
+        alerta_proxy_privado(nome, f"HTTP {status_code} ({detalhe[:80]})")
 
 
 def _marcar_proxy_ok(nome):
@@ -842,10 +868,9 @@ def _marcar_proxy_ok(nome):
 
 
 def _chamar_scrapingant(url, loja="", use_browser=False):
-    # ScrapingAnt bloqueia dominio Amazon no plano gratuito (HTTP 422)
-    if loja == "amazon":
-        return None, "indisponivel"
     if not SCRAPINGANT_API_KEY or _proxy_em_cooldown("scrapingant"):
+        return None, "indisponivel"
+    if loja == "amazon":
         return None, "indisponivel"
     params = {"url": url, "browser": "true" if use_browser else "false"}
     headers = {"x-api-key": SCRAPINGANT_API_KEY}
@@ -869,7 +894,7 @@ def _chamar_scrapingant(url, loja="", use_browser=False):
             tag_b = "_js" if use_browser else ""
             return None, f"scrapingant{tag_b}_http_{r.status_code}" + (f":{det}" if det else "")
         except Exception as exc:
-            return None, f"scrapingant_exc:{_mascarar_segredos(exc)[:45]}"
+            return None, f"scrapingant_exc:{_mascarar_segredo(exc)[:45]}"
 
 
 def _chamar_zenrows(url, loja=""):
@@ -889,22 +914,18 @@ def _chamar_zenrows(url, loja=""):
             _marcar_proxy_erro("zenrows", r.status_code, det)
         return None, f"zenrows_http_{r.status_code}" + (f":{det}" if det else "")
     except Exception as exc:
-        return None, f"zenrows_exc:{_mascarar_segredos(exc)[:45]}"
+        return None, f"zenrows_exc:{_mascarar_segredo(exc)[:45]}"
 
 
-def _chamar_scrapedo(url, loja="", super_mode=False):
+def _chamar_scrapedo(url, loja=""):
     if not SCRAPEDO_TOKEN or _proxy_em_cooldown("scrapedo"):
         return None, "indisponivel"
     params = {"token": SCRAPEDO_TOKEN, "url": url}
-    if super_mode:
-        params["super"] = "true"
     try:
-        r = requests.get("https://api.scrape.do/", params=params, timeout=28)
+        r = requests.get("https://api.scrape.do/", params=params, timeout=25)
         if r.status_code == 200:
             bloq = eh_pagina_bloqueio(r.text, loja)
             if bloq:
-                if not super_mode:
-                    return _chamar_scrapedo(url, loja, super_mode=True)
                 return None, f"scrapedo_{bloq}"
             _marcar_proxy_ok("scrapedo")
             return r.text, "ok"
@@ -912,7 +933,7 @@ def _chamar_scrapedo(url, loja="", super_mode=False):
             _marcar_proxy_erro("scrapedo", r.status_code, _resumir_erro_api(r.text, 55))
         return None, f"scrapedo_http_{r.status_code}"
     except Exception as exc:
-        return None, f"scrapedo_exc:{_mascarar_segredos(exc)[:45]}"
+        return None, f"scrapedo_exc:{_mascarar_segredo(exc)[:45]}"
 
 
 def _chamar_scraperapi(url, loja=""):
@@ -931,33 +952,34 @@ def _chamar_scraperapi(url, loja=""):
             _marcar_proxy_erro("scraperapi", r.status_code, f"len={len(r.text)}")
         return None, f"scraperapi_http_{r.status_code}"
     except Exception as exc:
-        return None, f"scraperapi_exc:{_mascarar_segredos(exc)[:45]}"
+        return None, f"scraperapi_exc:{_mascarar_segredo(exc)[:45]}"
+
+
+def _obter_amazon_session():
+    global _AMAZON_SESSION, _AMAZON_COOKIE_TS
+    if _AMAZON_SESSION is None:
+        _AMAZON_SESSION = requests.Session()
+    if time.time() - _AMAZON_COOKIE_TS > 1800:
+        try:
+            _AMAZON_SESSION.get(
+                "https://www.amazon.com.br/", headers=_headers_desktop(), timeout=12
+            )
+            _AMAZON_COOKIE_TS = time.time()
+        except Exception:
+            pass
+    return _AMAZON_SESSION
 
 
 def _chamar_direto(url, loja=""):
-    global _AMAZON_SESSION_AQUECIDA
     try:
-        if loja == "amazon" and _AMAZON_SESSION is not None:
-            if not _AMAZON_SESSION_AQUECIDA:
-                try:
-                    _AMAZON_SESSION.get(
-                        "https://www.amazon.com.br/", headers=_headers_desktop(), timeout=10
-                    )
-                    _AMAZON_SESSION_AQUECIDA = True
-                except Exception:
-                    pass
-            r = _AMAZON_SESSION.get(
-                url, headers=_headers_desktop(), timeout=15, allow_redirects=True
-            )
+        if loja == "amazon":
+            sess = _obter_amazon_session()
+            r = sess.get(url, headers=_headers_desktop(), timeout=15, allow_redirects=True)
             if r.status_code == 503:
                 time.sleep(2.5)
-                r = _AMAZON_SESSION.get(
-                    url, headers=_headers_desktop(), timeout=15, allow_redirects=True
-                )
+                r = sess.get(url, headers=_headers_desktop(), timeout=15, allow_redirects=True)
         else:
-            r = requests.get(
-                url, headers=_headers_desktop(), timeout=15, allow_redirects=True
-            )
+            r = requests.get(url, headers=_headers_desktop(), timeout=15, allow_redirects=True)
 
         if r.status_code == 200:
             bloq = eh_pagina_bloqueio(r.text, loja)
@@ -966,7 +988,7 @@ def _chamar_direto(url, loja=""):
             return r.text, "ok"
         return None, f"direto_http_{r.status_code}"
     except Exception as exc:
-        return None, f"direto_exc:{_mascarar_segredos(exc)[:45]}"
+        return None, f"direto_exc:{_mascarar_segredo(exc)[:45]}"
 
 
 def baixar_html_inteligente(url, loja="", permitir_browser_js=False):
@@ -977,13 +999,12 @@ def baixar_html_inteligente(url, loja="", permitir_browser_js=False):
             return html_ok, "direto"
         trilha.append(mot)
 
-    cadeia = (
+    for nome, fn in (
         ("scrapingant", lambda: _chamar_scrapingant(url, loja, use_browser=False)),
         ("zenrows", lambda: _chamar_zenrows(url, loja)),
         ("scrapedo", lambda: _chamar_scrapedo(url, loja)),
         ("scraperapi", lambda: _chamar_scraperapi(url, loja)),
-    )
-    for nome, fn in cadeia:
+    ):
         html_ok, mot = fn()
         if html_ok:
             return html_ok, nome
@@ -1011,7 +1032,7 @@ def baixar_html_inteligente(url, loja="", permitir_browser_js=False):
 
 
 # ==============================================================================
-# SCRAPERS DAS LOJAS (PARSERS ROBUSTOS + FALLBACK JSON-LD MECANICO)
+# SCRAPERS DAS LOJAS (PARSERS ROBUSTOS + FALLBACK JSON-LD)
 # ==============================================================================
 def _link_afiliado_ml(url_bruta):
     if not url_bruta:
@@ -1042,7 +1063,10 @@ def _link_afiliado_mecanico(url_bruta):
     if not LOJA_MECANICO_ID:
         return url_bruta
     sep = "&" if "?" in url_bruta else "?"
-    return f"{url_bruta}{sep}utm_source=afiliado&utm_campaign={urllib.parse.quote(LOJA_MECANICO_ID)}"
+    return (
+        f"{url_bruta}{sep}utm_source=afiliado"
+        f"&utm_campaign={urllib.parse.quote(LOJA_MECANICO_ID)}"
+    )
 
 
 def _parse_amazon_html(html_txt, via):
@@ -1131,7 +1155,9 @@ def _parse_ml_html(html_txt, via):
         img_el = card.select_one("img")
         img = (img_el.get("data-src") or img_el.get("src") or "") if img_el else ""
         mlb = re.search(r"(MLB-?\d+)", href)
-        chave_id = f"ml_{mlb.group(1).replace('-', '')}" if mlb else f"ml_{idx}_{hash(href) & 0xFFFF}"
+        chave_id = (
+            f"ml_{mlb.group(1).replace('-', '')}" if mlb else f"ml_{idx}_{hash(href) & 0xFFFF}"
+        )
         itens.append(
             {
                 "id": chave_id,
@@ -1281,7 +1307,6 @@ def buscar_magalu(termo):
 def _parse_mecanico_html(html_txt, via):
     soup = BeautifulSoup(html_txt, "html.parser")
     itens = []
-    # 1) Seletores classicos
     for idx, card in enumerate(soup.select(".product-card, .product-item, li.item, div[data-product-id]")):
         a_tit = card.select_one("a[title], h2 a, h3 a, .product-name a")
         if not a_tit:
@@ -1311,65 +1336,64 @@ def _parse_mecanico_html(html_txt, via):
             }
         )
         if len(itens) >= 10:
-            return itens
+            break
 
-    # 2) Fallback JSON-LD (ItemList / Product)
-    for sc in soup.select('script[type="application/ld+json"]'):
-        raw = sc.string or ""
-        if not raw.strip():
-            continue
-        try:
-            data = json.loads(raw)
-        except Exception:
-            continue
-        pilha = [data]
-        while pilha and len(itens) < 10:
-            obj = pilha.pop(0)
-            if isinstance(obj, list):
-                pilha.extend(obj)
-            elif isinstance(obj, dict):
-                if obj.get("@type") == "Product" and obj.get("name"):
-                    offers = obj.get("offers") or {}
-                    if isinstance(offers, list) and offers:
-                        offers = offers[0]
-                    preco = limpar_preco(str(offers.get("price") or ""))
-                    href = str(obj.get("url") or offers.get("url") or "").strip()
-                    img = obj.get("image") or ""
-                    if isinstance(img, list):
-                        img = img[0] if img else ""
-                    if preco > 0 and href:
-                        itens.append(
-                            {
-                                "id": f"mec_ld_{hash(href) & 0xFFFF}",
-                                "loja": "Loja do Mecânico",
-                                "titulo": str(obj["name"])[:140],
-                                "preco": preco,
-                                "preco_antigo": 0.0,
-                                "desconto_pct": 0,
-                                "link": _link_afiliado_mecanico(href),
-                                "imagem": _extrair_imagem_valida(str(img)),
-                                "beneficios": [],
-                                "via": via,
-                            }
-                        )
-                else:
-                    for k in ("itemListElement", "item", "@graph", "mainEntity"):
-                        if k in obj:
-                            pilha.append(obj[k])
+    if not itens:
+        for sc in soup.select('script[type="application/ld+json"]'):
+            if not sc.string:
+                continue
+            try:
+                data = json.loads(sc.string)
+            except Exception:
+                continue
+            pilha = [data]
+            while pilha and len(itens) < 10:
+                atual = pilha.pop()
+                if isinstance(atual, list):
+                    pilha.extend(atual)
+                elif isinstance(atual, dict):
+                    tipo = str(atual.get("@type", "")).lower()
+                    if tipo == "product" and atual.get("name"):
+                        offers = atual.get("offers") or {}
+                        if isinstance(offers, list) and offers:
+                            offers = offers[0]
+                        preco = limpar_preco(str(offers.get("price") or ""))
+                        href = str(offers.get("url") or atual.get("url") or "")
+                        if href.startswith("/"):
+                            href = "https://www.lojadomecanico.com.br" + href
+                        img = atual.get("image") or ""
+                        if isinstance(img, list):
+                            img = img[0] if img else ""
+                        if preco > 0 and href:
+                            itens.append(
+                                {
+                                    "id": f"mec_ld_{len(itens)}_{hash(href) & 0xFFFF}",
+                                    "loja": "Loja do Mecânico",
+                                    "titulo": str(atual["name"])[:140],
+                                    "preco": preco,
+                                    "preco_antigo": 0.0,
+                                    "desconto_pct": 0,
+                                    "link": _link_afiliado_mecanico(href),
+                                    "imagem": _extrair_imagem_valida(str(img)),
+                                    "beneficios": [],
+                                    "via": via,
+                                }
+                            )
+                    else:
+                        pilha.extend(v for v in atual.values() if isinstance(v, (dict, list)))
 
-    # 3) Fallback links /produto/
     if not itens:
         vistos = set()
-        for idx, a in enumerate(soup.select('a[href*="/produto/"]')):
+        for a in soup.select('a[href*="/produto/"]'):
             href = (a.get("href") or "").strip()
-            if not href or href in vistos:
-                continue
             if href.startswith("/"):
                 href = "https://www.lojadomecanico.com.br" + href
-            pai = a.parent
+            if not href or href in vistos:
+                continue
+            pai = a.parent.parent if a.parent and a.parent.parent else a.parent
             txt_bloco = pai.get_text(" ", strip=True) if pai else a.get_text(" ", strip=True)
-            preco_m = re.search(r"R\$\s*[\d.,]+", txt_bloco)
-            preco = limpar_preco(preco_m.group(0)) if preco_m else 0.0
+            m_p = re.search(r"R\$\s*[\d.,]+", txt_bloco)
+            preco = limpar_preco(m_p.group(0) if m_p else "")
             titulo = (a.get("title") or a.get_text(" ", strip=True)).strip()
             if len(titulo) < 8 or preco <= 0:
                 continue
@@ -1378,7 +1402,7 @@ def _parse_mecanico_html(html_txt, via):
             img = (img_el.get("data-src") or img_el.get("src") or "") if img_el else ""
             itens.append(
                 {
-                    "id": f"mec_fb_{idx}_{hash(href) & 0xFFFF}",
+                    "id": f"mec_a_{len(itens)}_{hash(href) & 0xFFFF}",
                     "loja": "Loja do Mecânico",
                     "titulo": titulo[:140],
                     "preco": preco,
@@ -1413,22 +1437,32 @@ def buscar_loja_mecanico(termo):
 
 
 # ==============================================================================
-# COBERTURA IA (GEMINI TEXTO + TRANSCRICAO AUDIO MULTIMODAL)
+# COBERTURA IA (GEMINI COM FALLBACK DETERMINISTICO)
 # ==============================================================================
-def chamar_gemini(prompt_txt, max_tokens=260, temperature=0.5):
+def chamar_gemini(prompt_txt, max_tokens=260, temperature=0.5, inline_audio_path=None, timeout=30):
     if not GEMINI_API_KEY:
         return None
     if time.time() < ESTADO.get("gemini_cooldown_until", 0.0):
         return None
+    parts = [{"text": prompt_txt}]
+    if inline_audio_path and os.path.exists(inline_audio_path):
+        try:
+            with open(inline_audio_path, "rb") as f:
+                b64 = base64.b64encode(f.read()).decode("ascii")
+            parts.append({"inline_data": {"mime_type": "audio/mp3", "data": b64}})
+        except Exception as exc:
+            registrar_ultimo_erro(f"Gemini audio read: {str(exc)[:80]}")
+            return None
+
     modelos = ["gemini-4-hydrogen", "gemini-3.5-flash-lite"]
     for mod in modelos:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{mod}:generateContent?key={GEMINI_API_KEY}"
         body = {
-            "contents": [{"parts": [{"text": prompt_txt}]}],
+            "contents": [{"parts": parts}],
             "generationConfig": {"temperature": temperature, "maxOutputTokens": max_tokens},
         }
         try:
-            r = requests.post(url, json=body, timeout=22)
+            r = requests.post(url, json=body, timeout=timeout)
             if r.status_code == 200:
                 data = r.json()
                 cands = data.get("candidates") or []
@@ -1445,72 +1479,8 @@ def chamar_gemini(prompt_txt, max_tokens=260, temperature=0.5):
             else:
                 registrar_ultimo_erro(f"Gemini ({mod}) HTTP {r.status_code}")
         except Exception as exc:
-            registrar_ultimo_erro(f"Gemini ({mod}) {_mascarar_segredos(exc)[:100]}")
+            registrar_ultimo_erro(f"Gemini ({mod}) {_mascarar_segredo(exc)[:100]}")
     return None
-
-
-def transcrever_audio_gemini(mp3_path, duracao_s):
-    """Envia MP3 leve (32 kbps mono) ao Gemini para legendas sincronizadas (0 MB Whisper)."""
-    if not GEMINI_API_KEY or not os.path.exists(mp3_path):
-        return []
-    if time.time() < ESTADO.get("gemini_cooldown_until", 0.0):
-        return []
-    try:
-        with open(mp3_path, "rb") as f:
-            b64 = base64.b64encode(f.read()).decode("ascii")
-    except Exception:
-        return []
-    prompt = (
-        f"Transcreva este audio em Portugues-BR (duracao total {duracao_s:.1f}s) "
-        "em blocos curtos de legenda (max 6 palavras por bloco). "
-        "Responda SOMENTE JSON valido no formato: "
-        '[{"start":0.0,"end":2.1,"text":"frase curta"}]. '
-        "Sem markdown, sem explicacoes."
-    )
-    modelos = ["gemini-4-hydrogen", "gemini-3.5-flash-lite"]
-    for mod in modelos:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{mod}:generateContent?key={GEMINI_API_KEY}"
-        body = {
-            "contents": [
-                {
-                    "parts": [
-                        {"text": prompt},
-                        {"inline_data": {"mime_type": "audio/mpeg", "data": b64}},
-                    ]
-                }
-            ],
-            "generationConfig": {"temperature": 0.1, "maxOutputTokens": 1200},
-        }
-        try:
-            r = requests.post(url, json=body, timeout=45)
-            if r.status_code == 200:
-                cands = r.json().get("candidates") or []
-                if not cands:
-                    continue
-                txt = "".join(p.get("text", "") for p in cands[0].get("content", {}).get("parts", [])).strip()
-                txt = re.sub(r"^```(?:json)?|```$", "", txt, flags=re.IGNORECASE | re.MULTILINE).strip()
-                m = re.search(r"\[.*\]", txt, flags=re.DOTALL)
-                if not m:
-                    continue
-                arr = json.loads(m.group(0))
-                limpos = []
-                for it in arr:
-                    if not isinstance(it, dict):
-                        continue
-                    s = max(0.0, float(it.get("start", 0.0)))
-                    e = min(duracao_s, float(it.get("end", s + 1.5)))
-                    tx = re.sub(r"\s+", " ", str(it.get("text", ""))).strip()
-                    if tx and e > s:
-                        limpos.append({"start": round(s, 2), "end": round(e, 2), "text": tx[:64]})
-                if limpos:
-                    return limpos
-            elif r.status_code == 429:
-                with STATE_LOCK:
-                    ESTADO["gemini_cooldown_until"] = time.time() + 900
-                continue
-        except Exception as exc:
-            registrar_ultimo_erro(f"Gemini audio ({mod}): {_mascarar_segredos(exc)[:90]}")
-    return []
 
 
 def gerar_copy_oferta(oferta, selo_preco=None):
@@ -1556,101 +1526,696 @@ def gerar_copy_oferta(oferta, selo_preco=None):
 
 
 # ==============================================================================
-# ROTEIRO PERSUASIVO ACHADOS MAGNUM (ZERO INVENCAO + CONAR)
+# ROTEIRO PERSUASIVO DE PROPAGANDA (ANTI-FABRICACAO + CONAR)
 # ==============================================================================
-def _contem_alegacao_inventada(texto, oferta):
-    low = texto.lower()
-    benefs = " ".join(oferta.get("beneficios") or []).lower()
-    regras = [
-        ("frete grátis", "frete grátis" in benefs or "frete gratis" in benefs),
-        ("frete gratis", "frete grátis" in benefs or "frete gratis" in benefs),
-        ("cupom", False),
-        ("últimas unidades", False),
-        ("ultimas unidades", False),
-        ("só hoje", False),
-        ("so hoje", False),
-        ("estoque acabando", False),
-        ("menor preço histórico", False),
-        ("menor preco historico", False),
-    ]
-    for termo, permitido in regras:
-        if termo in low and not permitido:
-            return True
-    return False
-
-
-def gerar_roteiro_achados(oferta):
-    titulo_curto = re.sub(r"\s+", " ", str(oferta.get("titulo", "Produto em oferta"))).strip()[:62]
-    preco_fmt = formatar_brl(float(oferta.get("preco", 0)))
-    loja = str(oferta.get("loja", "Loja Oficial")).strip()
+def gerar_roteiro_short_achados(oferta):
+    preco_txt = formatar_brl(oferta["preco"])
+    nome_curto = re.sub(r"\s+", " ", str(oferta["titulo"])).strip()[:58]
     desc = int(oferta.get("desconto_pct", 0) or 0)
-    beneficios = list(oferta.get("beneficios") or [])
-    benef_txt = ", ".join(beneficios[:2]) if beneficios else ""
+    preco_ant = float(oferta.get("preco_antigo", 0) or 0)
+    benef = [str(b) for b in (oferta.get("beneficios") or []) if b]
 
-    angulo = random.choice(["economia", "praticidade", "direto"])
-    if angulo == "economia":
-        gancho = f"Para tudo antes de pagar mais caro em {titulo_curto}!"
-    elif angulo == "praticidade":
-        gancho = f"Se você precisa de {titulo_curto}, olha esse achado real."
+    ganchos = [
+        f"Espera! Olha o preço desse {nome_curto.split()[0]} agora.",
+        "Antes de comprar mais caro, segura 15 segundos.",
+        "Achado direto na loja oficial pra você economizar tempo.",
+    ]
+    gancho = random.choice(ganchos)
+
+    if preco_ant > oferta["preco"] and desc >= 5:
+        trecho_desc = f" Caiu de {formatar_brl(preco_ant)} para {preco_txt}, {desc} por cento de diferença."
     else:
-        gancho = f"Conferido agora na {loja}: olha o preço desse item!"
+        trecho_desc = f" Encontrado por {preco_txt} na {oferta['loja']}."
 
-    bloco_desc = f"Com {desc} por cento de desconto visível no anúncio, " if desc >= 5 else ""
-    bloco_ben = f"Destaque real: {benef_txt}. " if benef_txt else ""
+    trecho_benef = f" Destaque real do anúncio: {benef[0]}." if benef else ""
     base_narra = (
-        f"{gancho} "
-        f"Hoje está saindo por {preco_fmt} na {loja}. "
-        f"{bloco_desc}{bloco_ben}"
-        "O link oficial está no perfil do canal e no Telegram Achados Magnum. "
+        f"{gancho} {nome_curto}.{trecho_desc}{trecho_benef} "
+        "Quer o link seguro? Confere no perfil do canal Achados Magnum e entra no Telegram ou WhatsApp. "
         "Publicidade: link de afiliado."
     )
 
+    narracao = base_narra
     if GEMINI_API_KEY:
         prompt = (
-            "Reescreva em Portugues-BR falado natural (35 a 50 palavras, sem emojis, sem asteriscos) "
-            "um roteiro de video curto de oferta (YouTube Shorts).\n"
-            "REGRAS OBRIGATORIAS: NUNCA invente frete gratis, cupom, estoque acabando, 'so hoje' ou menor preco historico.\n"
-            "Comece com um gancho forte nos 2 primeiros segundos, cite o preco exato e a loja, "
-            "termine mandando clicar no link do perfil do canal ou Telegram Achados Magnum, incluindo 'publicidade'.\n"
-            f"Produto: {titulo_curto}\nPreco: {preco_fmt}\nLoja: {loja}\n"
-            f"Desconto visivel real: {desc}%\nBeneficios reais: {benef_txt or 'nenhum'}"
+            "Escreva um roteiro FALADO em Portugues-BR para Short de 18 a 25 segundos (max 55 palavras).\n"
+            "Sem emojis, sem hashtags, sem markdown, apenas o texto corrido para narracao.\n"
+            "REGRAS DURAS: comece com um gancho forte nos primeiros 2 segundos; "
+            "NUNCA invente frete gratis, cupom, estoque acabando, garantia ou desconto falso.\n"
+            "Termine com chamada para o perfil/Telegram Achados Magnum e a frase exata: "
+            "'Publicidade: link de afiliado.'\n"
+            f"Produto: {nome_curto}\n"
+            f"Loja: {oferta['loja']}\n"
+            f"Preco real: {preco_txt}\n"
+            f"Preco anterior visivel: {formatar_brl(preco_ant) if preco_ant > oferta['preco'] else 'nao informado'}\n"
+            f"Desconto real visivel: {desc if preco_ant > oferta['preco'] else 0}%\n"
+            f"Beneficios reais no anuncio: {' | '.join(benef) if benef else 'nenhum'}\n"
         )
-        cand = chamar_gemini(prompt, max_tokens=160, temperature=0.6)
-        if cand:
-            limpo = re.sub(r"[*_#`]+", "", cand).strip()
-            if 18 <= len(limpo.split()) <= 75 and not _contem_alegacao_inventada(limpo, oferta):
-                if "publicidade" not in limpo.lower():
-                    limpo += " Publicidade."
-                base_narra = limpo
+        ia = chamar_gemini(prompt, max_tokens=180, temperature=0.55)
+        if ia and 12 <= len(ia.split()) <= 75:
+            ia_limpo = re.sub(r"[#*`]+", "", ia).strip()
+            if "publicidade" not in ia_limpo.lower():
+                ia_limpo = ia_limpo.rstrip(".") + ". Publicidade: link de afiliado."
+            narracao = ia_limpo
 
-    titulo_yt = f"{titulo_curto[:65]} por {preco_fmt} #shorts #publicidade"[:98]
+    titulo_yt = f"{nome_curto[:68]} por {preco_txt} #shorts"[:100]
     desc_yt = (
-        f"{titulo_curto}\n"
-        f"Preço conferido na publicação: {preco_fmt} ({loja}).\n"
-        "Os preços podem variar após a postagem.\n\n"
-        f"🔗 Link do produto no perfil do canal e em: {CANAL_TELEGRAM_URL}\n"
-        f"📲 WhatsApp: {CANAL_WHATSAPP_URL}\n\n"
-        f"{AVISO_CONAR}\n#achadosmagnum #ofertas #shorts #publicidade"
+        f"{oferta['titulo']}\n"
+        f"Preço conferido na coleta: {preco_txt} ({oferta['loja']})\n"
+        + (f"Preço anterior exibido: {formatar_brl(preco_ant)} (-{desc}%)\n" if preco_ant > oferta["preco"] and desc > 0 else "")
+        + ("\n".join(f"• {b}" for b in benef) + "\n" if benef else "")
+        + "\n📲 Links clicáveis ficam no PERFIL do canal Achados Magnum:\n"
+        f"• Telegram 24h: {CANAL_TELEGRAM_URL}\n"
+        f"• WhatsApp: {CANAL_WHATSAPP_URL}\n\n"
+        f"{AVISO_CONAR}\n"
+        "#shorts #achadosmagnum #ofertas #publicidade"
     )
-    return {
-        "angulo": angulo,
-        "narracao": base_narra,
-        "titulo_curto": titulo_curto,
-        "preco_fmt": preco_fmt,
-        "loja": loja,
-        "desc_pct": desc,
-        "benef_txt": benef_txt,
-        "titulo_yt": titulo_yt,
-        "desc_yt": desc_yt,
-    }
+    return {"narracao": narracao, "titulo_yt": titulo_yt, "desc_yt": desc_yt}
 
 
 # ==============================================================================
-# YOUTUBE DATA API v3 — OAUTH 2.0 RESUMABLE UPLOAD (2 CANAIS SEPARADOS)
+# UTILITARIOS DE MIDIA (FFMPEG + PILLOW) - BAIXA RAM (512 MB RENDER FREE)
+# ==============================================================================
+def _carregar_fonte(tamanho):
+    candidatos = [
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+        "/usr/share/fonts/truetype/freefont/FreeSansBold.ttf",
+    ]
+    for path in candidatos:
+        if os.path.exists(path):
+            try:
+                return ImageFont.truetype(path, tamanho)
+            except Exception:
+                pass
+    return ImageFont.load_default()
+
+
+def _quebrar_linhas(draw, texto, fonte, max_largura):
+    palavras = (texto or "").split()
+    if not palavras:
+        return []
+    linhas = []
+    atual = palavras[0]
+    for p in palavras[1:]:
+        teste = atual + " " + p
+        box = draw.textbbox((0, 0), teste, font=fonte)
+        if (box[2] - box[0]) <= max_largura:
+            atual = teste
+        else:
+            linhas.append(atual)
+            atual = p
+    linhas.append(atual)
+    return linhas
+
+
+def _duracao_midia(caminho):
+    if not _FFMPEG_EXE or not os.path.exists(caminho):
+        return 0.0
+    try:
+        proc = subprocess.run(
+            [_FFMPEG_EXE, "-hide_banner", "-i", caminho],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=20,
+        )
+        txt = proc.stderr.decode("utf-8", errors="ignore")
+        m = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", txt)
+        if m:
+            return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
+    except Exception:
+        pass
+    return 0.0
+
+
+def _detectar_segmentos_fala(caminho_video, duracao_total, noise_db="-34dB", min_sil=0.45, pad=0.10):
+    if duracao_total <= 0.5 or not _FFMPEG_EXE:
+        return [(0.0, max(duracao_total, 0.5))]
+    try:
+        proc = subprocess.run(
+            [
+                _FFMPEG_EXE,
+                "-hide_banner",
+                "-i",
+                caminho_video,
+                "-af",
+                f"silencedetect=noise={noise_db}:d={min_sil}",
+                "-f",
+                "null",
+                "-",
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=90,
+        )
+        txt = proc.stderr.decode("utf-8", errors="ignore")
+    except Exception:
+        return [(0.0, duracao_total)]
+
+    silencios = []
+    ini = None
+    for linha in txt.splitlines():
+        ms = re.search(r"silence_start:\s*([\d.]+)", linha)
+        if ms:
+            ini = float(ms.group(1))
+        me = re.search(r"silence_end:\s*([\d.]+)", linha)
+        if me and ini is not None:
+            silencios.append((ini, float(me.group(1))))
+            ini = None
+    if ini is not None:
+        silencios.append((ini, duracao_total))
+
+    if not silencios:
+        return [(0.0, duracao_total)]
+
+    segs = []
+    cursor = 0.0
+    for s_ini, s_fim in silencios:
+        corte_fim = min(duracao_total, s_ini + pad)
+        if corte_fim - cursor >= 0.35:
+            segs.append((round(cursor, 2), round(corte_fim, 2)))
+        cursor = max(cursor, s_fim - pad)
+    if duracao_total - cursor >= 0.35:
+        segs.append((round(cursor, 2), round(duracao_total, 2)))
+
+    if not segs:
+        return [(0.0, duracao_total)]
+    mesclados = [segs[0]]
+    for a, b in segs[1:]:
+        pa, pb = mesclados[-1]
+        if a - pb < 0.18:
+            mesclados[-1] = (pa, b)
+        else:
+            mesclados.append((a, b))
+    return mesclados[:18]
+
+
+def _gerar_tts_edge(texto, caminho_mp3, voz=None):
+    import asyncio
+    import edge_tts
+
+    vozes = [voz or TTS_VOZ_ACHADOS, "pt-BR-FranciscaNeural"]
+    ultimo_exc = None
+    for v in vozes:
+        try:
+            async def _run():
+                comm = edge_tts.Communicate(texto, voice=v, rate="+8%")
+                await comm.save(caminho_mp3)
+
+            asyncio.run(_run())
+            if os.path.exists(caminho_mp3) and os.path.getsize(caminho_mp3) > 800:
+                return True, v
+        except Exception as exc:
+            ultimo_exc = exc
+    return False, str(ultimo_exc)[:80]
+
+
+def _dividir_legendas_tempo(texto, duracao):
+    palavras = re.sub(r"\s+", " ", str(texto or "")).strip().split()
+    if not palavras or duracao <= 0:
+        return []
+    blocos = []
+    for i in range(0, len(palavras), 4):
+        blocos.append(" ".join(palavras[i : i + 4]))
+    peso_total = sum(max(len(b), 1) for b in blocos)
+    t = 0.0
+    saida = []
+    for b in blocos:
+        dt = duracao * (max(len(b), 1) / peso_total)
+        saida.append((round(t, 2), round(min(duracao, t + dt), 2), b))
+        t += dt
+    return saida
+
+
+def _baixar_imagem_pillow(url, max_side=680):
+    if not url:
+        return None
+    try:
+        r = requests.get(url, headers=_headers_desktop(), timeout=15)
+        if r.status_code == 200 and len(r.content) > 1000:
+            im = Image.open(io.BytesIO(r.content)).convert("RGB")
+            im = ImageOps.contain(im, (max_side, max_side))
+            return im
+    except Exception:
+        pass
+    return None
+
+
+def renderizar_short_achados(oferta, roteiro, prefixo_tmp):
+    if _status_deps_achados() != "ok":
+        return None, _status_deps_achados()
+
+    caminho_mp3 = f"{prefixo_tmp}.mp3"
+    caminho_mp4 = f"{prefixo_tmp}.mp4"
+    ok_tts, info_tts = _gerar_tts_edge(roteiro["narracao"], caminho_mp3)
+    if not ok_tts:
+        return None, f"tts_erro:{info_tts}"
+
+    dur = _duracao_midia(caminho_mp3)
+    if dur < 2.0:
+        dur = max(6.0, len(roteiro["narracao"].split()) * 0.42)
+    dur = min(dur, 42.0)
+
+    W, H, FPS = 720, 1280, 20
+    total_frames = max(int(math.ceil(dur * FPS)), FPS * 4)
+    legendas = _dividir_legendas_tempo(roteiro["narracao"], dur)
+
+    img_prod = _baixar_imagem_pillow(oferta.get("imagem", ""), max_side=600)
+    f_topo = _carregar_fonte(34)
+    f_tit = _carregar_fonte(36)
+    f_preco = _carregar_fonte(64)
+    f_loja = _carregar_fonte(28)
+    f_leg = _carregar_fonte(38)
+    f_conar = _carregar_fonte(22)
+
+    fundo = Image.new("RGB", (W, H), (14, 18, 28))
+    draw_f = ImageDraw.Draw(fundo)
+    draw_f.rectangle([0, 0, W, 118], fill=(214, 148, 24))
+    draw_f.text((W // 2, 59), "ACHADOS MAGNUM", fill=(12, 14, 20), font=f_topo, anchor="mm")
+    draw_f.text(
+        (W // 2, H - 48),
+        "#publicidade · Link de afiliado",
+        fill=(185, 195, 210),
+        font=f_conar,
+        anchor="mm",
+    )
+
+    tit_linhas = _quebrar_linhas(draw_f, oferta["titulo"], f_tit, W - 80)[:2]
+    y_t = 165
+    for ln in tit_linhas:
+        draw_f.text((W // 2, y_t), ln, fill=(248, 250, 252), font=f_tit, anchor="mm")
+        y_t += 46
+
+    draw_f.rounded_rectangle([54, 780, W - 54, 935], radius=22, fill=(24, 31, 48), outline=(214, 148, 24), width=4)
+    draw_f.text((W // 2, 838), formatar_brl(oferta["preco"]), fill=(255, 204, 77), font=f_preco, anchor="mm")
+    info_extra = oferta["loja"]
+    if oferta.get("preco_antigo", 0) > oferta["preco"] and oferta.get("desconto_pct", 0) >= 5:
+        info_extra += f" · -{oferta['desconto_pct']}% OFF"
+    draw_f.text((W // 2, 900), info_extra, fill=(210, 220, 232), font=f_loja, anchor="mm")
+
+    caixa_x, caixa_y, caixa_w, caixa_h = 90, 255, W - 180, 495
+    if img_prod is None:
+        draw_f.rounded_rectangle(
+            [caixa_x, caixa_y, caixa_x + caixa_w, caixa_y + caixa_h],
+            radius=28,
+            fill=(30, 38, 56),
+            outline=(214, 148, 24),
+            width=3,
+        )
+        draw_f.text((W // 2, caixa_y + caixa_h // 2), "OFERTA\nCONFERIDA", fill=(255, 204, 77), font=f_preco, anchor="mm", align="center")
+
+    cmd = [
+        _FFMPEG_EXE,
+        "-y",
+        "-loglevel",
+        "error",
+        "-f",
+        "rawvideo",
+        "-vcodec",
+        "rawvideo",
+        "-s",
+        f"{W}x{H}",
+        "-pix_fmt",
+        "rgb24",
+        "-r",
+        str(FPS),
+        "-i",
+        "-",
+        "-i",
+        caminho_mp3,
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "24",
+        "-threads",
+        "1",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "96k",
+        "-shortest",
+        "-movflags",
+        "+faststart",
+        caminho_mp4,
+    ]
+
+    stderr_txt = ""
+    try:
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+        for i in range(total_frames):
+            t = i / FPS
+            prog = i / max(total_frames - 1, 1)
+            frame = fundo.copy()
+
+            if img_prod is not None:
+                ease = 0.5 - 0.5 * math.cos(math.pi * prog)
+                zoom = 1.0 + (0.16 * ease)
+                nw = int(caixa_w * zoom)
+                nh = int(caixa_h * zoom)
+                base_p = Image.new("RGB", (caixa_w, caixa_h), (255, 255, 255))
+                im_fit = ImageOps.contain(img_prod, (caixa_w - 24, caixa_h - 24))
+                base_p.paste(im_fit, ((caixa_w - im_fit.width) // 2, (caixa_h - im_fit.height) // 2))
+                z_im = base_p.resize((nw, nh), Image.BICUBIC)
+                pan_x = int((nw - caixa_w) * (0.18 + 0.64 * ease))
+                pan_y = int((nh - caixa_h) * (0.42 + 0.16 * ease))
+                crop_p = z_im.crop((pan_x, pan_y, pan_x + caixa_w, pan_y + caixa_h))
+                frame.paste(crop_p, (caixa_x, caixa_y))
+
+            leg_txt = ""
+            for s, e, txt_l in legendas:
+                if s <= t <= e:
+                    leg_txt = txt_l
+                    break
+            if leg_txt:
+                d = ImageDraw.Draw(frame)
+                linhas_l = _quebrar_linhas(d, leg_txt.upper(), f_leg, W - 96)[:2]
+                lh = len(linhas_l) * 48 + 26
+                y0 = 1045 - (lh // 2)
+                d.rounded_rectangle([38, y0, W - 38, y0 + lh], radius=18, fill=(8, 10, 16))
+                yl = y0 + 36
+                for ln in linhas_l:
+                    d.text((W // 2, yl), ln, fill=(255, 232, 130), font=f_leg, anchor="mm")
+                    yl += 48
+
+            try:
+                proc.stdin.write(frame.tobytes())
+            except BrokenPipeError:
+                break
+
+        if proc.stdin and not proc.stdin.closed:
+            proc.stdin.close()
+        stderr_txt = (proc.stderr.read() if proc.stderr else b"").decode("utf-8", errors="ignore")
+        rc = proc.wait(timeout=120)
+        if rc != 0 or not os.path.exists(caminho_mp4) or os.path.getsize(caminho_mp4) < 5000:
+            return None, f"ffmpeg_rc={rc} {stderr_txt[:140]}"
+    except Exception as exc:
+        return None, f"render_exc:{str(exc)[:120]}"
+    finally:
+        if os.path.exists(caminho_mp3):
+            try:
+                os.remove(caminho_mp3)
+            except Exception:
+                pass
+
+    return caminho_mp4, "ok"
+
+
+# ==============================================================================
+# ENGINE #2: DOM OLIVER | ESTOICISMO (ESTUDIO / CINEMA REAL)
+# ==============================================================================
+def _gerar_legendas_gemini(caminho_video_cortado, prefixo_tmp):
+    if not GEMINI_API_KEY:
+        return []
+    mp3_leve = f"{prefixo_tmp}_aud.mp3"
+    try:
+        subprocess.run(
+            [
+                _FFMPEG_EXE,
+                "-y",
+                "-loglevel",
+                "error",
+                "-i",
+                caminho_video_cortado,
+                "-vn",
+                "-ac",
+                "1",
+                "-ar",
+                "16000",
+                "-b:a",
+                "32k",
+                mp3_leve,
+            ],
+            check=True,
+            timeout=60,
+        )
+        if not os.path.exists(mp3_leve) or os.path.getsize(mp3_leve) > 4 * 1024 * 1024:
+            return []
+        prompt = (
+            "Transcreva este audio em Portugues-BR e divida em legendas curtas e impactantes (max 5 palavras por bloco).\n"
+            "Responda APENAS um JSON valido no formato:\n"
+            '[{"s": 0.0, "e": 2.2, "t": "texto da legenda"}]\n'
+            "Sem markdown, sem comentarios, sem inventar palavras."
+        )
+        resp = chamar_gemini(prompt, max_tokens=900, temperature=0.1, inline_audio_path=mp3_leve, timeout=45)
+        if not resp:
+            return []
+        m = re.search(r"\[.*\]", resp, re.DOTALL)
+        if not m:
+            return []
+        itens = json.loads(m.group(0))
+        saida = []
+        for it in itens:
+            if not isinstance(it, dict):
+                continue
+            s = float(it.get("s", 0))
+            e = float(it.get("e", 0))
+            t = str(it.get("t", "")).strip()
+            if t and e > s and s >= 0:
+                saida.append((round(s, 2), round(e, 2), t[:64]))
+        return saida[:30]
+    except Exception as exc:
+        registrar_ultimo_erro(f"Legenda Gemini: {str(exc)[:90]}")
+        return []
+    finally:
+        if os.path.exists(mp3_leve):
+            try:
+                os.remove(mp3_leve)
+            except Exception:
+                pass
+
+
+def _criar_png_topo_estudio(caminho_png, largura=720, altura=1280):
+    """Moldura editorial minimalista de estudio (degrade suave topo/base + marca discreta)."""
+    im = Image.new("RGBA", (largura, altura), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    for y in range(140):
+        alpha = int(125 * (1.0 - (y / 140.0)) ** 1.6)
+        d.line([(0, y), (largura, y)], fill=(6, 7, 10, alpha))
+    for i in range(180):
+        y = altura - 180 + i
+        alpha = int(145 * (i / 180.0) ** 1.5)
+        d.line([(0, y), (largura, y)], fill=(6, 7, 10, alpha))
+    d.rectangle([largura // 2 - 48, 42, largura // 2 + 48, 45], fill=(228, 178, 72, 220))
+    f_marca = _carregar_fonte(20)
+    d.text((largura // 2, 66), "DOM OLIVER  |  ESTOICISMO", fill=(244, 226, 184, 215), font=f_marca, anchor="mm")
+    im.save(caminho_png)
+
+
+def _criar_png_legenda_estudio(texto, caminho_png, largura=720, altura_faixa=190):
+    """Legenda padrao estudio: barra lateral dourada + palavra-chave em destaque ambar."""
+    im = Image.new("RGBA", (largura, altura_faixa), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    fonte = _carregar_fonte(40)
+    linhas = _quebrar_linhas(d, texto.upper(), fonte, largura - 128)[:2]
+    if not linhas:
+        im.save(caminho_png)
+        return
+
+    todas = [re.sub(r"[^A-Za-zÀ-ÿ0-9]", "", w) for ln in linhas for w in ln.split()]
+    palavra_dest = max((w for w in todas if len(w) >= 4), key=len, default="")
+
+    altura_caixa = len(linhas) * 52 + 34
+    y0 = (altura_faixa - altura_caixa) // 2
+    x0, x1 = 46, largura - 46
+
+    d.rounded_rectangle([x0, y0, x1, y0 + altura_caixa], radius=14, fill=(10, 10, 12, 205))
+    d.rounded_rectangle([x0, y0 + 8, x0 + 6, y0 + altura_caixa - 8], radius=3, fill=(240, 188, 74, 255))
+
+    y = y0 + 42
+    for ln in linhas:
+        palavras = ln.split()
+        espaco_w = d.textbbox((0, 0), " ", font=fonte)[2]
+        larguras = [d.textbbox((0, 0), w, font=fonte)[2] for w in palavras]
+        total_w = sum(larguras) + espaco_w * max(len(palavras) - 1, 0)
+        cx = (largura - total_w) // 2
+        for w, lw in zip(palavras, larguras):
+            w_limpa = re.sub(r"[^A-Za-zÀ-ÿ0-9]", "", w)
+            eh_dest = bool(palavra_dest and w_limpa == palavra_dest)
+            cor = (255, 210, 96, 255) if eh_dest else (248, 248, 246, 255)
+            d.text((cx + 2, y + 2), w, fill=(0, 0, 0, 210), font=fonte, anchor="lm")
+            d.text((cx, y), w, fill=cor, font=fonte, anchor="lm")
+            cx += lw + espaco_w
+        y += 52
+    im.save(caminho_png)
+
+
+def editar_video_estoico(caminho_in, prefixo_tmp):
+    if _status_deps_estoico() != "ok":
+        return None, [], _status_deps_estoico()
+
+    dur_in = _duracao_midia(caminho_in)
+    if dur_in < 0.8:
+        return None, [], "video_muito_curto"
+
+    segs = _detectar_segmentos_fala(caminho_in, dur_in)
+    video_corte = f"{prefixo_tmp}_corte.mp4"
+    video_final = f"{prefixo_tmp}_final.mp4"
+    png_topo = f"{prefixo_tmp}_topo.png"
+    pngs_temp = []
+
+    try:
+        FPS_EST = 24
+        grade = (
+            "hqdn3d=1.3:1.3:4:4,"
+            "curves=m='0/0 0.22/0.19 0.50/0.51 0.78/0.82 1/0.98',"
+            "colorbalance=rs=-0.025:gs=-0.005:bs=0.035:"
+            "rm=0.055:gm=0.02:bm=-0.05:"
+            "rh=0.04:gh=0.02:bh=-0.04,"
+            "eq=contrast=1.08:saturation=1.10:brightness=0.005,"
+            "unsharp=5:5:0.60:5:5:0.0,"
+            "vignette=PI/4.8"
+        )
+        filtros = []
+        refs = []
+        for idx, (s, e) in enumerate(segs):
+            dur_seg = max(e - s, 0.4)
+            n_frames = max(int(round(dur_seg * FPS_EST)), 10)
+            ease_expr = f"(0.5-0.5*cos(PI*min(on/{n_frames},1)))"
+            if idx == 0:
+                z_expr = f"1.00+0.12*{ease_expr}"
+                sway_expr = "sin(on/36)*(iw*0.007)"
+            elif idx % 2 == 0:
+                z_expr = f"1.02+0.09*{ease_expr}"
+                sway_expr = "sin(on/42)*(iw*0.006)"
+            else:
+                z_expr = f"1.11-0.08*{ease_expr}"
+                sway_expr = "cos(on/46)*(iw*0.006)"
+
+            x_expr = f"clip(iw/2-(iw/zoom/2)+{sway_expr},0,iw-iw/zoom)"
+            y_expr = "clip((ih-ih/zoom)*0.18,0,ih-ih/zoom)"
+            vf_mov = (
+                f"fps={FPS_EST},"
+                "scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,"
+                "crop=1080:1920:(iw-ow)/2:(ih-oh)*0.16,"
+                f"zoompan=z='{z_expr}':x='{x_expr}':y='{y_expr}':d=1:s=720x1280:fps={FPS_EST}"
+            )
+            filtros.append(
+                f"[0:v]trim=start={s}:end={e},setpts=PTS-STARTPTS,{vf_mov},{grade},format=yuv420p[v{idx}]"
+            )
+            af_fade_out_st = max(dur_seg - 0.03, 0.01)
+            filtros.append(
+                f"[0:a]atrim=start={s}:end={e},asetpts=PTS-STARTPTS,"
+                f"afade=t=in:st=0:d=0.025,afade=t=out:st={af_fade_out_st:.3f}:d=0.03[a{idx}]"
+            )
+            refs.append(f"[v{idx}][a{idx}]")
+
+        filtros.append(f"{''.join(refs)}concat=n={len(segs)}:v=1:a=1[vc][ac]")
+        filtros.append(
+            "[ac]highpass=f=85,"
+            "equalizer=f=180:t=q:w=1.2:g=2.5,"
+            "equalizer=f=3200:t=q:w=1.5:g=3.0,"
+            "acompressor=threshold=-20dB:ratio=3:attack=10:release=120:makeup=2,"
+            "loudnorm=I=-14:TP=-1.0:LRA=9[aout]"
+        )
+
+        _criar_png_topo_estudio(png_topo)
+        pngs_temp.append(png_topo)
+        filtros.append("[vc][1:v]overlay=0:0[vfinal]")
+
+        cmd_corte = [
+            _FFMPEG_EXE,
+            "-y",
+            "-loglevel",
+            "error",
+            "-i",
+            caminho_in,
+            "-i",
+            png_topo,
+            "-filter_complex",
+            ";".join(filtros),
+            "-map",
+            "[vfinal]",
+            "-map",
+            "[aout]",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "23",
+            "-threads",
+            "1",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "128k",
+            "-movflags",
+            "+faststart",
+            video_corte,
+        ]
+        res1 = subprocess.run(cmd_corte, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=260)
+        if res1.returncode != 0 or not os.path.exists(video_corte):
+            err1 = res1.stderr.decode("utf-8", errors="ignore")[:180]
+            return None, [], f"ffmpeg_corte_erro: {err1}"
+
+        legendas = _gerar_legendas_gemini(video_corte, prefixo_tmp)
+        if not legendas:
+            os.replace(video_corte, video_final)
+            return video_final, [], "ok_estudio_sem_legenda"
+
+        inputs = [_FFMPEG_EXE, "-y", "-loglevel", "error", "-i", video_corte]
+        ov_filtros = []
+        last = "[0:v]"
+        for i, (s, e, txt) in enumerate(legendas):
+            p_png = f"{prefixo_tmp}_leg_{i}.png"
+            _criar_png_legenda_estudio(txt, p_png)
+            pngs_temp.append(p_png)
+            inputs.extend(["-i", p_png])
+            nxt = f"[ov{i}]"
+            ov_filtros.append(f"{last}[{i+1}:v]overlay=0:930:enable='between(t,{s},{e})'{nxt}")
+            last = nxt
+        inputs.extend(
+            [
+                "-filter_complex",
+                ";".join(ov_filtros),
+                "-map",
+                last,
+                "-map",
+                "0:a",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "veryfast",
+                "-crf",
+                "23",
+                "-threads",
+                "1",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "copy",
+                "-movflags",
+                "+faststart",
+                video_final,
+            ]
+        )
+        res2 = subprocess.run(inputs, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=240)
+        if res2.returncode != 0 or not os.path.exists(video_final):
+            os.replace(video_corte, video_final)
+            return video_final, legendas, "ok_estudio_fallback_sem_overlay"
+        return video_final, legendas, "ok_estudio"
+    except Exception as exc:
+        return None, [], f"estoico_exc:{str(exc)[:120]}"
+    finally:
+        for p in pngs_temp + [video_corte]:
+            if os.path.exists(p):
+                try:
+                    os.remove(p)
+                except Exception:
+                    pass
+
+
+# ==============================================================================
+# UPLOADS: YOUTUBE (2 CANAIS) + INSTAGRAM REELS + FACEBOOK PAGE + TIKTOK INBOX
 # ==============================================================================
 def _yt_obter_access_token(refresh_token):
     if not (YT_CLIENT_ID and YT_CLIENT_SECRET and refresh_token):
-        return None, "OAuth incompleto (falta CLIENT_ID, CLIENT_SECRET ou REFRESH_TOKEN)"
+        return None, "falta_oauth_render(YT_CLIENT_ID/SECRET/REFRESH_TOKEN)"
     try:
         r = requests.post(
             "https://oauth2.googleapis.com/token",
@@ -1666,100 +2231,141 @@ def _yt_obter_access_token(refresh_token):
             tok = r.json().get("access_token")
             if tok:
                 return tok, "ok"
-        return None, f"OAuth HTTP {r.status_code}: {_resumir_erro_api(r.text, 90)}"
+        return None, f"oauth_http_{r.status_code}:{_resumir_erro_api(r.text, 60)}"
     except Exception as exc:
-        return None, _mascarar_segredos(exc)
+        return None, f"oauth_exc:{_mascarar_segredo(exc)[:60]}"
 
 
-def youtube_upload_resumable(video_path, titulo, descricao, tags, privacy, refresh_token):
-    if not os.path.exists(video_path):
-        return False, "arquivo MP4 ausente"
-    token, mot = _yt_obter_access_token(refresh_token)
-    if not token:
-        return False, mot
+def upload_youtube_short(caminho_mp4, titulo, descricao, tags, canal="achados"):
+    refresh = YT_ACHADOS_REFRESH_TOKEN if canal == "achados" else YT_ESTOICO_REFRESH_TOKEN
+    priv = YT_PRIVACY_STATUS if canal == "achados" else YT_ESTOICO_PRIVACY
+    tok, mot = _yt_obter_access_token(refresh)
+    if not tok:
+        return None, mot
 
-    file_size = os.path.getsize(video_path)
+    if not os.path.exists(caminho_mp4):
+        return None, "arquivo_ausente"
+    tamanho = os.path.getsize(caminho_mp4)
     meta = {
         "snippet": {
-            "title": str(titulo)[:99],
-            "description": str(descricao)[:4900],
-            "tags": list(tags or [])[:15],
+            "title": str(titulo)[:100],
+            "description": str(descricao)[:4800],
+            "tags": list(tags)[:10],
             "categoryId": "22",
-            "defaultLanguage": "pt-BR",
         },
-        "status": {
-            "privacyStatus": privacy if privacy in ("public", "unlisted", "private") else "unlisted",
-            "selfDeclaredMadeForKids": False,
-        },
+        "status": {"privacyStatus": priv, "selfDeclaredMadeForKids": False},
     }
     try:
-        init_r = requests.post(
-            "https://www.googleapis.com/upload/youtube/v3/videos",
-            params={"uploadType": "resumable", "part": "snippet,status"},
+        init = requests.post(
+            "https://www.googleapis.com/upload/youtube/v3/videos"
+            "?uploadType=resumable&part=snippet,status",
             headers={
-                "Authorization": f"Bearer {token}",
+                "Authorization": f"Bearer {tok}",
                 "Content-Type": "application/json; charset=UTF-8",
-                "X-Upload-Content-Length": str(file_size),
+                "X-Upload-Content-Length": str(tamanho),
                 "X-Upload-Content-Type": "video/mp4",
             },
-            data=json.dumps(meta, ensure_ascii=False).encode("utf-8"),
+            json=meta,
             timeout=30,
         )
-        if init_r.status_code not in (200, 201):
-            return False, f"init HTTP {init_r.status_code}: {_resumir_erro_api(init_r.text, 100)}"
-        upload_url = init_r.headers.get("Location")
+        if init.status_code not in (200, 201):
+            return None, f"yt_init_http_{init.status_code}:{_resumir_erro_api(init.text, 60)}"
+        upload_url = init.headers.get("Location")
         if not upload_url:
-            return False, "Location ausente no init resumable"
-
-        with open(video_path, "rb") as f:
-            put_r = requests.put(
+            return None, "yt_sem_location"
+        with open(caminho_mp4, "rb") as f:
+            up = requests.put(
                 upload_url,
-                headers={
-                    "Authorization": f"Bearer {token}",
-                    "Content-Type": "video/mp4",
-                    "Content-Length": str(file_size),
-                },
                 data=f,
+                headers={"Content-Type": "video/mp4", "Content-Length": str(tamanho)},
                 timeout=180,
             )
-        if put_r.status_code in (200, 201):
-            vid = put_r.json().get("id", "")
-            return True, f"https://youtube.com/shorts/{vid}" if vid else "enviado"
-        return False, f"upload HTTP {put_r.status_code}: {_resumir_erro_api(put_r.text, 100)}"
+        if up.status_code in (200, 201):
+            vid_id = up.json().get("id", "")
+            return f"https://youtube.com/shorts/{vid_id}" if vid_id else "ok", priv
+        return None, f"yt_up_http_{up.status_code}:{_resumir_erro_api(up.text, 60)}"
     except Exception as exc:
-        return False, _mascarar_segredos(exc)
+        return None, f"yt_exc:{_mascarar_segredo(exc)[:70]}"
 
 
-# ==============================================================================
-# PUBLICACAO FACEBOOK PAGE + TIKTOK INBOX (FASE 2 — JA INTEGRADOS)
-# ==============================================================================
-def publicar_facebook_estoico(video_path, titulo, descricao):
-    if not (FB_ESTOICO_PAGE_ID and FB_ESTOICO_PAGE_TOKEN):
-        return False, "nao_configurado"
-    url = f"https://graph.facebook.com/v21.0/{FB_ESTOICO_PAGE_ID}/videos"
+def upload_instagram_reel(caminho_mp4, legenda):
+    if not (IG_USER_ID and IG_ACCESS_TOKEN):
+        return None, "nao_configurado(IG_USER_ID/IG_ACCESS_TOKEN)"
+    tok_midia, media_url = _registrar_midia_temporaria(caminho_mp4, ttl_seg=900)
     try:
-        with open(video_path, "rb") as f:
+        cr = requests.post(
+            f"https://graph.facebook.com/v21.0/{IG_USER_ID}/media",
+            data={
+                "media_type": "REELS",
+                "video_url": media_url,
+                "caption": legenda[:2100],
+                "share_to_feed": "true",
+                "access_token": IG_ACCESS_TOKEN,
+            },
+            timeout=35,
+        )
+        if cr.status_code not in (200, 201):
+            return None, f"ig_init_http_{cr.status_code}:{_resumir_erro_api(cr.text, 60)}"
+        cid = cr.json().get("id")
+        if not cid:
+            return None, "ig_sem_creation_id"
+
+        pronto = False
+        for _ in range(16):
+            time.sleep(8)
+            st = requests.get(
+                f"https://graph.facebook.com/v21.0/{cid}",
+                params={"fields": "status_code,status", "access_token": IG_ACCESS_TOKEN},
+                timeout=20,
+            )
+            if st.status_code == 200:
+                code = str(st.json().get("status_code", "")).upper()
+                if code == "FINISHED":
+                    pronto = True
+                    break
+                if code in ("ERROR", "EXPIRED"):
+                    return None, f"ig_status_{code}"
+        if not pronto:
+            return None, "ig_timeout_processamento"
+
+        pub = requests.post(
+            f"https://graph.facebook.com/v21.0/{IG_USER_ID}/media_publish",
+            data={"creation_id": cid, "access_token": IG_ACCESS_TOKEN},
+            timeout=30,
+        )
+        if pub.status_code in (200, 201):
+            mid = pub.json().get("id", "")
+            return f"ig_reel_ok({mid})" if mid else "ig_reel_ok", "ok"
+        return None, f"ig_pub_http_{pub.status_code}:{_resumir_erro_api(pub.text, 60)}"
+    except Exception as exc:
+        return None, f"ig_exc:{_mascarar_segredo(exc)[:70]}"
+    finally:
+        _remover_midia_temporaria(tok_midia)
+
+
+def upload_facebook_page_video(caminho_mp4, descricao):
+    if not (FB_ESTOICO_PAGE_ID and FB_ESTOICO_PAGE_TOKEN):
+        return None, "nao_configurado(FB_ESTOICO_PAGE_ID/TOKEN)"
+    try:
+        url = f"https://graph-video.facebook.com/v21.0/{FB_ESTOICO_PAGE_ID}/videos"
+        with open(caminho_mp4, "rb") as f:
             r = requests.post(
                 url,
-                data={
-                    "access_token": FB_ESTOICO_PAGE_TOKEN,
-                    "title": str(titulo)[:90],
-                    "description": str(descricao)[:2000],
-                },
-                files={"source": ("estoico.mp4", f, "video/mp4")},
-                timeout=120,
+                data={"description": descricao[:2000], "access_token": FB_ESTOICO_PAGE_TOKEN},
+                files={"source": (os.path.basename(caminho_mp4), f, "video/mp4")},
+                timeout=180,
             )
         if r.status_code in (200, 201):
             vid = r.json().get("id", "")
-            return True, f"FB video id={vid}"
-        return False, f"FB HTTP {r.status_code}: {_resumir_erro_api(r.text, 90)}"
+            return f"fb_ok({vid})" if vid else "fb_ok", "ok"
+        return None, f"fb_http_{r.status_code}:{_resumir_erro_api(r.text, 60)}"
     except Exception as exc:
-        return False, _mascarar_segredos(exc)
+        return None, f"fb_exc:{_mascarar_segredo(exc)[:70]}"
 
 
 def _tiktok_obter_access_token():
     if not (TIKTOK_CLIENT_KEY and TIKTOK_CLIENT_SECRET and TIKTOK_REFRESH_TOKEN):
-        return None, "nao_configurado"
+        return None, "nao_configurado(TIKTOK_CLIENT_KEY/SECRET/REFRESH_TOKEN)"
     try:
         r = requests.post(
             "https://open.tiktokapis.com/v2/oauth/token/",
@@ -1770,879 +2376,57 @@ def _tiktok_obter_access_token():
                 "grant_type": "refresh_token",
                 "refresh_token": TIKTOK_REFRESH_TOKEN,
             },
-            timeout=20,
+            timeout=25,
         )
         if r.status_code == 200:
             tok = r.json().get("access_token")
             if tok:
                 return tok, "ok"
-        return None, f"TT OAuth HTTP {r.status_code}: {_resumir_erro_api(r.text, 80)}"
+        return None, f"tt_tok_http_{r.status_code}:{_resumir_erro_api(r.text, 60)}"
     except Exception as exc:
-        return None, _mascarar_segredos(exc)
+        return None, f"tt_tok_exc:{_mascarar_segredo(exc)[:60]}"
 
 
-def publicar_tiktok_inbox(video_path):
+def upload_tiktok_inbox(caminho_mp4):
     tok, mot = _tiktok_obter_access_token()
     if not tok:
-        return False, mot
+        return None, mot
+    tam = os.path.getsize(caminho_mp4)
     try:
-        size = os.path.getsize(video_path)
-        init_r = requests.post(
+        init = requests.post(
             "https://open.tiktokapis.com/v2/post/publish/inbox/video/init/",
-            headers={
-                "Authorization": f"Bearer {tok}",
-                "Content-Type": "application/json; charset=UTF-8",
-            },
+            headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json; charset=UTF-8"},
             json={
                 "source_info": {
                     "source": "FILE_UPLOAD",
-                    "video_size": size,
-                    "chunk_size": size,
+                    "video_size": tam,
+                    "chunk_size": tam,
                     "total_chunk_count": 1,
                 }
             },
-            timeout=25,
+            timeout=30,
         )
-        if init_r.status_code not in (200, 201):
-            return False, f"TT init HTTP {init_r.status_code}: {_resumir_erro_api(init_r.text, 80)}"
-        data = init_r.json().get("data") or {}
+        if init.status_code not in (200, 201):
+            return None, f"tt_init_http_{init.status_code}:{_resumir_erro_api(init.text, 60)}"
+        data = init.json().get("data") or {}
         up_url = data.get("upload_url")
         if not up_url:
-            return False, "TT upload_url ausente"
-        with open(video_path, "rb") as f:
-            put_r = requests.put(
+            return None, "tt_sem_upload_url"
+        with open(caminho_mp4, "rb") as f:
+            up = requests.put(
                 up_url,
+                data=f,
                 headers={
                     "Content-Type": "video/mp4",
-                    "Content-Range": f"bytes 0-{size - 1}/{size}",
-                    "Content-Length": str(size),
+                    "Content-Range": f"bytes 0-{tam - 1}/{tam}",
                 },
-                data=f,
-                timeout=120,
+                timeout=180,
             )
-        if put_r.status_code in (200, 201):
-            return True, "enviado aos Rascunhos (Inbox) do TikTok"
-        return False, f"TT PUT HTTP {put_r.status_code}"
+        if up.status_code in (200, 201, 204):
+            return "rascunho_no_inbox", "ok"
+        return None, f"tt_up_http_{up.status_code}:{_resumir_erro_api(up.text, 60)}"
     except Exception as exc:
-        return False, _mascarar_segredos(exc)
-
-
-# ==============================================================================
-# UTILITARIOS PILLOW (FONTES SEGURAS + QUEBRA DE LINHA)
-# ==============================================================================
-def _carregar_fonte(tamanho, negrito=True):
-    if ImageFont is None:
-        return None
-    candidatos = (
-        [
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-            "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
-        ]
-        if negrito
-        else [
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-        ]
-    )
-    for path in candidatos:
-        if os.path.exists(path):
-            try:
-                return ImageFont.truetype(path, tamanho)
-            except Exception:
-                pass
-    try:
-        return ImageFont.load_default(size=tamanho)
-    except Exception:
-        return ImageFont.load_default()
-
-
-def _quebrar_linhas(texto, max_chars=22, max_linhas=2):
-    palavras = str(texto or "").split()
-    linhas = []
-    atual = ""
-    for p in palavras:
-        cand = (atual + " " + p).strip()
-        if len(cand) <= max_chars:
-            atual = cand
-        else:
-            if atual:
-                linhas.append(atual)
-            atual = p
-            if len(linhas) >= max_linhas:
-                break
-    if atual and len(linhas) < max_linhas:
-        linhas.append(atual)
-    return linhas
-
-
-# ==============================================================================
-# CANAL 1: GERADOR DE SHORT AUTOMATICO — ACHADOS MAGNUM
-# ==============================================================================
-async def _edge_tts_gerar_async(texto, mp3_path, voice):
-    comm = edge_tts.Communicate(texto, voice=voice, rate=TTS_RATE)
-    palavras = []
-    with open(mp3_path, "wb") as f:
-        async for chunk in comm.stream():
-            ctype = chunk.get("type")
-            if ctype == "audio":
-                f.write(chunk["data"])
-            elif ctype == "WordBoundary":
-                t_ini = float(chunk.get("offset", 0)) / 10_000_000.0
-                dur = float(chunk.get("duration", 0)) / 10_000_000.0
-                txt = str(chunk.get("text", "")).strip()
-                if txt:
-                    palavras.append({"text": txt, "start": t_ini, "end": t_ini + max(0.08, dur)})
-    return palavras
-
-
-def _gerar_narracao_edge_tts(texto, mp3_path):
-    if edge_tts is None:
-        return [], 0.0, "edge-tts ausente"
-    erros = []
-    for voice in (TTS_VOICE_PRINCIPAL, TTS_VOICE_FALLBACK):
-        try:
-            palavras = asyncio.run(_edge_tts_gerar_async(texto, mp3_path, voice))
-            if os.path.exists(mp3_path) and os.path.getsize(mp3_path) > 500:
-                dur = _obter_duracao_midia(mp3_path)
-                if dur <= 0.5:
-                    dur = max(6.0, len(texto.split()) / 2.6)
-                if not palavras:
-                    tokens = texto.split()
-                    passo = dur / max(1, len(tokens))
-                    palavras = [
-                        {"text": w, "start": i * passo, "end": (i + 1) * passo}
-                        for i, w in enumerate(tokens)
-                    ]
-                return palavras, dur, "ok"
-        except Exception as exc:
-            erros.append(f"{voice}:{_mascarar_segredos(exc)[:50]}")
-    return [], 0.0, " | ".join(erros)
-
-
-def _obter_duracao_midia(caminho):
-    ffmpeg = _obter_ffmpeg_exe()
-    if not ffmpeg or not os.path.exists(caminho):
-        return 0.0
-    try:
-        r = subprocess.run(
-            [ffmpeg, "-i", caminho],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-            text=True,
-            timeout=20,
-        )
-        m = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", r.stderr or "")
-        if m:
-            return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
-    except Exception:
-        pass
-    return 0.0
-
-
-def _agrupar_legendas_curtas(palavras, max_palavras=4):
-    blocos = []
-    for i in range(0, len(palavras), max_palavras):
-        fatia = palavras[i : i + max_palavras]
-        if not fatia:
-            continue
-        blocos.append(
-            {
-                "start": float(fatia[0]["start"]),
-                "end": float(fatia[-1]["end"]) + 0.12,
-                "words": fatia,
-            }
-        )
-    return blocos
-
-
-def _baixar_foto_produto(imagem_url, destino):
-    img_u = _extrair_imagem_valida(imagem_url)
-    if not img_u:
-        return None
-    try:
-        r = requests.get(img_u, headers=_headers_desktop(), timeout=15)
-        if r.status_code == 200 and len(r.content) > 1000:
-            with open(destino, "wb") as f:
-                f.write(r.content)
-            return Image.open(destino).convert("RGB")
-    except Exception:
-        pass
-    return None
-
-
-def _criar_imagem_base_produto(foto_pil, titulo_curto):
-    w, h = 760, 760
-    tela = Image.new("RGB", (w, h), (22, 24, 30))
-    if foto_pil is not None:
-        copia = ImageOps.contain(foto_pil, (w - 60, h - 60))
-        tela = Image.new("RGB", (w, h), (255, 255, 255))
-        px = (w - copia.width) // 2
-        py = (h - copia.height) // 2
-        tela.paste(copia, (px, py))
-    else:
-        draw = ImageDraw.Draw(tela)
-        draw.rectangle([28, 28, w - 28, h - 28], outline=(245, 197, 66), width=8)
-        fnt = _carregar_fonte(42, negrito=True)
-        linhas = _quebrar_linhas(titulo_curto, max_chars=18, max_linhas=3)
-        y = 260
-        for ln in linhas:
-            bbox = draw.textbbox((0, 0), ln, font=fnt)
-            tw = bbox[2] - bbox[0]
-            draw.text(((w - tw) // 2, y), ln, font=fnt, fill=(245, 197, 66))
-            y += 62
-    return tela
-
-
-def gerar_short_achados(oferta):
-    """Gera MP4 vertical 540x960 15fps com voz, zoom/pan, flash cuts e legendas."""
-    deps = _status_deps_achados()
-    if deps != "ok":
-        return None, None, f"{deps} ({_resumo_erros_deps()})"
-
-    with _MEDIA_LOCK:
-        job_id = uuid.uuid4().hex[:8]
-        pasta = os.path.join(DIR_MEDIA_TMP, f"ach_{job_id}")
-        os.makedirs(pasta, exist_ok=True)
-        mp3_path = os.path.join(pasta, "voz.mp3")
-        img_path = os.path.join(pasta, "prod.jpg")
-        mp4_path = os.path.join(pasta, "short.mp4")
-
-        try:
-            roteiro = gerar_roteiro_achados(oferta)
-            palavras, dur, mot_tts = _gerar_narracao_edge_tts(roteiro["narracao"], mp3_path)
-            if mot_tts != "ok":
-                return None, roteiro, f"tts:{mot_tts}"
-
-            foto = _baixar_foto_produto(oferta.get("imagem", ""), img_path)
-            base_prod = _criar_imagem_base_produto(foto, roteiro["titulo_curto"])
-            blocos = _agrupar_legendas_curtas(palavras, max_palavras=4)
-            ffmpeg = _obter_ffmpeg_exe()
-            total_frames = max(int(dur * VIDEO_FPS), VIDEO_FPS * 4)
-            cenas = 5
-            frames_por_cena = max(1, total_frames // cenas)
-
-            fnt_pill = _carregar_fonte(18, negrito=True)
-            fnt_loja = _carregar_fonte(20, negrito=True)
-            fnt_preco = _carregar_fonte(46, negrito=True)
-            fnt_tit = _carregar_fonte(22, negrito=True)
-            fnt_leg = _carregar_fonte(28, negrito=True)
-
-            cmd = [
-                ffmpeg,
-                "-y",
-                "-loglevel",
-                "error",
-                "-f",
-                "rawvideo",
-                "-vcodec",
-                "rawvideo",
-                "-pix_fmt",
-                "rgb24",
-                "-s",
-                f"{VIDEO_W}x{VIDEO_H}",
-                "-r",
-                str(VIDEO_FPS),
-                "-i",
-                "-",
-                "-i",
-                mp3_path,
-                "-c:v",
-                "libx264",
-                "-preset",
-                "ultrafast",
-                "-crf",
-                "28",
-                "-pix_fmt",
-                "yuv420p",
-                "-threads",
-                "1",
-                "-c:a",
-                "aac",
-                "-b:a",
-                "96k",
-                "-shortest",
-                "-movflags",
-                "+faststart",
-                mp4_path,
-            ]
-            proc = subprocess.Popen(
-                cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE
-            )
-            bw, bh = base_prod.size
-            try:
-                for idx in range(total_frames):
-                    t = idx / float(VIDEO_FPS)
-                    cena = min(cenas - 1, idx // frames_por_cena)
-                    local_p = (idx % frames_por_cena) / float(max(1, frames_por_cena - 1))
-
-                    if cena % 2 == 0:
-                        zoom = 1.0 + 0.14 * local_p
-                        cx, cy = 0.5, 0.48 + 0.04 * local_p
-                    else:
-                        zoom = 1.16 - 0.12 * local_p
-                        cx, cy = 0.46 + 0.08 * local_p, 0.5
-
-                    cw = max(120, int(bw / zoom))
-                    ch = max(120, int(bh / zoom))
-                    x0 = max(0, min(bw - cw, int(bw * cx - cw / 2)))
-                    y0 = max(0, min(bh - ch, int(bh * cy - ch / 2)))
-                    recorte = base_prod.crop((x0, y0, x0 + cw, y0 + ch)).resize(
-                        (476, 476), Image.Resampling.BILINEAR
-                    )
-
-                    frame = Image.new("RGB", (VIDEO_W, VIDEO_H), (15, 17, 22))
-                    draw = ImageDraw.Draw(frame)
-
-                    draw.rectangle([0, 0, VIDEO_W, 92], fill=(20, 22, 28))
-                    draw.rounded_rectangle([18, 18, 180, 52], radius=14, fill=(245, 197, 66))
-                    draw.text((34, 24), "#publicidade", font=fnt_pill, fill=(18, 18, 22))
-                    loja_up = roteiro["loja"].upper()[:18]
-                    draw.text((VIDEO_W - 210, 24), loja_up, font=fnt_loja, fill=(235, 238, 245))
-
-                    draw.rounded_rectangle([24, 114, VIDEO_W - 24, 606], radius=22, fill=(255, 255, 255))
-                    frame.paste(recorte, (32, 122))
-
-                    if (idx % frames_por_cena) in (0, 1) and cena > 0:
-                        draw.rectangle([24, 114, VIDEO_W - 24, 606], outline=(245, 197, 66), width=8)
-
-                    draw.rounded_rectangle([24, 620, VIDEO_W - 24, 718], radius=18, fill=(28, 32, 42))
-                    draw.text((40, 628), roteiro["preco_fmt"], font=fnt_preco, fill=(245, 197, 66))
-                    if roteiro["desc_pct"] >= 5:
-                        draw.rounded_rectangle([VIDEO_W - 150, 636, VIDEO_W - 38, 678], radius=12, fill=(214, 52, 52))
-                        draw.text((VIDEO_W - 134, 646), f"-{roteiro['desc_pct']}% OFF", font=fnt_pill, fill=(255, 255, 255))
-                    tit_ln = _quebrar_linhas(roteiro["titulo_curto"], max_chars=34, max_linhas=1)
-                    if tit_ln:
-                        draw.text((40, 686), tit_ln[0], font=fnt_tit, fill=(225, 230, 240))
-
-                    bloco_ativo = None
-                    for b in blocos:
-                        if b["start"] <= t <= b["end"]:
-                            bloco_ativo = b
-                            break
-                    if bloco_ativo:
-                        ws = bloco_ativo["words"]
-                        largura_total = 0
-                        medidas = []
-                        for w_obj in ws:
-                            wt = w_obj["text"].upper()
-                            bb = draw.textbbox((0, 0), wt, font=fnt_leg)
-                            wl = bb[2] - bb[0]
-                            medidas.append((w_obj, wt, wl))
-                            largura_total += wl + 10
-                        largura_total = max(0, largura_total - 10)
-                        lx = max(20, (VIDEO_W - largura_total) // 2)
-                        ly = 770
-                        draw.rounded_rectangle(
-                            [max(12, lx - 14), ly - 10, min(VIDEO_W - 12, lx + largura_total + 14), ly + 44],
-                            radius=14,
-                            fill=(10, 12, 16),
-                        )
-                        cur_x = lx
-                        for w_obj, wt, wl in medidas:
-                            ativo = w_obj["start"] <= t <= w_obj["end"] + 0.08
-                            cor = (245, 197, 66) if ativo else (255, 255, 255)
-                            draw.text((cur_x, ly), wt, font=fnt_leg, fill=cor)
-                            cur_x += wl + 10
-
-                    cta_txt = "Link no perfil · @achadosmagnum"
-                    cb = draw.textbbox((0, 0), cta_txt, font=fnt_loja)
-                    draw.text(((VIDEO_W - (cb[2] - cb[0])) // 2, 875), cta_txt, font=fnt_loja, fill=(210, 215, 225))
-                    prog_w = int((VIDEO_W - 48) * min(1.0, (idx + 1) / float(total_frames)))
-                    draw.rectangle([24, 922, VIDEO_W - 24, 932], fill=(45, 50, 62))
-                    draw.rectangle([24, 922, 24 + prog_w, 932], fill=(245, 197, 66))
-
-                    proc.stdin.write(frame.tobytes())
-            finally:
-                try:
-                    proc.stdin.close()
-                except Exception:
-                    pass
-
-            stderr_bytes = proc.stderr.read() if proc.stderr else b""
-            if proc.stderr:
-                proc.stderr.close()
-            rc = proc.wait(timeout=180)
-            if rc != 0 or not os.path.exists(mp4_path) or os.path.getsize(mp4_path) < 1000:
-                err_txt = stderr_bytes.decode("utf-8", errors="ignore")[-180:]
-                return None, roteiro, f"ffmpeg_rc={rc}:{err_txt}"
-
-            final_mp4 = os.path.join(DIR_MEDIA_TMP, f"achados_final_{job_id}.mp4")
-            shutil.move(mp4_path, final_mp4)
-            return final_mp4, roteiro, "ok"
-        finally:
-            _limpar_arquivos_tmp(pasta)
-            gc.collect()
-
-
-def disparar_short_achados(oferta, forcar_envio_privado=False):
-    mp4_path, roteiro, mot = gerar_short_achados(oferta)
-    if not mp4_path:
-        with STATE_LOCK:
-            ESTADO["ultimo_short_achados"] = f"{agora_brt().strftime('%d/%m %H:%M')} erro({mot[:60]})"
-        if forcar_envio_privado:
-            enviar_mensagem_privada(f"⚠️ Falha ao gerar Short Achados: <code>{_esc(mot)}</code>")
-        return False
-
-    try:
-        yt_msg = "YouTube OAuth não configurado (só Telegram privado)"
-        if YT_CLIENT_ID and YT_CLIENT_SECRET and YT_ACHADOS_REFRESH_TOKEN:
-            ok_yt, res_yt = youtube_upload_resumable(
-                mp4_path,
-                roteiro["titulo_yt"],
-                roteiro["desc_yt"],
-                ["achados magnum", "ofertas", "desconto", "shorts", "publicidade"],
-                YT_PRIVACY_STATUS,
-                YT_ACHADOS_REFRESH_TOKEN,
-            )
-            yt_msg = f"YT ({YT_PRIVACY_STATUS}): {res_yt}" if ok_yt else f"YT erro: {res_yt}"
-            with STATE_LOCK:
-                ESTADO["ultimo_short_achados"] = (
-                    f"{agora_brt().strftime('%d/%m %H:%M')} ({'yt_ok' if ok_yt else 'yt_erro'})"
-                )
-        else:
-            with STATE_LOCK:
-                ESTADO["ultimo_short_achados"] = f"{agora_brt().strftime('%d/%m %H:%M')} (local_ok)"
-
-        if forcar_envio_privado or not (YT_CLIENT_ID and YT_CLIENT_SECRET and YT_ACHADOS_REFRESH_TOKEN):
-            leg = (
-                f"🎬 <b>Short Achados Magnum</b> ({_esc(roteiro['angulo'])})\n"
-                f"📦 {_esc(roteiro['titulo_curto'])} — {_esc(roteiro['preco_fmt'])}\n"
-                f"📡 {_esc(yt_msg)}\n\n"
-                f"ℹ️ {_esc(AVISO_CONAR)}"
-            )
-            telegram_send_video(ADMIN_CHAT_ID, mp4_path, caption=leg)
-        return True
-    finally:
-        _limpar_arquivos_tmp(mp4_path)
-        gc.collect()
-
-
-# ==============================================================================
-# CANAL 2: EDICAO CUIDADOSA DE ROSTO — DOM OLIVER | ESTOICISMO
-# ==============================================================================
-def _detectar_silencios(video_path, duracao):
-    ffmpeg = _obter_ffmpeg_exe()
-    if not ffmpeg or duracao <= 0:
-        return []
-    cmd = [
-        ffmpeg,
-        "-i",
-        video_path,
-        "-af",
-        f"silencedetect=noise={ESTOICO_SILENCE_DB}dB:d={ESTOICO_SILENCE_MIN_S}",
-        "-f",
-        "null",
-        "-",
-    ]
-    try:
-        r = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, timeout=90)
-        silencios = []
-        ini = None
-        for ln in (r.stderr or "").splitlines():
-            m1 = re.search(r"silence_start:\s*([\d.]+)", ln)
-            m2 = re.search(r"silence_end:\s*([\d.]+)", ln)
-            if m1:
-                ini = float(m1.group(1))
-            elif m2 and ini is not None:
-                fim = float(m2.group(1))
-                if fim > ini:
-                    silencios.append((ini, fim))
-                ini = None
-        if ini is not None and duracao > ini:
-            silencios.append((ini, duracao))
-        return silencios
-    except Exception:
-        return []
-
-
-def _calcular_segmentos_uteis(duracao, silencios, pad=0.16, corte_min_real=0.80):
-    if duracao <= 1.0 or not silencios:
-        return [(0.0, max(0.5, round(duracao, 3)))]
-    cortes = []
-    for s, e in silencios:
-        cs = max(0.0, s + pad)
-        ce = min(duracao, e - pad)
-        if ce - cs >= corte_min_real:
-            cortes.append((cs, ce))
-    if not cortes:
-        return [(0.0, round(duracao, 3))]
-
-    segs = []
-    cursor = 0.0
-    for cs, ce in cortes:
-        if cs - cursor >= 0.35:
-            segs.append((round(cursor, 3), round(cs, 3)))
-        cursor = max(cursor, ce)
-    if duracao - cursor >= 0.35:
-        segs.append((round(cursor, 3), round(duracao, 3)))
-    return segs or [(0.0, round(duracao, 3))]
-
-
-def _render_png_assinatura_estoica(png_path):
-    img = Image.new("RGBA", (VIDEO_W, VIDEO_H), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(img)
-    fnt = _carregar_fonte(18, negrito=True)
-    txt = "DOM OLIVER  |  ESTOICISMO"
-    bb = draw.textbbox((0, 0), txt, font=fnt)
-    tw = bb[2] - bb[0]
-    x = (VIDEO_W - tw) // 2
-    y = 32
-    draw.rounded_rectangle([x - 16, y - 6, x + tw + 16, y + 28], radius=12, fill=(18, 16, 12, 165))
-    draw.text((x, y), txt, font=fnt, fill=(242, 206, 120, 235))
-    img.save(png_path, "PNG")
-
-
-def _render_png_legenda_estoica(texto, png_path):
-    img = Image.new("RGBA", (VIDEO_W, VIDEO_H), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(img)
-    fnt = _carregar_fonte(28, negrito=True)
-    linhas = _quebrar_linhas(texto, max_chars=24, max_linhas=2)
-    if not linhas:
-        img.save(png_path, "PNG")
-        return
-    y = 755 if len(linhas) == 1 else 730
-    for ln in linhas:
-        bb = draw.textbbox((0, 0), ln, font=fnt)
-        tw = bb[2] - bb[0]
-        x = (VIDEO_W - tw) // 2
-        draw.rounded_rectangle([x - 14, y - 6, x + tw + 14, y + 38], radius=10, fill=(16, 14, 10, 190))
-        draw.text((x, y), ln, font=fnt, fill=(250, 224, 152, 255))
-        y += 46
-    img.save(png_path, "PNG")
-
-
-def editar_video_estoico(entrada_path):
-    """Corta pausas, aplica zoom sutil protegendo a testa, tom quente, loudnorm e legendas Gemini."""
-    deps = _status_deps_estoico()
-    if deps != "ok":
-        return None, [], f"{deps} ({_resumo_erros_deps()})"
-
-    with _MEDIA_LOCK:
-        job_id = uuid.uuid4().hex[:8]
-        pasta = os.path.join(DIR_MEDIA_TMP, f"est_{job_id}")
-        os.makedirs(pasta, exist_ok=True)
-        ffmpeg = _obter_ffmpeg_exe()
-        cut_mp4 = os.path.join(pasta, "cut.mp4")
-        mp3_audio = os.path.join(pasta, "audio_32k.mp3")
-        final_mp4 = os.path.join(DIR_MEDIA_TMP, f"estoico_ready_{job_id}.mp4")
-
-        try:
-            dur_in = _obter_duracao_midia(entrada_path)
-            if dur_in <= 0.5:
-                return None, [], "nao foi possivel ler duracao do video"
-
-            silencios = _detectar_silencios(entrada_path, dur_in)
-            segs = _calcular_segmentos_uteis(dur_in, silencios)
-
-            vw, vh = VIDEO_W, VIDEO_H
-            z_w = int(round(vw * ESTOICO_ZOOM_FACTOR))
-            z_h = int(round(vh * ESTOICO_ZOOM_FACTOR))
-            z_w += z_w % 2
-            z_h += z_h % 2
-            cx_zoom = (z_w - vw) // 2
-            cy_zoom = int((z_h - vh) * 0.34)
-
-            cor_quente = (
-                "colorbalance=rs=0.06:gs=0.02:bs=-0.06:rm=0.05:gm=0.02:bm=-0.05,"
-                "eq=contrast=1.06:saturation=0.92:brightness=0.01,"
-                "vignette=angle=0.38"
-            )
-
-            fc_parts = []
-            concat_inputs = []
-            for idx, (s, e) in enumerate(segs):
-                base_scale = (
-                    f"scale={vw}:{vh}:force_original_aspect_ratio=increase,"
-                    f"crop={vw}:{vh}:(in_w-{vw})/2:max(0\\,(in_h-{vh})*0.28)"
-                )
-                if idx % 2 == 1 and ESTOICO_ZOOM_FACTOR > 1.01:
-                    zoom_f = f",scale={z_w}:{z_h},crop={vw}:{vh}:{cx_zoom}:{cy_zoom}"
-                else:
-                    zoom_f = ""
-                fc_parts.append(
-                    f"[0:v]trim=start={s}:end={e},setpts=PTS-STARTPTS,{base_scale}{zoom_f},{cor_quente},setsar=1[v{idx}]"
-                )
-                fc_parts.append(
-                    f"[0:a]atrim=start={s}:end={e},asetpts=PTS-STARTPTS,afade=t=in:st=0:d=0.03[a{idx}]"
-                )
-                concat_inputs.append(f"[v{idx}][a{idx}]")
-
-            fc = ";".join(fc_parts) + f";{''.join(concat_inputs)}concat=n={len(segs)}:v=1:a=1[vout][aout_raw];[aout_raw]loudnorm=I=-15:TP=-1.5:LRA=11[aout]"
-
-            r1 = subprocess.run(
-                [
-                    ffmpeg,
-                    "-y",
-                    "-loglevel",
-                    "error",
-                    "-i",
-                    entrada_path,
-                    "-filter_complex",
-                    fc,
-                    "-map",
-                    "[vout]",
-                    "-map",
-                    "[aout]",
-                    "-c:v",
-                    "libx264",
-                    "-preset",
-                    "ultrafast",
-                    "-crf",
-                    "24",
-                    "-pix_fmt",
-                    "yuv420p",
-                    "-threads",
-                    "1",
-                    "-r",
-                    "24",
-                    "-c:a",
-                    "aac",
-                    "-b:a",
-                    "112k",
-                    "-movflags",
-                    "+faststart",
-                    cut_mp4,
-                ],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.PIPE,
-                timeout=240,
-            )
-            if r1.returncode != 0 or not os.path.exists(cut_mp4):
-                err1 = (r1.stderr or b"").decode("utf-8", errors="ignore")[-200:]
-                return None, [], f"ffmpeg_cut_rc={r1.returncode}:{err1}"
-
-            dur_out = _obter_duracao_midia(cut_mp4) or dur_in
-
-            subprocess.run(
-                [
-                    ffmpeg,
-                    "-y",
-                    "-loglevel",
-                    "error",
-                    "-i",
-                    cut_mp4,
-                    "-vn",
-                    "-ac",
-                    "1",
-                    "-ar",
-                    "16000",
-                    "-b:a",
-                    "32k",
-                    mp3_audio,
-                ],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=60,
-            )
-            legendas = transcrever_audio_gemini(mp3_audio, dur_out) if os.path.exists(mp3_audio) else []
-
-            ass_png = os.path.join(pasta, "assinatura.png")
-            _render_png_assinatura_estoica(ass_png)
-
-            inputs_cmd = ["-i", cut_mp4, "-i", ass_png]
-            chain = "[0:v][1:v]overlay=0:0[ov0]"
-            prev = "ov0"
-            for i, leg in enumerate(legendas[:28]):
-                l_png = os.path.join(pasta, f"leg_{i}.png")
-                _render_png_legenda_estoica(leg["text"], l_png)
-                inputs_cmd.extend(["-i", l_png])
-                idx_in = i + 2
-                nxt = f"ov{i + 1}"
-                chain += (
-                    f";[{prev}][{idx_in}:v]overlay=0:0:"
-                    f"enable='between(t,{leg['start']:.2f},{leg['end']:.2f})'[{nxt}]"
-                )
-                prev = nxt
-
-            r2 = subprocess.run(
-                [
-                    ffmpeg,
-                    "-y",
-                    "-loglevel",
-                    "error",
-                    *inputs_cmd,
-                    "-filter_complex",
-                    chain,
-                    "-map",
-                    f"[{prev}]",
-                    "-map",
-                    "0:a",
-                    "-c:v",
-                    "libx264",
-                    "-preset",
-                    "ultrafast",
-                    "-crf",
-                    "25",
-                    "-pix_fmt",
-                    "yuv420p",
-                    "-threads",
-                    "1",
-                    "-c:a",
-                    "copy",
-                    "-movflags",
-                    "+faststart",
-                    final_mp4,
-                ],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.PIPE,
-                timeout=240,
-            )
-            if r2.returncode != 0 or not os.path.exists(final_mp4):
-                shutil.move(cut_mp4, final_mp4)
-
-            info = {
-                "dur_in": round(dur_in, 1),
-                "dur_out": round(dur_out, 1),
-                "cortes": max(0, len(segs) - 1),
-                "legendas": len(legendas),
-            }
-            return final_mp4, legendas, info
-        finally:
-            _limpar_arquivos_tmp(pasta)
-            gc.collect()
-
-
-def processar_video_estoico_recebido(file_id, legenda_usuario=""):
-    os.makedirs(DIR_ESTOICO_DRAFTS, exist_ok=True)
-    draft_id = uuid.uuid4().hex[:8]
-    raw_path = os.path.join(DIR_MEDIA_TMP, f"raw_est_{draft_id}.mp4")
-
-    enviar_mensagem_privada(
-        "🎬 <b>Vídeo recebido — Dom Oliver | Estoicismo</b>\n"
-        "Editando com cuidado (cortes de silêncio, zoom leve protegendo a testa, tom quente/amarelado, áudio nivelado e legendas)..."
-    )
-    ok_dl, mot_dl = telegram_baixar_arquivo(file_id, raw_path)
-    if not ok_dl:
-        enviar_mensagem_privada(
-            f"⚠️ Não consegui baixar o vídeo: <code>{_esc(mot_dl)}</code>\n"
-            "Dica: no Telegram, envie como <b>vídeo normal</b> (comprimido até 20 MB), não como arquivo gigante."
-        )
-        _limpar_arquivos_tmp(raw_path)
-        return
-
-    try:
-        out_mp4, legendas, info = editar_video_estoico(raw_path)
-    finally:
-        _limpar_arquivos_tmp(raw_path)
-
-    if not out_mp4:
-        with STATE_LOCK:
-            ESTADO["ultimo_video_estoico"] = f"{agora_brt().strftime('%d/%m %H:%M')} erro({str(info)[:50]})"
-        enviar_mensagem_privada(f"⚠️ Erro na edição do vídeo: <code>{_esc(info)}</code>")
-        return
-
-    tema = re.sub(r"\s+", " ", (legenda_usuario or "")).strip()[:80]
-    if not tema:
-        tema = "Reflexão Estoica | Dom Oliver"
-    titulo_yt = f"{tema} #shorts #estoicismo"[:98]
-    desc_yt = (
-        f"{tema}\n\n"
-        "Dom Oliver | Estoicismo — disciplina, clareza e ação no dia a dia.\n"
-        "#estoicismo #disciplina #mentalidade #domoliver #shorts"
-    )
-    legenda_grupos = (
-        f"🏛️ {tema}\n\n"
-        "Dom Oliver | Estoicismo\n"
-        "#estoicismo #disciplina #mentalidade #desenvolvimentopessoal"
-    )
-
-    draft_path = os.path.join(DIR_ESTOICO_DRAFTS, f"{draft_id}.json")
-    _salvar_json(
-        draft_path,
-        {
-            "id": draft_id,
-            "video_path": out_mp4,
-            "titulo_yt": titulo_yt,
-            "desc_yt": desc_yt,
-            "legenda_grupos": legenda_grupos,
-            "info": info,
-            "ts": time.time(),
-        },
-    )
-
-    kb = {
-        "inline_keyboard": [
-            [{"text": "✅ Aprovar e Publicar (YT · FB · TikTok)", "callback_data": f"est_pub:{draft_id}"}],
-            [{"text": "🗑️ Descartar", "callback_data": f"est_del:{draft_id}"}],
-        ]
-    }
-    cap = (
-        f"✨ <b>Prévia pronta — {CANAL_ESTOICO_NOME}</b>\n"
-        f"⏱️ {info['dur_in']}s → {info['dur_out']}s | "
-        f"✂️ {info['cortes']} corte(s) | 💬 {info['legendas']} legenda(s)\n"
-        f"📝 Título YT: <b>{_esc(titulo_yt)}</b>\n\n"
-        "Revise seu rosto, cor, zoom e legendas antes de aprovar:"
-    )
-    res = telegram_send_video(ADMIN_CHAT_ID, out_mp4, caption=cap, reply_markup=kb)
-    with STATE_LOCK:
-        ESTADO["ultimo_video_estoico"] = (
-            f"{agora_brt().strftime('%d/%m %H:%M')} (previa_{'ok' if res.get('ok') else 'erro'})"
-        )
-
-
-def processar_callback_estoico(cb_id, data):
-    telegram_api("answerCallbackQuery", {"callback_query_id": cb_id})
-    if ":" not in data:
-        return
-    acao, draft_id = data.split(":", 1)
-    draft_id = re.sub(r"[^a-zA-Z0-9]", "", draft_id)
-    draft_path = os.path.join(DIR_ESTOICO_DRAFTS, f"{draft_id}.json")
-    draft = _ler_json(draft_path, None)
-    if not draft:
-        enviar_mensagem_privada("⚠️ Rascunho expirado ou já processado (reinício do Render limpa /tmp/).")
-        return
-
-    video_path = draft.get("video_path", "")
-    if acao == "est_del":
-        _limpar_arquivos_tmp(video_path, draft_path)
-        enviar_mensagem_privada("🗑️ Rascunho descartado e arquivo temporário removido.")
-        return
-
-    if acao != "est_pub":
-        return
-
-    if not os.path.exists(video_path):
-        _limpar_arquivos_tmp(draft_path)
-        enviar_mensagem_privada("⚠️ Arquivo do vídeo não encontrado em /tmp/. Envie novamente.")
-        return
-
-    enviar_mensagem_privada("🚀 Publicando vídeo aprovado nos canais configurados...")
-    resultados = []
-
-    if YT_CLIENT_ID and YT_CLIENT_SECRET and YT_ESTOICO_REFRESH_TOKEN:
-        ok_yt, res_yt = youtube_upload_resumable(
-            video_path,
-            draft["titulo_yt"],
-            draft["desc_yt"],
-            ["estoicismo", "dom oliver", "disciplina", "filosofia", "shorts"],
-            YT_ESTOICO_PRIVACY,
-            YT_ESTOICO_REFRESH_TOKEN,
-        )
-        resultados.append(f"• YouTube ({YT_ESTOICO_PRIVACY}): {'✅ ' if ok_yt else '❌ '}{res_yt}")
-    else:
-        resultados.append("• YouTube Estoicismo: ⏸️ não configurado (falta OAuth)")
-
-    ok_fb, res_fb = publicar_facebook_estoico(video_path, draft["titulo_yt"], draft["legenda_grupos"])
-    if res_fb == "nao_configurado":
-        resultados.append("• Facebook Page: ⏸️ não configurado (Fase 2)")
-    else:
-        resultados.append(f"• Facebook Page: {'✅ ' if ok_fb else '❌ '}{res_fb}")
-
-    ok_tt, res_tt = publicar_tiktok_inbox(video_path)
-    if res_tt == "nao_configurado":
-        resultados.append("• TikTok Rascunhos: ⏸️ não configurado (Fase 2)")
-    else:
-        resultados.append(f"• TikTok ({TIKTOK_PRINCIPAL}): {'✅ ' if ok_tt else '❌ '}{res_tt}")
-
-    _limpar_arquivos_tmp(video_path, draft_path)
-    gc.collect()
-
-    enviar_mensagem_privada(
-        "📊 <b>Resultado da publicação — Dom Oliver | Estoicismo</b>\n"
-        + "\n".join(_esc(x) for x in resultados)
-        + "\n\n📋 <b>Legenda pronta para compartilhar em grupos:</b>\n"
-        + f"<code>{_esc(draft['legenda_grupos'])}</code>"
-    )
+        return None, f"tt_exc:{_mascarar_segredo(exc)[:70]}"
 
 
 # ==============================================================================
@@ -2725,6 +2509,278 @@ def escolher_melhor_oferta_ciclo():
 
 
 # ==============================================================================
+# PIPELINES COMPLETOS: SHORT ACHADOS & VIDEO ESTOICO
+# ==============================================================================
+def executar_short_achados(oferta, manual=False):
+    if not VIDEO_LOCK.acquire(blocking=False):
+        if manual:
+            enviar_mensagem_privada("⏳ Já tem um vídeo sendo renderizado agora. Aguarde ~45s e tente novamente.")
+        return False
+
+    prefixo = f"/tmp/magnum_short_{int(time.time())}"
+    caminho_mp4 = None
+    try:
+        roteiro = gerar_roteiro_short_achados(oferta)
+        caminho_mp4, status_r = renderizar_short_achados(oferta, roteiro, prefixo)
+        if not caminho_mp4:
+            with STATE_LOCK:
+                ESTADO["ultimo_short"] = f"{agora_brt().strftime('%d/%m %H:%M')} (erro: {status_r[:40]})"
+            enviar_mensagem_privada(f"⚠️ Falha ao gerar Short do Achados Magnum: <code>{_esc(status_r)}</code>")
+            return False
+
+        yt_link, yt_info = upload_youtube_short(
+            caminho_mp4,
+            roteiro["titulo_yt"],
+            roteiro["desc_yt"],
+            ["achadosmagnum", "ofertas", "publicidade", "shorts"],
+            canal="achados",
+        )
+        res_str = f"yt={yt_link}" if yt_link else f"local_ok (yt:{yt_info})"
+        with STATE_LOCK:
+            ESTADO["ultimo_short"] = f"{agora_brt().strftime('%d/%m %H:%M')} ({'yt_ok' if yt_link else 'local_ok'})"
+
+        cap = (
+            f"🎬 <b>Short Achados Magnum</b>\n"
+            f"📦 {_esc(oferta['titulo'][:80])}\n"
+            f"💰 <b>{_esc(formatar_brl(oferta['preco']))}</b> ({_esc(oferta['loja'])})\n"
+            f"📤 Status: <code>{_esc(res_str)}</code>\n"
+            f"ℹ️ <i>{_esc(AVISO_CONAR)}</i>"
+        )
+        botoes = montar_botoes_oferta(oferta["link"], cap, oferta=oferta)
+        enviar_video_telegram(ADMIN_CHAT_ID, caminho_mp4, caption=cap, reply_markup=botoes)
+        return True
+    except Exception as exc:
+        registrar_ultimo_erro(f"Short Achados: {_mascarar_segredo(exc)[:100]}")
+        return False
+    finally:
+        if caminho_mp4 and os.path.exists(caminho_mp4):
+            try:
+                os.remove(caminho_mp4)
+            except Exception:
+                pass
+        VIDEO_LOCK.release()
+
+
+def _baixar_arquivo_telegram(file_id, destino):
+    info = telegram_api("getFile", {"file_id": file_id}, timeout=20)
+    if not info.get("ok"):
+        return False, info.get("description", "getFile_erro")
+    f_path = (info.get("result") or {}).get("file_path")
+    if not f_path:
+        return False, "file_path_ausente"
+    url = f"https://api.telegram.org/file/bot{TELEGRAM_TOKEN}/{f_path}"
+    try:
+        r = requests.get(url, timeout=90, stream=True)
+        if r.status_code != 200:
+            return False, f"download_http_{r.status_code}"
+        total = 0
+        with open(destino, "wb") as f:
+            for chunk in r.iter_content(chunk_size=65536):
+                if chunk:
+                    total += len(chunk)
+                    if total > VIDEO_MAX_BYTES:
+                        return False, "video_acima_20mb"
+                    f.write(chunk)
+        return True, f"{total}B"
+    except Exception as exc:
+        return False, _mascarar_segredo(exc)[:80]
+
+
+def _montar_desc_estoico(job):
+    titulo = job.get("titulo") or "Reflexão Estoica — Dom Oliver"
+    cap = (job.get("caption") or "").strip()
+    bloco = f"{cap}\n\n" if cap else ""
+    return (
+        f"{titulo}\n\n"
+        f"{bloco}"
+        "Dom Oliver | Estoicismo — disciplina, clareza e autocontrole.\n"
+        "#shorts #estoicismo #disciplina #domoliver"
+    ).strip()
+
+
+def processar_video_estoico_recebido(msg):
+    video = msg.get("video") or msg.get("document") or {}
+    file_id = video.get("file_id")
+    file_size = int(video.get("file_size") or 0)
+    legenda_orig = (msg.get("caption") or "").strip()
+
+    if not file_id:
+        return
+    if file_size > VIDEO_MAX_BYTES:
+        enviar_mensagem_privada(
+            "⚠️ Esse vídeo passou de <b>20 MB</b> (limite do bot no Telegram).\n"
+            "Envie novamente como <b>vídeo normal comprimido</b> (não como Arquivo/Documento) ou corte um pouco."
+        )
+        return
+    if not VIDEO_LOCK.acquire(blocking=False):
+        enviar_mensagem_privada("⏳ Já tem um vídeo sendo processado agora. Aguarde ~1 min e reenvie.")
+        return
+
+    job_id = str(int(time.time()))
+    prefixo = f"/tmp/estoico_{job_id}"
+    caminho_in = f"{prefixo}_in.mp4"
+    try:
+        enviar_mensagem_privada(
+            "🏛️ <b>Dom Oliver | Estoicismo — Edição Estúdio</b>\n"
+            "Recebi seu vídeo! Aplicando cortes de pausa, aproximação suave (gancho 1.00→1.12x), "
+            "cor cinema teal/amber, nitidez, vinheta, áudio masterizado (-14 LUFS) e legendas de estúdio "
+            "(aguarde ~60–150s)..."
+        )
+        ok_dl, info_dl = _baixar_arquivo_telegram(file_id, caminho_in)
+        if not ok_dl:
+            enviar_mensagem_privada(f"⚠️ Não consegui baixar o vídeo: <code>{_esc(info_dl)}</code>")
+            return
+
+        caminho_out, legendas, status_e = editar_video_estoico(caminho_in, prefixo)
+        if not caminho_out:
+            with STATE_LOCK:
+                ESTADO["ultimo_estoico"] = f"{agora_brt().strftime('%d/%m %H:%M')} (erro)"
+            enviar_mensagem_privada(f"⚠️ Falha na edição do vídeo: <code>{_esc(status_e)}</code>")
+            return
+
+        titulo_sug = (legenda_orig[:80] if legenda_orig else "Reflexão Estoica — Dom Oliver").strip()
+        job_data = {
+            "path": caminho_out,
+            "titulo": titulo_sug,
+            "caption": legenda_orig,
+            "ts": time.time(),
+            "publicados": {},
+        }
+        jobs = _ler_json(ARQ_ESTOICO_JOBS, {})
+        jobs[job_id] = job_data
+        agora = time.time()
+        for k in list(jobs.keys()):
+            if agora - float(jobs[k].get("ts", 0)) > 21600:
+                p_old = jobs[k].get("path", "")
+                if p_old and os.path.exists(p_old):
+                    try:
+                        os.remove(p_old)
+                    except Exception:
+                        pass
+                jobs.pop(k, None)
+        _salvar_json(ARQ_ESTOICO_JOBS, jobs)
+
+        with STATE_LOCK:
+            ESTADO["ultimo_estoico"] = f"{agora_brt().strftime('%d/%m %H:%M')} (aguardando_aprovacao)"
+
+        desc_pronta = _montar_desc_estoico(job_data)
+        botoes = montar_botoes_estoico(job_id, desc_pronta)
+        cap_prev = (
+            f"🏛️ <b>Prévia de Estúdio — Dom Oliver | Estoicismo</b>\n"
+            f"📌 Título: <b>{_esc(titulo_sug)}</b>\n"
+            f"🎛️ Edição: <code>{_esc(status_e)}</code> | Legendas: {len(legendas)} blocos\n\n"
+            f"<b>Status das redes:</b>\n"
+            f"• YT: <code>{_esc(_status_yt('estoico'))}</code>\n"
+            f"• IG ({_esc(INSTAGRAM_VITRINE)}): <code>{_esc(_status_ig())}</code>\n"
+            f"• FB Page: <code>{_esc(_status_fb_estoico())}</code>\n"
+            f"• TikTok ({_esc(TIKTOK_PRINCIPAL)}): <code>{_esc(_status_tiktok())}</code>\n\n"
+            "<i>Escolha 1 rede por botão ou toque em Publicar em TODAS.</i>"
+        )
+        enviar_video_telegram(ADMIN_CHAT_ID, caminho_out, caption=cap_prev, reply_markup=botoes)
+    except Exception as exc:
+        registrar_ultimo_erro(f"Estoico edit: {_mascarar_segredo(exc)[:100]}")
+        enviar_mensagem_privada(f"⚠️ Erro inesperado na edição: <code>{_esc(str(exc)[:100])}</code>")
+    finally:
+        if os.path.exists(caminho_in):
+            try:
+                os.remove(caminho_in)
+            except Exception:
+                pass
+        VIDEO_LOCK.release()
+
+
+def processar_callback_admin(cb):
+    cb_id = cb.get("id")
+    data = str(cb.get("data") or "")
+    if cb_id:
+        telegram_api("answerCallbackQuery", {"callback_query_id": cb_id})
+
+    if ":" not in data:
+        return
+    acao, job_id = data.split(":", 1)
+
+    if acao == "est_del":
+        jobs = _ler_json(ARQ_ESTOICO_JOBS, {})
+        job = jobs.pop(job_id, None)
+        _salvar_json(ARQ_ESTOICO_JOBS, jobs)
+        if job and job.get("path") and os.path.exists(job["path"]):
+            try:
+                os.remove(job["path"])
+            except Exception:
+                pass
+        enviar_mensagem_privada("🗑️ Vídeo descartado e removido da memória.")
+        return
+
+    if acao not in ("est_all", "est_yt", "est_ig", "est_fb", "est_tt", "est_pub"):
+        return
+
+    jobs = _ler_json(ARQ_ESTOICO_JOBS, {})
+    job = jobs.get(job_id)
+    if not job or not os.path.exists(job.get("path", "")):
+        enviar_mensagem_privada("⚠️ Prévia expirada (servidor reiniciou ou foi descartada). Reenvie o vídeo.")
+        return
+
+    caminho = job["path"]
+    titulo = job.get("titulo") or "Reflexão Estoica — Dom Oliver"
+    desc = _montar_desc_estoico(job)
+
+    alvos = {
+        "est_all": ["yt", "ig", "fb", "tt"],
+        "est_pub": ["yt", "ig", "fb", "tt"],
+        "est_yt": ["yt"],
+        "est_ig": ["ig"],
+        "est_fb": ["fb"],
+        "est_tt": ["tt"],
+    }[acao]
+
+    nomes = {
+        "yt": "YouTube (Estoicismo)",
+        "ig": f"Instagram ({INSTAGRAM_VITRINE})",
+        "fb": "Facebook Page",
+        "tt": f"TikTok ({TIKTOK_PRINCIPAL})",
+    }
+    enviar_mensagem_privada("🚀 Publicando em: <b>" + ", ".join(nomes[a] for a in alvos) + "</b>...")
+
+    resultados = []
+    publicados = job.get("publicados") or {}
+    for rede in alvos:
+        if rede == "yt":
+            res, info = upload_youtube_short(
+                caminho,
+                f"{titulo[:88]} #shorts",
+                desc,
+                ["estoicismo", "domoliver", "disciplina", "shorts"],
+                canal="estoico",
+            )
+        elif rede == "ig":
+            res, info = upload_instagram_reel(caminho, desc)
+        elif rede == "fb":
+            res, info = upload_facebook_page_video(caminho, desc)
+        else:
+            res, info = upload_tiktok_inbox(caminho)
+
+        if res:
+            publicados[rede] = res
+            resultados.append(f"• {nomes[rede]}: ✅ <code>{_esc(res)}</code>")
+        else:
+            resultados.append(f"• {nomes[rede]}: ⚠️ <code>{_esc(info)}</code>")
+
+    job["publicados"] = publicados
+    jobs[job_id] = job
+    _salvar_json(ARQ_ESTOICO_JOBS, jobs)
+
+    with STATE_LOCK:
+        ESTADO["ultimo_estoico"] = f"{agora_brt().strftime('%d/%m %H:%M')} (pub:{','.join(publicados.keys()) or 'pendente'})"
+
+    msg_res = (
+        "📣 <b>Resultado — Dom Oliver | Estoicismo</b>\n"
+        + "\n".join(resultados)
+        + "\n\n<i>O vídeo continua salvo por até 6h para você postar nas outras redes ou tocar em Descartar.</i>"
+    )
+    enviar_mensagem_privada(msg_res, reply_markup=montar_botoes_estoico(job_id, desc))
+
+
+# ==============================================================================
 # ROTINAS AGENDADAS (CICLO PRINCIPAL + COMUNIDADE + RESUMO DOMINGO)
 # ==============================================================================
 def publicar_enquete_dia(forcar=False):
@@ -2757,10 +2813,7 @@ def enviar_resumo_domingo(forcar=False):
     )
     if dados.get("enviado_domingo") and not forcar:
         return False
-    lojas_txt = (
-        ", ".join(f"{k}: {v}" for k, v in (dados.get("lojas") or {}).items())
-        or "nenhuma registrada desde o último boot"
-    )
+    lojas_txt = ", ".join(f"{k}: {v}" for k, v in (dados.get("lojas") or {}).items()) or "nenhuma registrada desde o último boot"
     msg = (
         "📊 <b>RESUMO SEMANAL — ACHADOS MAGNUM</b>\n"
         f"🗓️ Semana: {_esc(semana_id)} (dados em /tmp/ desde {_esc(ESTADO['boot_str'])})\n"
@@ -2769,7 +2822,7 @@ def enviar_resumo_domingo(forcar=False):
         f"• Erros registrados: {dados.get('erros', 0)}\n\n"
         "❓ <b>Check-in rápido de crescimento (responda quando puder):</b>\n"
         "1) Quantos inscritos novos entraram no @achadosmagnum e no WhatsApp esta semana?\n"
-        f"2) Qual vídeo no {_esc(INSTAGRAM_VITRINE)} trouxe mais visitas ao perfil?"
+        f"2) Qual vídeo no {_esc(INSTAGRAM_VITRINE)} / YouTube trouxe mais visitas ao perfil?"
     )
     res = enviar_mensagem_privada(msg)
     if res.get("ok") and not forcar:
@@ -2807,9 +2860,16 @@ def executar_ciclo():
                 registrar_oferta_historico(oferta["id"], oferta["loja"], oferta["titulo"], oferta["preco"])
                 registrar_semanal(oferta["loja"])
                 executou_algo = True
-                if YT_ACHADOS_AUTO_SHORT and YT_CLIENT_ID and YT_CLIENT_SECRET and YT_ACHADOS_REFRESH_TOKEN:
+
+                if (
+                    AUTO_SHORT_ACHADOS
+                    and _status_deps_achados() == "ok"
+                    and int(slots.get("shorts", 0)) < MAX_SHORTS_DIA
+                ):
+                    slots["shorts"] = int(slots.get("shorts", 0)) + 1
+                    salvar_slots_hoje(slots)
                     threading.Thread(
-                        target=disparar_short_achados, args=(oferta, False), daemon=True
+                        target=executar_short_achados, args=(oferta, False), daemon=True
                     ).start()
         else:
             registrar_semanal(None, erro="ciclo_sem_oferta")
@@ -2856,7 +2916,7 @@ def executar_ciclo():
 
 
 # ==============================================================================
-# COMANDOS ADMIN NO TELEGRAM (+ RECEBIMENTO DE VIDEO + CALLBACK APROVAR)
+# COMANDOS ADMIN NO TELEGRAM (/garimpo, /testeshort, /short, /video, /status...)
 # ==============================================================================
 def gerar_pauta_video(tema):
     tema = tema.strip() or random.choice(TERMOS_OFERTA)
@@ -2879,13 +2939,14 @@ def processar_comando_admin(texto):
         enviar_mensagem_privada(
             f"🤖 <b>Magnum {_esc(VERSAO)}</b> — Comandos Admin:\n"
             "• <code>/garimpo [termo]</code> — busca 1-a-1 >= R$ 59 nas 4 lojas\n"
-            "• <code>/testeshort</code> — gera 1 Short teste do Achados Magnum\n"
+            "• <code>/testeshort</code> — gera 1 Short de teste do Achados Magnum agora\n"
+            "• <code>/short [termo]</code> — gera Short para um produto específico\n"
             "• <code>/video [tema]</code> — roteiro curto para @dom_oliver_7\n"
+            "• <b>Enviar vídeo (&lt;= 20 MB)</b> — edição Estúdio/Cinema + botões YT · IG · FB · TikTok\n"
             "• <code>/enquete</code> — dispara enquete anônima no canal\n"
             "• <code>/resumo</code> — prévia do resumo semanal\n"
             "• <code>/playbook</code> — regras operacionais e janela segura\n"
-            "• <code>/status</code> ou <code>/health</code> — saúde dos proxies e vídeos\n\n"
-            "🏛️ <b>Dom Oliver | Estoicismo:</b> basta enviar um vídeo do seu rosto aqui (comprimido normal até 20 MB) com o título na legenda!"
+            "• <code>/status</code> ou <code>/health</code> — saúde dos proxies e redes"
         )
         return
 
@@ -2907,22 +2968,33 @@ def processar_comando_admin(texto):
         enviar_mensagem_privada(gerar_pauta_video(tema))
         return
 
-    if low.startswith("/testeshort"):
+    if low.startswith("/testeshort") or low.startswith("/short"):
+        if _status_deps_achados() != "ok":
+            enviar_mensagem_privada(
+                f"⚠️ Dependências pendentes: <code>{_esc(_status_deps_achados())}</code>\n"
+                f"Erros: <code>{_esc(json.dumps(_DEP_ERROS, ensure_ascii=False))}</code>"
+            )
+            return
+        termo = t[6:].strip() if low.startswith("/short") else ""
         enviar_mensagem_privada("🎬 Gerando Short de teste do Achados Magnum (aguarde 30–60s)...")
-        oferta_teste = escolher_melhor_oferta_ciclo()
-        if not oferta_teste:
-            oferta_teste = {
-                "id": "teste_v14",
+        if termo:
+            eleg, _, _, _ = garimpar_todas_lojas(termo, modo_garimpo=True)
+            oferta = eleg[0] if eleg else None
+        else:
+            oferta = escolher_melhor_oferta_ciclo()
+        if not oferta:
+            oferta = {
+                "id": "teste_demo",
                 "loja": "Amazon",
-                "titulo": "Parafusadeira e Furadeira de Impacto (TESTE v14)",
+                "titulo": "Parafusadeira e Furadeira de Impacto Bivolt (Exemplo de Teste)",
                 "preco": 199.90,
-                "preco_antigo": 249.90,
-                "desconto_pct": 20,
-                "link": f"https://www.amazon.com.br/?tag={AMAZON_TAG}",
+                "preco_antigo": 0.0,
+                "desconto_pct": 0,
+                "link": CANAL_TELEGRAM_URL,
                 "imagem": "",
                 "beneficios": [],
             }
-        disparar_short_achados(oferta_teste, forcar_envio_privado=True)
+        executar_short_achados(oferta, manual=True)
         return
 
     if low.startswith("/playbook"):
@@ -2930,11 +3002,10 @@ def processar_comando_admin(texto):
             f"📘 <b>PLAYBOOK ACHADOS MAGNUM ({_esc(VERSAO)})</b>\n"
             "• Custo: R$ 0,00 | Silêncio: 22h às 06h59 BRT\n"
             f"• Slots de oferta: {HORARIOS_OFERTA} | Máx. {MAX_LOJA_SEGUIDA}x seguidas da mesma loja\n"
-            f"• Ticket mínimo: {_esc(formatar_brl(TICKET_MINIMO))} | Vitrine: {_esc(INSTAGRAM_VITRINE)}\n"
-            "• CONAR: #publicidade visível em todo post e vídeo\n"
-            "• Achados Magnum: automação completa (Oferta + Short)\n"
-            "• Dom Oliver | Estoicismo: envie vídeo -> edição cuidadosa -> aprovar 1 toque\n"
-            "• Janela segura de deploy: longe de 07h, 12h, 13h41, 16h e 20h BRT"
+            f"• Ticket mínimo: {_esc(formatar_brl(TICKET_MINIMO))} | Vitrine IG: {_esc(INSTAGRAM_VITRINE)}\n"
+            "• Achados Magnum: automação total (Telegram + Shorts YT + botão WhatsApp)\n"
+            f"• Dom Oliver | Estoicismo: edição Estúdio + botões individuais (YT · IG · FB · TikTok {_esc(TIKTOK_PRINCIPAL)})\n"
+            "• Contas ISOLADAS: IG @dom.oliver_7 · TikTok @adrianomotosdeoli8 · YT @dom.oliver_7 · YT @adrianomotosdeoliveira"
         )
         return
 
@@ -2995,15 +3066,12 @@ def escutar_comandos_admin():
                 data = r.json()
                 for upd in data.get("result", []):
                     offset = upd["update_id"] + 1
-
                     cb = upd.get("callback_query")
                     if cb:
-                        from_id = str((cb.get("from") or {}).get("id", ""))
-                        if from_id == str(ADMIN_CHAT_ID):
+                        cb_chat = str((cb.get("message") or {}).get("chat", {}).get("id", ""))
+                        if cb_chat == str(ADMIN_CHAT_ID):
                             threading.Thread(
-                                target=processar_callback_estoico,
-                                args=(cb.get("id", ""), cb.get("data", "")),
-                                daemon=True,
+                                target=processar_callback_admin, args=(cb,), daemon=True
                             ).start()
                         continue
 
@@ -3011,45 +3079,31 @@ def escutar_comandos_admin():
                     chat_id = str(msg.get("chat", {}).get("id", ""))
                     if chat_id != str(ADMIN_CHAT_ID):
                         continue
-
-                    vid = msg.get("video")
-                    doc = msg.get("document") or {}
-                    if vid and vid.get("file_id"):
+                    if msg.get("video") or (
+                        msg.get("document")
+                        and str((msg.get("document") or {}).get("mime_type", "")).startswith("video/")
+                    ):
                         threading.Thread(
-                            target=processar_video_estoico_recebido,
-                            args=(vid["file_id"], msg.get("caption", "")),
-                            daemon=True,
+                            target=processar_video_estoico_recebido, args=(msg,), daemon=True
                         ).start()
-                        continue
-                    if doc.get("file_id") and str(doc.get("mime_type", "")).startswith("video/"):
+                    elif msg.get("text"):
                         threading.Thread(
-                            target=processar_video_estoico_recebido,
-                            args=(doc["file_id"], msg.get("caption", "")),
-                            daemon=True,
-                        ).start()
-                        continue
-
-                    txt = msg.get("text", "")
-                    if txt:
-                        threading.Thread(
-                            target=processar_comando_admin, args=(txt,), daemon=True
+                            target=processar_comando_admin, args=(msg["text"],), daemon=True
                         ).start()
             else:
                 time.sleep(5)
         except Exception as exc:
             if "timed out" not in str(exc).lower():
-                registrar_ultimo_erro(f"getUpdates: {_mascarar_segredos(exc)[:100]}")
+                registrar_ultimo_erro(f"getUpdates: {_mascarar_segredo(exc)[:100]}")
             time.sleep(5)
 
 
 # ==============================================================================
-# SERVIDOR HTTP (/ping, /Health, /compartilhar) + AUTO-PING 24H
+# SERVIDOR HTTP (/ping, /Health, /compartilhar, /media/<tok>.mp4) + AUTO-PING
 # ==============================================================================
 def montar_texto_health():
     dt = agora_brt()
     slots = obter_slots_hoje()
-    fb_st = "ok" if (FB_ESTOICO_PAGE_ID and FB_ESTOICO_PAGE_TOKEN) else "nao_configurado"
-    tt_st = "ok" if (TIKTOK_CLIENT_KEY and TIKTOK_CLIENT_SECRET and TIKTOK_REFRESH_TOKEN) else "nao_configurado"
     with STATE_LOCK:
         proxies_txt = " | ".join(
             f"{k}({v['status']})" for k, v in ESTADO["proxies"].items()
@@ -3059,9 +3113,12 @@ def montar_texto_health():
         ping_s = ESTADO["auto_ping_str"]
         err_s = ESTADO["erro_scraper"]
         ult_e = ESTADO["ultimo_erro"]
-        ult_short = ESTADO["ultimo_short_achados"]
-        ult_est = ESTADO["ultimo_video_estoico"]
+        ult_short = ESTADO["ultimo_short"]
+        ult_est = ESTADO["ultimo_estoico"]
 
+    deps_err_txt = (
+        " | ".join(f"{k}: {v}" for k, v in _DEP_ERROS.items()) if _DEP_ERROS else "nenhum"
+    )
     sem = _ler_json(ARQ_SEMANAL, {"enviado_domingo": False})
     linhas = [
         f"Bot Magnum Online ({VERSAO})",
@@ -3071,9 +3128,9 @@ def montar_texto_health():
         f"Auto-ping 24h: {ping_s}",
         f"Python: {sys.version.split()[0]}",
         f"Proxies: {proxies_txt}",
-        f"Video Achados: deps={_status_deps_achados()} | yt={youtube_status_canal('achados')} | auto_short={YT_ACHADOS_AUTO_SHORT} | ultimo={ult_short}",
-        f"Video Estoico: deps={_status_deps_estoico()} | yt={youtube_status_canal('estoico')} | fb={fb_st} | tiktok={tt_st} | ultimo={ult_est}",
-        f"Deps Erros: {_resumo_erros_deps()}",
+        f"Video Achados: deps={_status_deps_achados()} | yt={_status_yt('achados')} | auto_short={AUTO_SHORT_ACHADOS} | ultimo={ult_short}",
+        f"Video Estoico: deps={_status_deps_estoico()} | yt={_status_yt('estoico')} | ig={_status_ig()} | fb={_status_fb_estoico()} | tiktok={_status_tiktok()} | ultimo={ult_est}",
+        f"Deps Erros: {deps_err_txt}",
         f"Ofertas hoje: {slots.get('ofertas', [])}",
         f"Comunidade hoje: {slots.get('comunidade', [])}",
         f"Enquete do dia (12h): {slots.get('enquete', False)}",
@@ -3098,29 +3155,56 @@ class MagnumHTTPHandler(BaseHTTPRequestHandler):
         if not only_head and body_bytes:
             self.wfile.write(body_bytes)
 
+    def _servir_media_mp4(self, caminho, only_head=False):
+        m = re.fullmatch(r"/media/([A-Za-z0-9_-]{16,80})\.mp4", caminho)
+        if not m:
+            self._enviar(404, "text/plain; charset=utf-8", b"Not Found", only_head=only_head)
+            return
+        arq = _obter_midia_temporaria(m.group(1))
+        if not arq:
+            self._enviar(404, "text/plain; charset=utf-8", b"Expired", only_head=only_head)
+            return
+        tam = os.path.getsize(arq)
+        self.send_response(200)
+        self.send_header("Content-Type", "video/mp4")
+        self.send_header("Content-Length", str(tam))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        if not only_head:
+            with open(arq, "rb") as f:
+                shutil.copyfileobj(f, self.wfile)
+
     def do_HEAD(self):
-        caminho = urllib.parse.urlparse(self.path).path.lower()
-        if caminho in ("/ping", "/ping/"):
+        caminho = urllib.parse.urlparse(self.path).path
+        low = caminho.lower()
+        if low in ("/ping", "/ping/"):
             self._enviar(200, "text/plain; charset=utf-8", b"OK", only_head=True)
-        elif caminho in ("/health", "/", "/compartilhar"):
+        elif low.startswith("/media/"):
+            self._servir_media_mp4(caminho, only_head=True)
+        elif low in ("/health", "/", "/compartilhar"):
             self._enviar(200, "text/plain; charset=utf-8", b"", only_head=True)
         else:
             self._enviar(404, "text/plain; charset=utf-8", b"", only_head=True)
 
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
-        caminho = parsed.path.lower()
+        caminho = parsed.path
+        low = caminho.lower()
 
-        if caminho in ("/ping", "/ping/"):
+        if low in ("/ping", "/ping/"):
             self._enviar(200, "text/plain; charset=utf-8", b"OK")
             return
 
-        if caminho == "/health":
+        if low == "/health":
             txt = montar_texto_health().encode("utf-8")
             self._enviar(200, "text/plain; charset=utf-8", txt)
             return
 
-        if caminho == "/compartilhar":
+        if low.startswith("/media/"):
+            self._servir_media_mp4(caminho, only_head=False)
+            return
+
+        if low == "/compartilhar":
             qs = urllib.parse.parse_qs(parsed.query)
             texto = html.escape((qs.get("t") or [""])[0][:1500])
             pagina = (
@@ -3138,7 +3222,7 @@ class MagnumHTTPHandler(BaseHTTPRequestHandler):
             self._enviar(200, "text/html; charset=utf-8", pagina)
             return
 
-        if caminho == "/":
+        if low == "/":
             msg = f"Bot Magnum Online ({VERSAO})".encode("utf-8")
             self._enviar(200, "text/plain; charset=utf-8", msg)
             return
@@ -3165,7 +3249,7 @@ def auto_ping_render():
         except Exception as exc:
             with STATE_LOCK:
                 ESTADO["auto_ping_str"] = (
-                    f"{agora_brt().strftime('%H:%M BRT')} (erro: {_mascarar_segredos(exc)[:40]})"
+                    f"{agora_brt().strftime('%H:%M BRT')} (erro: {str(exc)[:40]})"
                 )
 
 
@@ -3174,15 +3258,19 @@ def loop_agendador():
         try:
             executar_ciclo()
         except Exception as exc:
-            registrar_ultimo_erro(f"Ciclo: {_mascarar_segredos(exc)[:120]}")
+            registrar_ultimo_erro(f"Ciclo: {_mascarar_segredo(exc)[:120]}")
         time.sleep(60)
 
 
 def main():
     inicializar_status_proxies()
-    print(f"Bot Magnum ({VERSAO}) iniciado na porta {PORT} | deps_achados={_status_deps_achados()} | deps_estoico={_status_deps_estoico()}", flush=True)
+    print(
+        f"Bot Magnum ({VERSAO}) iniciado na porta {PORT} | "
+        f"deps_achados={_status_deps_achados()} | deps_estoico={_status_deps_estoico()}",
+        flush=True,
+    )
     if _DEP_ERROS:
-        print(f"Deps Erros: {_resumo_erros_deps()}", flush=True)
+        print(f"Deps Erros: {_DEP_ERROS}", flush=True)
     threading.Thread(target=iniciar_servidor_http, daemon=True).start()
     threading.Thread(target=auto_ping_render, daemon=True).start()
     threading.Thread(target=escutar_comandos_admin, daemon=True).start()
