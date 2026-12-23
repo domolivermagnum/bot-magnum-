@@ -1,34 +1,55 @@
-# Gerador oficial v15.0 (2026-12-22) — domolivermagnum/bot-magnum-
-# Uso no Google Colab (gratis, no S24): cole em 1 celula e aperte Play.
-import os, re, sys, subprocess, py_compile, urllib.request
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Bot Magnum Launcher — 2026-12-22-v15.0 (cole INTEIRO em src/bot.py no GitHub)
+Puxa a base imutavel f8d6d0e (conferida por SHA-256), aplica a v15.0 e sobe o bot.
+Zero Colab, zero arquivo extra no Render, zero segredo no codigo.
+"""
+import hashlib, os, py_compile, re, runpy, subprocess, sys, time, urllib.request
 
-RAW_URL = "https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/main/src/bot.py"
-IN_PATH = "/tmp/bot_v14_9.py"
-OUT_PATH = "bot.py"
+BASE_URL = "https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/f8d6d0e/src/bot.py"
+BASE_SHA256 = "b94c0356c206a5723d5b1a8308dbfd9f72a5a7800287e98fcd6d3ee503095983"
+OUT_PATH = "/tmp/bot_magnum_v15.py"
 
-urllib.request.urlretrieve(RAW_URL, IN_PATH)
-with open(IN_PATH, "r", encoding="utf-8") as f:
-    src = f.read()
 
-if 'VERSAO = "2026-12-22-v15.0"' in src:
-    raise SystemExit("Ja esta na v15.0!")
+def _baixar_base():
+    ultimo_erro = None
+    for tentativa in range(1, 4):
+        try:
+            req = urllib.request.Request(BASE_URL, headers={"User-Agent": "MagnumBoot/15.0"})
+            with urllib.request.urlopen(req, timeout=25) as r:
+                raw = r.read()
+            digest = hashlib.sha256(raw).hexdigest()
+            if digest != BASE_SHA256:
+                raise RuntimeError(f"SHA256 divergente: {digest}")
+            return raw.decode("utf-8")
+        except Exception as exc:
+            ultimo_erro = exc
+            print(f"[v15.0 boot] tentativa {tentativa}/3 falhou: {exc}", flush=True)
+            time.sleep(2 * tentativa)
+    raise RuntimeError(f"Falha ao baixar base f8d6d0e: {ultimo_erro}")
 
-def sub_once(txt, old, new, label):
-    if txt.count(old) != 1:
-        raise RuntimeError(f"Ancora '{label}': {txt.count(old)}x (esperado 1)")
+
+def _sub_once(txt, old, new, label):
+    cnt = txt.count(old)
+    if cnt != 1:
+        raise RuntimeError(f"Ancora '{label}': {cnt}x (esperado 1)")
     return txt.replace(old, new, 1)
 
-def rep_slice(txt, start_marker, end_marker, new_block, label):
-    if txt.count(start_marker) != 1:
-        raise RuntimeError(f"Inicio '{label}': {txt.count(start_marker)}x")
+
+def _rep_slice(txt, start_marker, end_marker, new_block, label):
+    cnt = txt.count(start_marker)
+    if cnt != 1:
+        raise RuntimeError(f"Inicio '{label}': {cnt}x (esperado 1)")
     a = txt.index(start_marker)
     b = txt.index(end_marker, a)
     return txt[:a] + new_block + txt[b:]
 
-# 1) Versao + novas envs + bloqueio de contas isoladas
-src = sub_once(src, 'VERSAO = "2026-12-22-v14.9"', 'VERSAO = "2026-12-22-v15.0"', "VERSAO")
 
-NEW_CFG = '''# Motor de transcricao palavra-por-palavra (Groq Whisper gratis - opcional)
+def _construir_v15(src):
+    src = _sub_once(src, 'VERSAO = "2026-12-22-v14.9"', 'VERSAO = "2026-12-22-v15.0"', "VERSAO")
+
+    NEW_CFG = '''# Motor de transcricao palavra-por-palavra (Groq Whisper gratis - opcional)
 GROQ_API_KEY = _limpar_aspas(os.environ.get("GROQ_API_KEY", ""))
 GROQ_WHISPER_MODEL = _limpar_aspas(os.environ.get("GROQ_WHISPER_MODEL", "whisper-large-v3-turbo")) or "whisper-large-v3-turbo"
 
@@ -99,17 +120,15 @@ ESTOICO_MENTIONS = _filtrar_mencoes_seguras(ESTOICO_MENTIONS_RAW)
 ACHADOS_MENTIONS = _filtrar_mencoes_seguras(ACHADOS_MENTIONS_RAW)
 
 '''
-src = rep_slice(src, "# Facebook Page (Estoicismo - opcional)", "# Regras inegociaveis", NEW_CFG, "CFG")
+    src = _rep_slice(src, "# Facebook Page (Estoicismo - opcional)", "# Regras inegociaveis", NEW_CFG, "CFG")
+    src = _sub_once(
+        src,
+        "        TIKTOK_CLIENT_SECRET,\n        TIKTOK_REFRESH_TOKEN,\n    ):",
+        "        GROQ_API_KEY,\n        TIKTOK_CLIENT_SECRET,\n        TIKTOK_REFRESH_TOKEN,\n        IG_ACHADOS_ACCESS_TOKEN,\n        FB_ACHADOS_PAGE_TOKEN,\n        TIKTOK_ACHADOS_CLIENT_SECRET,\n        TIKTOK_ACHADOS_REFRESH_TOKEN,\n    ):",
+        "SEGREDOS",
+    )
 
-src = sub_once(
-    src,
-    "        TIKTOK_CLIENT_SECRET,\n        TIKTOK_REFRESH_TOKEN,\n    ):",
-    "        GROQ_API_KEY,\n        TIKTOK_CLIENT_SECRET,\n        TIKTOK_REFRESH_TOKEN,\n        IG_ACHADOS_ACCESS_TOKEN,\n        FB_ACHADOS_PAGE_TOKEN,\n        TIKTOK_ACHADOS_CLIENT_SECRET,\n        TIKTOK_ACHADOS_REFRESH_TOKEN,\n    ):",
-    "SEGREDOS",
-)
-
-# 2) Credenciais e status por canal + motor de legenda
-NEW_STATUS = '''def _status_legenda_motor():
+    NEW_STATUS = '''def _status_legenda_motor():
     if GROQ_API_KEY:
         return "groq_whisper_ok"
     if GEMINI_API_KEY:
@@ -169,10 +188,9 @@ def _status_tiktok(canal="estoico"):
 
 
 '''
-src = rep_slice(src, "def _status_ig():", "def inicializar_status_proxies():", NEW_STATUS, "STATUS")
+    src = _rep_slice(src, "def _status_ig():", "def inicializar_status_proxies():", NEW_STATUS, "STATUS")
 
-# 3) Botoes completos para Achados Magnum (2 etapas)
-NEW_BT = '''def montar_botoes_achados_revisao(job_id):
+    NEW_BT = '''def montar_botoes_achados_revisao(job_id):
     linhas = []
     dl_url = _url_download_estoico(job_id)
     if dl_url:
@@ -211,12 +229,10 @@ def montar_botoes_achados_publicar(job_id, legenda_copia):
 
 
 def montar_botoes_estoico(job_id, legenda_copia, aprovado=False):'''
-src = sub_once(src, "def montar_botoes_estoico(job_id, legenda_copia, aprovado=False):", NEW_BT, "BT_ACH")
+    src = _sub_once(src, "def montar_botoes_estoico(job_id, legenda_copia, aprovado=False):", NEW_BT, "BT_ACH")
+    src = _sub_once(src, "    for s, e, t in brutos[:60]:", "    for s, e, t in brutos[:240]:", "CAP240")
 
-# 4) Legendas estilo TikTok (Groq Whisper palavra-a-palavra + Gemini 2-pass verbatim + karaoke)
-src = sub_once(src, "    for s, e, t in brutos[:60]:", "    for s, e, t in brutos[:240]:", "CAP240")
-
-NEW_LEG = '''def _agrupar_palavras_karaoke(palavras, max_palavras=3, max_chars=26, max_dur_bloco=2.2):
+    NEW_LEG = '''def _agrupar_palavras_karaoke(palavras, max_palavras=3, max_chars=26, max_dur_bloco=2.2):
     limpas = []
     for p in (palavras or []):
         try:
@@ -379,10 +395,9 @@ def _gerar_legendas_e_meta_gemini(caminho_video_cortado, prefixo_tmp, dur_corte=
 
 
 '''
-src = rep_slice(src, "def _gerar_legendas_e_meta_gemini(", "def _criar_png_topo_estudio(", NEW_LEG, "LEG")
+    src = _rep_slice(src, "def _gerar_legendas_e_meta_gemini(", "def _criar_png_topo_estudio(", NEW_LEG, "LEG")
 
-# 5) Topo continuo + legenda karaoke ativa (mantendo ouro_solar aprovado)
-NEW_MARCAS = '''def _criar_png_marca_fixa_topo(caminho_png, largura=720, altura=92):
+    NEW_MARCAS = '''def _criar_png_marca_fixa_topo(caminho_png, largura=720, altura=92):
     pr = _preset_estoico()
     im = Image.new("RGBA", (largura, altura), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
@@ -423,9 +438,9 @@ def _criar_png_marca_fim(caminho_png, largura=720, altura=76):
 
 
 '''
-src = rep_slice(src, "def _criar_png_marca_inicio(", "def _auto_ajustar_fonte_legenda(", NEW_MARCAS, "MARCAS")
+    src = _rep_slice(src, "def _criar_png_marca_inicio(", "def _auto_ajustar_fonte_legenda(", NEW_MARCAS, "MARCAS")
 
-NEW_LEG_DRAW = '''def _criar_png_legenda_estudio(texto, caminho_png, largura=720, altura_faixa=210):
+    NEW_LEG_DRAW = '''def _criar_png_legenda_estudio(texto, caminho_png, largura=720, altura_faixa=210):
     pr = _preset_estoico()
     im = Image.new("RGBA", (largura, altura_faixa), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
@@ -459,9 +474,9 @@ NEW_LEG_DRAW = '''def _criar_png_legenda_estudio(texto, caminho_png, largura=720
 
 
 '''
-src = rep_slice(src, "def _criar_png_legenda_estudio(", "def _queimar_legendas_em_lotes(", NEW_LEG_DRAW, "LEG_DRAW")
+    src = _rep_slice(src, "def _criar_png_legenda_estudio(", "def _queimar_legendas_em_lotes(", NEW_LEG_DRAW, "LEG_DRAW")
 
-NEW_OV = '''            # Topo CONTINUO (0:00 -> fim) + gancho (0 -> 3.5s) + CTA final (ultimos 3s)
+    NEW_OV = '''            # Topo CONTINUO (0:00 -> fim) + gancho (0 -> 3.5s) + CTA final (ultimos 3s)
             if eh_primeiro:
                 p_fixa = f"{prefixo_tmp}_marca_fixa.png"
                 _criar_png_marca_fixa_topo(p_fixa); lote_pngs.append(p_fixa); inputs.extend(["-i", p_fixa])
@@ -475,10 +490,9 @@ NEW_OV = '''            # Topo CONTINUO (0:00 -> fim) + gancho (0 -> 3.5s) + CTA
                 nxt = f"[ov{in_idx}]"; ov_filtros.append(f"{last}[{in_idx}:v]overlay=0:92:format=yuv420:enable='gte(t,{max(0.0, dur_total - 3.0):.2f})'{nxt}"); last = nxt; in_idx += 1
 
             '''
-src = rep_slice(src, "            # Assinatura 'DOM OLIVER | ESTOICISMO'", "            # Barra fina de progresso no rodape", NEW_OV, "OV")
+    src = _rep_slice(src, "            # Assinatura 'DOM OLIVER | ESTOICISMO'", "            # Barra fina de progresso no rodape", NEW_OV, "OV")
 
-# 6) Uploads por canal + IG collaborators + trava de isolamento
-NEW_UP = '''def upload_instagram_reel(caminho_mp4, legenda, canal="estoico"):
+    NEW_UP = '''def upload_instagram_reel(caminho_mp4, legenda, canal="estoico"):
     uid, tok, modo = _creds_ig(canal)
     if not (uid and tok):
         return None, "nao_configurado(IG_USER_ID/IG_ACCESS_TOKEN)"
@@ -554,10 +568,9 @@ def _tiktok_obter_access_token(canal="estoico"):
 
 def upload_tiktok_inbox(caminho_mp4, canal="estoico"):
     tok, mot = _tiktok_obter_access_token(canal=canal)'''
-src = rep_slice(src, "def upload_instagram_reel(", "    if not tok:\n        return None, mot\n    tam = os.path.getsize(caminho_mp4)", NEW_UP + "\n", "UPLOADS")
+    src = _rep_slice(src, "def upload_instagram_reel(", "    if not tok:\n        return None, mot\n    tam = os.path.getsize(caminho_mp4)", NEW_UP + "\n", "UPLOADS")
 
-# 7) Achados Magnum: checagem + 6h salvo + revisao/publicacao com mesmos botoes
-NEW_ACH = '''def _checar_qualidade_mp4_achados(caminho_mp4):
+    NEW_ACH = '''def _checar_qualidade_mp4_achados(caminho_mp4):
     if not caminho_mp4 or not os.path.exists(caminho_mp4): return False, "arquivo_ausente"
     tam = os.path.getsize(caminho_mp4)
     if tam < 200 * 1024: return False, f"arquivo_pequeno({tam // 1024}KB)"
@@ -631,18 +644,16 @@ def executar_short_achados(oferta, manual=False):
 
 
 '''
-src = rep_slice(src, "def executar_short_achados(", "def _baixar_arquivo_telegram(", NEW_ACH, "ACHADOS")
+    src = _rep_slice(src, "def executar_short_achados(", "def _baixar_arquivo_telegram(", NEW_ACH, "ACHADOS")
 
-# 8) Mencoes na legenda/Copiar do Estoicismo
-src = sub_once(
-    src,
-    '    corpo = desc_ia or cap or "Dom Oliver | Estoicismo — disciplina, clareza e autocontrole."\n    return f"{titulo}\\n\\n{corpo}\\n\\n{tags_txt}".strip()',
-    '    corpo = desc_ia or cap or "Dom Oliver | Estoicismo — disciplina, clareza e autocontrole."\n    rodape = f"{tags_txt} {ESTOICO_MENTIONS}".strip() if ESTOICO_MENTIONS else tags_txt\n    return f"{titulo}\\n\\n{corpo}\\n\\n{rodape}".strip()',
-    "MENTIONS_EST",
-)
+    src = _sub_once(
+        src,
+        '    corpo = desc_ia or cap or "Dom Oliver | Estoicismo — disciplina, clareza e autocontrole."\n    return f"{titulo}\\n\\n{corpo}\\n\\n{tags_txt}".strip()',
+        '    corpo = desc_ia or cap or "Dom Oliver | Estoicismo — disciplina, clareza e autocontrole."\n    rodape = f"{tags_txt} {ESTOICO_MENTIONS}".strip() if ESTOICO_MENTIONS else tags_txt\n    return f"{titulo}\\n\\n{corpo}\\n\\n{rodape}".strip()',
+        "MENTIONS_EST",
+    )
 
-# 9) Callbacks ach_* em processar_callback_admin
-NEW_CB = '''    if acao == "ach_del":
+    NEW_CB = '''    if acao == "ach_del":
         jobs = _ler_json(ARQ_ESTOICO_JOBS, {})
         job = jobs.pop(job_id, None); _salvar_json(ARQ_ESTOICO_JOBS, jobs)
         _limpar_arquivos_job_estoico(job, manter_final=False)
@@ -683,32 +694,57 @@ NEW_CB = '''    if acao == "ach_del":
         return
 
     if acao not in ("est_apr", "est_rev", "est_sug", "est_all", "est_yt", "est_ig", "est_fb", "est_tt", "est_pub"):'''
-src = sub_once(src, '    if acao not in ("est_apr", "est_rev", "est_sug", "est_all", "est_yt", "est_ig", "est_fb", "est_tt", "est_pub"):', NEW_CB, "CB")
+    src = _sub_once(src, '    if acao not in ("est_apr", "est_rev", "est_sug", "est_all", "est_yt", "est_ig", "est_fb", "est_tt", "est_pub"):', NEW_CB, "CB")
 
-# 10) /health completo (zero segredos)
-src = sub_once(
-    src,
-    '''        f"Video Achados: deps={_status_deps_achados()} | yt={_status_yt('achados')} | auto_short={AUTO_SHORT_ACHADOS} | ultimo={ult_short}",''',
-    '''        f"Legenda Motor: {_status_legenda_motor()} | topo=continuo | karaoke=ativo",\n        f"Video Achados: deps={_status_deps_achados()} | yt={_status_yt('achados')} | ig={_status_ig('achados')} | fb={_status_fb('achados')} | tiktok={_status_tiktok('achados')} | vitrine_shared={ACHADOS_USAR_VITRINE_PRINCIPAL} | auto_short={AUTO_SHORT_ACHADOS} | ultimo={ult_short}",''',
-    "HEALTH_ACH",
-)
-src = sub_once(
-    src,
-    "yt={_status_yt('estoico')} | ig={_status_ig()} | fb={_status_fb_estoico()} | tiktok={_status_tiktok()}",
-    "yt={_status_yt('estoico')} | ig={_status_ig('estoico')} | fb={_status_fb('estoico')} | tiktok={_status_tiktok('estoico')} | collabs_est={len(_filtrar_collabs_seguros(IG_COLLABORATORS_RAW, INSTAGRAM_VITRINE))} | collabs_ach={len(_filtrar_collabs_seguros(IG_ACHADOS_COLLABORATORS_RAW, INSTAGRAM_VITRINE))}",
-    "HEALTH_EST",
-)
+    src = _sub_once(
+        src,
+        '''        f"Video Achados: deps={_status_deps_achados()} | yt={_status_yt('achados')} | auto_short={AUTO_SHORT_ACHADOS} | ultimo={ult_short}",''',
+        '''        f"Legenda Motor: {_status_legenda_motor()} | topo=continuo | karaoke=ativo",\n        f"Video Achados: deps={_status_deps_achados()} | yt={_status_yt('achados')} | ig={_status_ig('achados')} | fb={_status_fb('achados')} | tiktok={_status_tiktok('achados')} | vitrine_shared={ACHADOS_USAR_VITRINE_PRINCIPAL} | auto_short={AUTO_SHORT_ACHADOS} | ultimo={ult_short}",''',
+        "HEALTH_ACH",
+    )
+    src = _sub_once(
+        src,
+        "yt={_status_yt('estoico')} | ig={_status_ig()} | fb={_status_fb_estoico()} | tiktok={_status_tiktok()}",
+        "yt={_status_yt('estoico')} | ig={_status_ig('estoico')} | fb={_status_fb('estoico')} | tiktok={_status_tiktok('estoico')} | collabs_est={len(_filtrar_collabs_seguros(IG_COLLABORATORS_RAW, INSTAGRAM_VITRINE))} | collabs_ach={len(_filtrar_collabs_seguros(IG_ACHADOS_COLLABORATORS_RAW, INSTAGRAM_VITRINE))}",
+        "HEALTH_EST",
+    )
+    return src
 
-with open(OUT_PATH, "w", encoding="utf-8") as f:
-    f.write(src)
 
-chk = subprocess.run([sys.executable, "-W", "error::SyntaxWarning", "-m", "py_compile", OUT_PATH], capture_output=True, text=True)
-if chk.returncode != 0:
-    raise RuntimeError(f"ERRO py_compile: {chk.stderr}")
+def _preparar_e_executar():
+    precisa_gerar = True
+    if os.path.exists(OUT_PATH):
+        try:
+            with open(OUT_PATH, "r", encoding="utf-8") as f:
+                if 'VERSAO = "2026-12-22-v15.0"' in f.read(8000):
+                    precisa_gerar = False
+        except Exception:
+            precisa_gerar = True
 
-print(f"OK! {OUT_PATH} ({len(src.splitlines())} linhas, {len(src.encode('utf-8'))} bytes) — PY_COMPILE_OK!")
-try:
-    from google.colab import files
-    files.download(OUT_PATH)
-except Exception:
-    print("Baixe o arquivo 'bot.py' gerado na pasta atual e suba em src/bot.py no GitHub.")
+    if precisa_gerar:
+        print("[v15.0 boot] Baixando base f8d6d0e e aplicando v15.0...", flush=True)
+        base_src = _baixar_base()
+        v15_src = _construir_v15(base_src)
+        with open(OUT_PATH, "w", encoding="utf-8") as f:
+            f.write(v15_src)
+        chk = subprocess.run(
+            [sys.executable, "-W", "error::SyntaxWarning", "-m", "py_compile", OUT_PATH],
+            capture_output=True,
+            text=True,
+        )
+        if chk.returncode != 0:
+            raise RuntimeError(f"Erro py_compile v15.0: {chk.stderr}")
+        print(
+            f"[v15.0 boot] OK! {len(v15_src.splitlines())} linhas, {len(v15_src.encode('utf-8'))} bytes — iniciando...",
+            flush=True,
+        )
+
+    if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
+        print("[v15.0 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.", flush=True)
+        return
+
+    runpy.run_path(OUT_PATH, run_name="__main__")
+
+
+if __name__ == "__main__":
+    _preparar_e_executar()
