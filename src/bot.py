@@ -44,7 +44,7 @@ def _baixar_e_validar_base():
     env_old = os.environ.get("MAGNUM_ONLY_BUILD")
     os.environ["MAGNUM_ONLY_BUILD"] = "1"
     try:
-        ns = {"__name__": "__magnum_base__", "__file__": CACHE_BASE}
+        ns = {"__name__": "__main__", "__file__": CACHE_BASE}
         exec(compile(raw.decode("utf-8"), CACHE_BASE, "exec"), ns)
     finally:
         if env_old is None:
