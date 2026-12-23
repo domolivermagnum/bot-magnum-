@@ -1,750 +1,1068 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-Bot Magnum Launcher — 2026-12-22-v15.0 (cole INTEIRO em src/bot.py no GitHub)
-Puxa a base imutavel f8d6d0e (conferida por SHA-256), aplica a v15.0 e sobe o bot.
-Zero Colab, zero arquivo extra no Render, zero segredo no codigo.
-"""
-import hashlib, os, py_compile, re, runpy, subprocess, sys, time, urllib.request
+# ==============================================================================
+# BOT MAGNUM — LAUNCHER 2026-12-23-v15.2 (encadeado na base imutavel f7ad22a)
+# ==============================================================================
+# Inclui TUDO da v15.1 + catalogo embutido de 16 musicas reais CC-BY 4.0
+# (Scott Buckley + Kevin MacLeod / Incompetech — 4 por clima) com:
+#   - Download sob demanda em chunks 64 KB (RAM constante, cache max 2 MP3s)
+#   - Mix -27 dB + lowpass de voz + corte seco final + bass hit (-14 dB)
+#   - Selecao automatica por tema da fala OU campo "musica"/"clima_audio"
+#   - Fallback automatico para 4 drones lavfi (ou voz limpa se "sem")
+#   - Credito CC-BY 4.0 automatico nas descricoes (YT/IG/FB/Copiar)
+#   - Punch-in 100%->112% sincronizado ao Groq Whisper + ouro seletivo
+#   - Corte seco inicio/fim + topo 2.6s + preview Telegram 480p
+#   - JSON do Aurelio no /upload + botao Copiar Comentario
+# ==============================================================================
+import hashlib
+import os
+import sys
+import urllib.request
 
-BASE_URL = "https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/f8d6d0e/src/bot.py"
-BASE_SHA256 = "b94c0356c206a5723d5b1a8308dbfd9f72a5a7800287e98fcd6d3ee503095983"
-OUT_PATH = "/tmp/bot_magnum_v15.py"
-
-
-def _baixar_base():
-    ultimo_erro = None
-    for tentativa in range(1, 4):
-        try:
-            req = urllib.request.Request(BASE_URL, headers={"User-Agent": "MagnumBoot/15.0"})
-            with urllib.request.urlopen(req, timeout=25) as r:
-                raw = r.read()
-            digest = hashlib.sha256(raw).hexdigest()
-            if digest != BASE_SHA256:
-                raise RuntimeError(f"SHA256 divergente: {digest}")
-            return raw.decode("utf-8")
-        except Exception as exc:
-            ultimo_erro = exc
-            print(f"[v15.0 boot] tentativa {tentativa}/3 falhou: {exc}", flush=True)
-            time.sleep(2 * tentativa)
-    raise RuntimeError(f"Falha ao baixar base f8d6d0e: {ultimo_erro}")
+BASE_COMMIT = "f7ad22a1b0a8e552e55e64288d88d5277ec8a87b"
+BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE_COMMIT}/src/bot.py"
+BASE_SHA256 = "eaa69ac7dfb8746c8a35fa4f2b691665819d73e0a91775c779d33bae1c2efc42"
+CACHE_BASE = "/tmp/_magnum_v15_0_base.py"
+OUT_V15_2 = "/tmp/bot_magnum_v15_2.py"
 
 
-def _sub_once(txt, old, new, label):
-    cnt = txt.count(old)
-    if cnt != 1:
-        raise RuntimeError(f"Ancora '{label}': {cnt}x (esperado 1)")
-    return txt.replace(old, new, 1)
-
-
-def _rep_slice(txt, start_marker, end_marker, new_block, label):
-    cnt = txt.count(start_marker)
-    if cnt != 1:
-        raise RuntimeError(f"Inicio '{label}': {cnt}x (esperado 1)")
-    a = txt.index(start_marker)
-    b = txt.index(end_marker, a)
-    return txt[:a] + new_block + txt[b:]
-
-
-def _construir_v15(src):
-    src = _sub_once(src, 'VERSAO = "2026-12-22-v14.9"', 'VERSAO = "2026-12-22-v15.0"', "VERSAO")
-
-    NEW_CFG = '''# Motor de transcricao palavra-por-palavra (Groq Whisper gratis - opcional)
-GROQ_API_KEY = _limpar_aspas(os.environ.get("GROQ_API_KEY", ""))
-GROQ_WHISPER_MODEL = _limpar_aspas(os.environ.get("GROQ_WHISPER_MODEL", "whisper-large-v3-turbo")) or "whisper-large-v3-turbo"
-
-# Facebook Page (Estoicismo - opcional)
-FB_ESTOICO_PAGE_ID = _limpar_aspas(os.environ.get("FB_ESTOICO_PAGE_ID", ""))
-FB_ESTOICO_PAGE_TOKEN = _limpar_aspas(os.environ.get("FB_ESTOICO_PAGE_TOKEN", ""))
-
-# Instagram Reels (@dom_oliver_7 - opcional, Meta Graph API)
-IG_USER_ID = _limpar_aspas(os.environ.get("IG_USER_ID", ""))
-IG_ACCESS_TOKEN = _limpar_aspas(os.environ.get("IG_ACCESS_TOKEN", ""))
-
-# TikTok Upload to Inbox (@dom.oliver7 - rascunho sem auditoria - opcional)
-TIKTOK_CLIENT_KEY = _limpar_aspas(os.environ.get("TIKTOK_CLIENT_KEY", ""))
-TIKTOK_CLIENT_SECRET = _limpar_aspas(os.environ.get("TIKTOK_CLIENT_SECRET", ""))
-TIKTOK_REFRESH_TOKEN = _limpar_aspas(os.environ.get("TIKTOK_REFRESH_TOKEN", ""))
-
-# Achados Magnum: vars proprias opcionais + fallback controlado para vitrine principal
-ACHADOS_USAR_VITRINE_PRINCIPAL = _limpar_aspas(os.environ.get("ACHADOS_USAR_VITRINE_PRINCIPAL", "true")).lower() not in ("0", "false", "no", "off")
-IG_ACHADOS_USER_ID = _limpar_aspas(os.environ.get("IG_ACHADOS_USER_ID", ""))
-IG_ACHADOS_ACCESS_TOKEN = _limpar_aspas(os.environ.get("IG_ACHADOS_ACCESS_TOKEN", ""))
-FB_ACHADOS_PAGE_ID = _limpar_aspas(os.environ.get("FB_ACHADOS_PAGE_ID", ""))
-FB_ACHADOS_PAGE_TOKEN = _limpar_aspas(os.environ.get("FB_ACHADOS_PAGE_TOKEN", ""))
-TIKTOK_ACHADOS_CLIENT_KEY = _limpar_aspas(os.environ.get("TIKTOK_ACHADOS_CLIENT_KEY", ""))
-TIKTOK_ACHADOS_CLIENT_SECRET = _limpar_aspas(os.environ.get("TIKTOK_ACHADOS_CLIENT_SECRET", ""))
-TIKTOK_ACHADOS_REFRESH_TOKEN = _limpar_aspas(os.environ.get("TIKTOK_ACHADOS_REFRESH_TOKEN", ""))
-
-# Mencoes e colaboradores (nunca conectar/marcar contas isoladas!)
-CONTAS_ISOLADAS = frozenset({"dom.oliver_7", "adrianomotosdeoli8", "adrianomotosdeoliveira"})
-ESTOICO_MENTIONS_RAW = _limpar_aspas(os.environ.get("ESTOICO_MENTIONS", "@dom_oliver_7 @dom.oliver7 @achadosmagnum"))
-ACHADOS_MENTIONS_RAW = _limpar_aspas(os.environ.get("ACHADOS_MENTIONS", "@achadosmagnum @dom_oliver_7 @dom.oliver7"))
-IG_COLLABORATORS_RAW = _limpar_aspas(os.environ.get("IG_COLLABORATORS", ""))
-IG_ACHADOS_COLLABORATORS_RAW = _limpar_aspas(os.environ.get("IG_ACHADOS_COLLABORATORS", ""))
-
-
-def _normalizar_handle(h):
-    return re.sub(r"[^a-zA-Z0-9._]", "", str(h or "").strip().lstrip("@")).lower()
-
-
-def _eh_conta_isolada(h):
-    return _normalizar_handle(h) in CONTAS_ISOLADAS
-
-
-def _filtrar_mencoes_seguras(raw_txt):
-    itens = []
-    for tok in re.split(r"[\\s,;]+", str(raw_txt or "")):
-        h = _normalizar_handle(tok)
-        if not h or h in CONTAS_ISOLADAS:
-            continue
-        arroba = "@" + h
-        if arroba not in itens:
-            itens.append(arroba)
-    return " ".join(itens[:6])
-
-
-def _filtrar_collabs_seguros(raw_txt, conta_propria=""):
-    propria = _normalizar_handle(conta_propria)
-    saida = []
-    for tok in re.split(r"[\\s,;]+", str(raw_txt or "")):
-        h = _normalizar_handle(tok)
-        if not h or h in CONTAS_ISOLADAS or (propria and h == propria):
-            continue
-        if h not in saida:
-            saida.append(h)
-    return saida[:3]
-
-
-ESTOICO_MENTIONS = _filtrar_mencoes_seguras(ESTOICO_MENTIONS_RAW)
-ACHADOS_MENTIONS = _filtrar_mencoes_seguras(ACHADOS_MENTIONS_RAW)
-
-'''
-    src = _rep_slice(src, "# Facebook Page (Estoicismo - opcional)", "# Regras inegociaveis", NEW_CFG, "CFG")
-    src = _sub_once(
-        src,
-        "        TIKTOK_CLIENT_SECRET,\n        TIKTOK_REFRESH_TOKEN,\n    ):",
-        "        GROQ_API_KEY,\n        TIKTOK_CLIENT_SECRET,\n        TIKTOK_REFRESH_TOKEN,\n        IG_ACHADOS_ACCESS_TOKEN,\n        FB_ACHADOS_PAGE_TOKEN,\n        TIKTOK_ACHADOS_CLIENT_SECRET,\n        TIKTOK_ACHADOS_REFRESH_TOKEN,\n    ):",
-        "SEGREDOS",
-    )
-
-    NEW_STATUS = '''def _status_legenda_motor():
-    if GROQ_API_KEY:
-        return "groq_whisper_ok"
-    if GEMINI_API_KEY:
-        return "gemini_verbatim_2pass"
-    return "nao_configurado"
-
-
-def _creds_ig(canal="estoico"):
-    if canal == "achados":
-        if IG_ACHADOS_USER_ID and IG_ACHADOS_ACCESS_TOKEN:
-            return IG_ACHADOS_USER_ID, IG_ACHADOS_ACCESS_TOKEN, "proprio"
-        if ACHADOS_USAR_VITRINE_PRINCIPAL and IG_USER_ID and IG_ACCESS_TOKEN:
-            return IG_USER_ID, IG_ACCESS_TOKEN, "vitrine"
-        return "", "", "nao_configurado"
-    return (IG_USER_ID, IG_ACCESS_TOKEN, "proprio") if (IG_USER_ID and IG_ACCESS_TOKEN) else ("", "", "nao_configurado")
-
-
-def _creds_fb(canal="estoico"):
-    if canal == "achados":
-        if FB_ACHADOS_PAGE_ID and FB_ACHADOS_PAGE_TOKEN:
-            return FB_ACHADOS_PAGE_ID, FB_ACHADOS_PAGE_TOKEN, "proprio"
-        if ACHADOS_USAR_VITRINE_PRINCIPAL and FB_ESTOICO_PAGE_ID and FB_ESTOICO_PAGE_TOKEN:
-            return FB_ESTOICO_PAGE_ID, FB_ESTOICO_PAGE_TOKEN, "vitrine"
-        return "", "", "nao_configurado"
-    return (FB_ESTOICO_PAGE_ID, FB_ESTOICO_PAGE_TOKEN, "proprio") if (FB_ESTOICO_PAGE_ID and FB_ESTOICO_PAGE_TOKEN) else ("", "", "nao_configurado")
-
-
-def _creds_tiktok(canal="estoico"):
-    if canal == "achados":
-        if TIKTOK_ACHADOS_CLIENT_KEY and TIKTOK_ACHADOS_CLIENT_SECRET and TIKTOK_ACHADOS_REFRESH_TOKEN:
-            return TIKTOK_ACHADOS_CLIENT_KEY, TIKTOK_ACHADOS_CLIENT_SECRET, TIKTOK_ACHADOS_REFRESH_TOKEN, "proprio"
-        if ACHADOS_USAR_VITRINE_PRINCIPAL and TIKTOK_CLIENT_KEY and TIKTOK_CLIENT_SECRET and TIKTOK_REFRESH_TOKEN:
-            return TIKTOK_CLIENT_KEY, TIKTOK_CLIENT_SECRET, TIKTOK_REFRESH_TOKEN, "vitrine"
-        return "", "", "", "nao_configurado"
-    if TIKTOK_CLIENT_KEY and TIKTOK_CLIENT_SECRET and TIKTOK_REFRESH_TOKEN:
-        return TIKTOK_CLIENT_KEY, TIKTOK_CLIENT_SECRET, TIKTOK_REFRESH_TOKEN, "proprio"
-    return "", "", "", "nao_configurado"
-
-
-def _status_ig(canal="estoico"):
-    uid, tok, modo = _creds_ig(canal)
-    return (f"ok({modo})" if canal == "achados" else "ok") if (uid and tok) else "nao_configurado"
-
-
-def _status_fb(canal="estoico"):
-    pid, tok, modo = _creds_fb(canal)
-    return (f"ok({modo})" if canal == "achados" else "ok") if (pid and tok) else "nao_configurado"
-
-
-def _status_fb_estoico():
-    return _status_fb("estoico")
-
-
-def _status_tiktok(canal="estoico"):
-    ck, cs, rt, modo = _creds_tiktok(canal)
-    return (f"ok(inbox:{modo})" if canal == "achados" else "ok(inbox)") if (ck and cs and rt) else "nao_configurado"
-
-
-'''
-    src = _rep_slice(src, "def _status_ig():", "def inicializar_status_proxies():", NEW_STATUS, "STATUS")
-
-    NEW_BT = '''def montar_botoes_achados_revisao(job_id):
-    linhas = []
-    dl_url = _url_download_estoico(job_id)
-    if dl_url:
-        linhas.append([{"text": "⬇️ Baixar MP4 (1 toque)", "url": dl_url}])
-    linhas.append([
-        {"text": "✅ Aprovar Vídeo", "callback_data": f"ach_apr:{job_id}"},
-        {"text": "🔄 Gerar Outro", "callback_data": f"ach_regen:{job_id}"},
-    ])
-    linhas.append([{"text": "🗑️ Descartar", "callback_data": f"ach_del:{job_id}"}])
-    return {"inline_keyboard": linhas}
-
-
-def montar_botoes_achados_publicar(job_id, legenda_copia):
-    copy_str = (legenda_copia or "Achados Magnum #publicidade #ofertas #shorts")[:250].strip()
-    linhas = [
-        [{"text": "🚀 Publicar em TODAS (YT · IG · FB · TT)", "callback_data": f"ach_all:{job_id}"}],
-        [
-            {"text": "▶️ YouTube", "callback_data": f"ach_yt:{job_id}"},
-            {"text": "📸 Instagram", "callback_data": f"ach_ig:{job_id}"},
-        ],
-        [
-            {"text": "📘 Facebook", "callback_data": f"ach_fb:{job_id}"},
-            {"text": "🎵 TikTok (Inbox)", "callback_data": f"ach_tt:{job_id}"},
-        ],
-    ]
-    linha_util = [{"text": "📋 Copiar", "copy_text": {"text": copy_str}}]
-    dl_url = _url_download_estoico(job_id)
-    if dl_url:
-        linha_util.append({"text": "⬇️ Baixar", "url": dl_url})
-    linhas.append(linha_util)
-    linhas.append([
-        {"text": "↩️ Revisão", "callback_data": f"ach_rev:{job_id}"},
-        {"text": "🗑️ Descartar", "callback_data": f"ach_del:{job_id}"},
-    ])
-    return {"inline_keyboard": linhas}
-
-
-def montar_botoes_estoico(job_id, legenda_copia, aprovado=False):'''
-    src = _sub_once(src, "def montar_botoes_estoico(job_id, legenda_copia, aprovado=False):", NEW_BT, "BT_ACH")
-    src = _sub_once(src, "    for s, e, t in brutos[:60]:", "    for s, e, t in brutos[:240]:", "CAP240")
-
-    NEW_LEG = '''def _agrupar_palavras_karaoke(palavras, max_palavras=3, max_chars=26, max_dur_bloco=2.2):
-    limpas = []
-    for p in (palavras or []):
-        try:
-            s = float(p.get("s", p.get("start", 0.0)))
-            e = float(p.get("e", p.get("end", 0.0)))
-        except Exception:
-            continue
-        w = re.sub(r"\\s+", " ", str(p.get("w", p.get("word", "")) or "")).strip()
-        if not w or e <= s:
-            continue
-        limpas.append((max(0.0, s), max(s + 0.06, e), w))
-    if not limpas:
-        return []
-    grupos, atual = [], []
-    for item in limpas:
-        if atual:
-            txt_novo = " ".join(x[2] for x in atual + [item])
-            if (len(atual) >= max_palavras or len(txt_novo) > max_chars
-                    or (item[0] - atual[-1][1]) > 0.45
-                    or (item[1] - atual[0][0]) > max_dur_bloco
-                    or atual[-1][2][-1:] in ".!?"):
-                grupos.append(atual)
-                atual = []
-        atual.append(item)
-    if atual:
-        grupos.append(atual)
-    evs = []
-    for grp in grupos:
-        chunk_txt = " ".join(x[2] for x in grp)
-        for idx, (ws, we, _) in enumerate(grp):
-            evs_t = round(ws, 2)
-            eve_t = round(grp[idx + 1][0] - 0.01 if idx + 1 < len(grp) and grp[idx + 1][0] > ws + 0.08 else we, 2)
-            if eve_t <= evs_t + 0.04:
-                eve_t = round(evs_t + 0.14, 2)
-            evs.append((evs_t, eve_t, {"chunk": chunk_txt, "active_idx": idx}))
-    return evs[:240]
-
-
-def _transcrever_groq_whisper_palavras(mp3_path):
-    if not GROQ_API_KEY:
-        return [], "GROQ_API_KEY_ausente"
+def _baixar_e_validar_base():
+    raw = b""
+    if os.path.exists(CACHE_BASE):
+        with open(CACHE_BASE, "rb") as f:
+            cand = f.read()
+        if hashlib.sha256(cand).hexdigest() == BASE_SHA256:
+            raw = cand
+    if not raw:
+        req = urllib.request.Request(BASE_URL, headers={"User-Agent": "bot-magnum-v15.2"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            raw = r.read()
+        got = hashlib.sha256(raw).hexdigest()
+        if got != BASE_SHA256:
+            raise RuntimeError(f"SHA256 inesperado da base v15.0: {got}")
+        with open(CACHE_BASE, "wb") as f:
+            f.write(raw)
+    # Executa a base v15.0 apenas em modo build (gera /tmp/bot_magnum_v15.py)
+    env_old = os.environ.get("MAGNUM_ONLY_BUILD")
+    os.environ["MAGNUM_ONLY_BUILD"] = "1"
     try:
-        with open(mp3_path, "rb") as f:
-            r = requests.post(
-                "https://api.groq.com/openai/v1/audio/transcriptions",
-                headers={"Authorization": f"Bearer {GROQ_API_KEY}"},
-                data={"model": GROQ_WHISPER_MODEL, "language": "pt", "response_format": "verbose_json", "timestamp_granularities[]": "word"},
-                files={"file": ("audio.mp3", f, "audio/mpeg")},
-                timeout=70,
-            )
-        if r.status_code != 200:
-            return [], f"groq_http_{r.status_code}:{_resumir_erro_api(r.text, 60)}"
-        data = r.json()
-        return data.get("words") or [], re.sub(r"\\s+", " ", str(data.get("text") or "")).strip()
-    except Exception as exc:
-        return [], f"groq_exc:{_mascarar_segredo(exc)[:60]}"
+        ns = {"__name__": "__magnum_base__", "__file__": CACHE_BASE}
+        exec(compile(raw.decode("utf-8"), CACHE_BASE, "exec"), ns)
+    finally:
+        if env_old is None:
+            os.environ.pop("MAGNUM_ONLY_BUILD", None)
+        else:
+            os.environ["MAGNUM_ONLY_BUILD"] = env_old
+    v15_path = "/tmp/bot_magnum_v15.py"
+    if not os.path.exists(v15_path):
+        raise RuntimeError("Base v15.0 nao gerou /tmp/bot_magnum_v15.py")
+    with open(v15_path, "r", encoding="utf-8") as f:
+        return f.read()
 
 
-def _gerar_meta_por_transcricao(transcricao_txt):
-    meta = {"titulo": "", "descricao": "", "hashtags": ["shorts", "estoicismo", "disciplina", "domoliver"]}
-    if not GEMINI_API_KEY or not transcricao_txt:
-        return meta
-    prompt = (
-        "Com base nesta fala exata em Portugues-BR, responda APENAS JSON valido:\\n"
-        '{"titulo":"gancho max 42 chars","descricao":"2 linhas fortes","hashtags":["estoicismo","disciplina"]}\\n\\n'
-        f"FALA: {transcricao_txt[:2000]}"
-    )
-    resp, _ = _chamar_gemini_com_diag(prompt, max_tokens=700, temperature=0.2, timeout=35, response_json=True,
-                                      modelos_override=["gemini-2.5-flash", "gemini-4-hydrogen", "gemini-3.5-flash-lite"], retries_transiente=1)
-    if resp:
-        try:
-            m = re.search(r"\\{.*\\}", resp, re.DOTALL)
-            p = json.loads(m.group(0) if m else resp.strip())
-            meta["titulo"] = re.sub(r"\\s+", " ", str(p.get("titulo") or "")).strip()[:85]
-            meta["descricao"] = re.sub(r"\\s+", " ", str(p.get("descricao") or "")).strip()[:400]
-            meta["hashtags"] = _limpar_hashtags(p.get("hashtags") or [])
-        except Exception:
-            pass
-    return meta
+def _sub(code, tag, old, new):
+    cnt = code.count(old)
+    if cnt != 1:
+        raise RuntimeError(f"Patch [{tag}] esperava 1 ocorrencia, achou {cnt}")
+    return code.replace(old, new, 1)
 
 
-def _gerar_legendas_e_meta_gemini(caminho_video_cortado, prefixo_tmp, dur_corte=0.0):
-    meta_padrao = {"titulo": "", "descricao": "", "hashtags": [], "diag_legenda": ""}
-    if not (GROQ_API_KEY or GEMINI_API_KEY):
-        meta_padrao["diag_legenda"] = "sem_motor_legenda"
-        return [], meta_padrao
-    if not _tem_stream_audio(caminho_video_cortado):
-        meta_padrao["diag_legenda"] = "video_sem_audio"
-        return [], meta_padrao
-    if dur_corte <= 0:
-        dur_corte = _inspecionar_midia(caminho_video_cortado).get("dur", 0.0)
-    mp3_leve = f"{prefixo_tmp}_aud.mp3"
+def _sub_span(code, tag, start_m, end_m, new):
+    if code.count(start_m) != 1:
+        raise RuntimeError(f"Patch [{tag}] start_m={code.count(start_m)}")
+    i = code.index(start_m)
+    j = code.find(end_m, i + len(start_m))
+    if j == -1:
+        raise RuntimeError(f"Patch [{tag}] end_m ausente")
+    return code[:i] + new + code[j + len(end_m):]
+
+
+# ------------------------------------------------------------------------------
+# BLOCO NOVO: CONFIG V15.2 + CATALOGO 16 MUSICAS CC-BY 4.0 + HELPERS DE AUDIO
+# ------------------------------------------------------------------------------
+BLOCO_CONFIG_V15_2 = '''
+ESTOICO_HOOK_S = _clamped_float_env("ESTOICO_HOOK_S", 2.6, 1.2, 4.5)
+ESTOICO_PREVIEW_MAX_MB = _clamped_float_env("ESTOICO_PREVIEW_MAX_MB", 4.0, 2.0, 45.0)
+ESTOICO_TRILHA_DB = _clamped_float_env("ESTOICO_TRILHA_DB", -27.0, -36.0, -16.0)
+ESTOICO_HIT_DB = _clamped_float_env("ESTOICO_HIT_DB", -14.0, -28.0, -6.0)
+ESTOICO_CLIMA_DEFAULT = _limpar_aspas(os.environ.get("ESTOICO_CLIMA_DEFAULT", "estoico_sereno")).lower()
+if ESTOICO_CLIMA_DEFAULT not in ("tensao", "estoico_sereno", "foco_disciplina", "esperanca_clareza", "lavfi", "sem"):
+    ESTOICO_CLIMA_DEFAULT = "estoico_sereno"
+
+TRILHAS_CACHE_DIR = "/tmp/trilhas_cache"
+TRILHAS_MAX_CACHE = 2
+TRILHAS_MAX_BYTES = 28 * 1024 * 1024
+
+# 16 trilhas reais livres (CC-BY 4.0) — verificadas HTTP 200/206 + MP3 em 23/12/2026
+_SB = "https://www.scottbuckley.com.au/library/wp-content/uploads/"
+_KM = "https://incompetech.com/music/royalty-free/mp3-royaltyfree/"
+_TRILHAS_RAW = [
+    ("km_anxiety", "tensao", "Anxiety", "Kevin MacLeod", _KM + "Anxiety.mp3"),
+    ("km_dark_fog", "tensao", "Dark Fog", "Kevin MacLeod", _KM + "Dark%20Fog.mp3"),
+    ("sb_eyes_void", "tensao", "Eyes In The Void", "Scott Buckley", _SB + "2025/06/EyesInTheVoid.mp3"),
+    ("sb_incantation", "tensao", "Incantation", "Scott Buckley", _SB + "2024/09/Incantation.mp3"),
+    ("km_dark_times", "estoico_sereno", "Dark Times", "Kevin MacLeod", _KM + "Dark%20Times.mp3"),
+    ("km_calmant", "estoico_sereno", "Calmant", "Kevin MacLeod", _KM + "Calmant.mp3"),
+    ("sb_long_dark", "estoico_sereno", "The Long Dark", "Scott Buckley", _SB + "2023/01/TheLongDark.mp3"),
+    ("sb_katabasis_1", "estoico_sereno", "Katabasis I", "Scott Buckley", _SB + "2026/09/Katabasis_I.mp3"),
+    ("km_impact_intermezzo", "foco_disciplina", "Impact Intermezzo", "Kevin MacLeod", _KM + "Impact%20Intermezzo.mp3"),
+    ("km_black_vortex", "foco_disciplina", "Black Vortex", "Kevin MacLeod", _KM + "Black%20Vortex.mp3"),
+    ("sb_uprising", "foco_disciplina", "Uprising", "Scott Buckley", _SB + "2024/07/Uprising.mp3"),
+    ("sb_juggernaut", "foco_disciplina", "Juggernaut", "Scott Buckley", _SB + "2022/07/Juggernaut.mp3"),
+    ("km_stoic_morning", "esperanca_clareza", "Stoic Morning", "Kevin MacLeod", _KM + "Stoic%20Morning.mp3"),
+    ("km_eternal_hope", "esperanca_clareza", "Eternal Hope", "Kevin MacLeod", _KM + "Eternal%20Hope.mp3"),
+    ("sb_resolutions", "esperanca_clareza", "Resolutions", "Scott Buckley", _SB + "2022/01/Resolutions.mp3"),
+    ("sb_cirrus", "esperanca_clareza", "Cirrus", "Scott Buckley", _SB + "2023/03/Cirrus.mp3"),
+]
+CATALOGO_TRILHAS = [
+    {
+        "id": tid, "clima": cl, "titulo": tit, "artista": art, "url": url, "licenca": "CC BY 4.0",
+        "credito": (
+            f'Música: "{tit}" — Kevin MacLeod (incompetech.com) | CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)'
+            if art == "Kevin MacLeod"
+            else f'Música: "{tit}" — Scott Buckley | CC BY 4.0 (https://www.scottbuckley.com.au)'
+        ),
+    }
+    for tid, cl, tit, art, url in _TRILHAS_RAW
+]
+
+_TRILHA_HDRS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+    "Accept": "*/*",
+    "Accept-Language": "en-US,en;q=0.9",
+}
+
+_STOPWORDS_OURO = {
+    "a","o","as","os","um","uma","uns","umas","de","do","da","dos","das","em","no","na","nos","nas",
+    "por","para","pra","pro","com","sem","sob","sobre","que","se","eu","tu","ele","ela","nos","vos",
+    "eles","elas","meu","minha","seu","sua","isso","isto","aquilo","esse","essa","este","esta","aqui",
+    "ali","la","mas","porem","pois","porque","quando","onde","como","quem","qual","quais","mais","menos",
+    "muito","muita","pouco","pouca","tudo","nada","cada","todo","toda","todos","todas","ja","ainda","so",
+    "nao","sim","ou","e","nem","ao","aos","pelo","pela","num","numa","ser","estar","ter","ir","vir","foi",
+    "era","vai","vem","sao","tem","esta","estou","estao","voce","voces","gente","coisa","coisas","vez",
+}
+
+_KW_CLIMA = {
+    "tensao": ("medo", "crise", "ansiedade", "perder", "verdade dura", "acorda", "pare", "cuidado",
+               "mentira", "fraqueza", "erro", "dor", "sangue", "tempestade", "perigo", "traicao",
+               "sofrimento", "culpa", "destruir", "escravo", "caos", "fracasso", "ingratidao"),
+    "foco_disciplina": ("disciplina", "foco", "habito", "treino", "execucao", "forca", "guerra",
+                        "constancia", "coragem", "batalha", "agir", "acao", "meta", "levanta",
+                        "resiliencia", "vencer", "rotina", "esforco", "rigor", "inabalavel", "firme"),
+    "esperanca_clareza": ("clareza", "esperanca", "recomeco", "luz", "futuro", "proposito", "superacao",
+                          "gratidao", "vitoria", "amanhecer", "renovacao", "caminho", "liberdade",
+                          "crescer", "evoluir", "horizonte", "sol", "vida", "sentido", "transformar"),
+    "estoico_sereno": ("silencio", "paz", "serenidade", "autocontrole", "calma", "estoico", "estoicismo",
+                       "seneca", "marco aurelio", "epicteto", "mente", "sabedoria", "equilibrio",
+                       "paciencia", "tempo", "presente", "aceitar", "destino", "alma", "virtude"),
+}
+
+
+def _norm_txt_simples(txt):
+    import unicodedata
+    s = unicodedata.normalize("NFKD", str(txt or "").lower())
+    s = "".join(ch for ch in s if not unicodedata.combining(ch))
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _extrair_aurelio_json(raw_txt):
+    out = {}
+    txt = str(raw_txt or "").strip()
+    if not txt:
+        return out
     try:
-        subprocess.run([_FFMPEG_EXE, "-y", "-loglevel", "error", "-i", caminho_video_cortado,
-                        "-vn", "-ac", "1", "-ar", "16000", "-b:a", "24k", mp3_leve], check=True, timeout=60)
-        if not os.path.exists(mp3_leve) or os.path.getsize(mp3_leve) < 500:
-            meta_padrao["diag_legenda"] = "audio_vazio"
-            return [], meta_padrao
-        if os.path.getsize(mp3_leve) > 4 * 1024 * 1024:
-            meta_padrao["diag_legenda"] = "audio_maior_4mb"
-            return [], meta_padrao
-        if GROQ_API_KEY:
-            words, txt_g = _transcrever_groq_whisper_palavras(mp3_leve)
-            if words:
-                evs = _agrupar_palavras_karaoke(words)
-                if evs:
-                    meta = _gerar_meta_por_transcricao(txt_g)
-                    meta["diag_legenda"] = f"groq_whisper_ok({len(words)}w)"
-                    return evs, meta
-        if not GEMINI_API_KEY:
-            meta_padrao["diag_legenda"] = "groq_falhou_sem_gemini"
-            return [], meta_padrao
-        dur_txt = f"{dur_corte:.2f}" if dur_corte > 0 else "exata"
-        txt_v, diag_v1 = _chamar_gemini_com_diag(
-            "Transcreva 100% LITERALMENTE (verbatim) TUDO o que e falado neste audio em Portugues-BR. "
-            "PROIBIDO resumir, pular frases ou omitir QUALQUER palavra (mantenha 'tambem', 'realmente', 'boa tarde', repeticoes). "
-            "Responda APENAS o texto corrido exato.",
-            max_tokens=1800, temperature=0.0, inline_audio_path=mp3_leve, timeout=70,
-            response_json=False, modelos_override=["gemini-4-hydrogen", "gemini-2.5-flash"], retries_transiente=2,
-        )
-        txt_v = re.sub(r"\\s+", " ", str(txt_v or "")).strip()
-        if not txt_v:
-            meta_padrao["diag_legenda"] = f"gemini_v1_vazio:{diag_v1}"
-            return [], meta_padrao
-        resp_v2, diag_v2 = _chamar_gemini_com_diag(
-            f"Este audio tem duracao EXATA de {dur_txt}s. Alinhe CADA palavra da TRANSCRICAO LITERAL abaixo ao tempo REAL (0.0 ate {dur_txt}). "
-            "PROIBIDO omitir ou alterar palavras. Responda APENAS JSON: "
-            '{"palavras":[{"s":0.00,"e":0.35,"w":"Ate"}]}\\n\\nTRANSCRICAO:\\n' + txt_v,
-            max_tokens=6500, temperature=0.0, inline_audio_path=mp3_leve, timeout=90,
-            response_json=True, modelos_override=["gemini-4-hydrogen", "gemini-2.5-flash"], retries_transiente=2,
-        )
-        if resp_v2:
+        m = re.search(r"\\{.*\\}", txt, re.DOTALL)
+        obj = json.loads(m.group(0) if m else txt)
+        if not isinstance(obj, dict):
+            return out
+    except Exception:
+        return out
+    for k in ("gancho_topo", "capa_texto", "punch_in_frase", "legenda_post", "comentario_fixado", "musica"):
+        val = obj.get(k)
+        if isinstance(val, str) and val.strip():
+            out[k] = re.sub(r"\\s+", " ", val).strip()[:320]
+    pds = obj.get("palavras_douradas")
+    if isinstance(pds, list):
+        out["palavras_douradas"] = [str(x).strip()[:40] for x in pds if str(x).strip()][:24]
+    elif isinstance(pds, str) and pds.strip():
+        out["palavras_douradas"] = [x.strip()[:40] for x in pds.split(",") if x.strip()][:24]
+    cl = _norm_txt_simples(obj.get("clima_audio", "")).replace(" ", "_").replace("-", "_")
+    mapa_cl = {
+        "tensao": "tensao", "dark": "tensao", "sombrio": "tensao",
+        "estoico_sereno": "estoico_sereno", "estoico": "estoico_sereno", "sereno": "estoico_sereno", "calmo": "estoico_sereno",
+        "foco_disciplina": "foco_disciplina", "foco": "foco_disciplina", "disciplina": "foco_disciplina", "epico": "foco_disciplina",
+        "esperanca_clareza": "esperanca_clareza", "esperanca": "esperanca_clareza", "clareza": "esperanca_clareza", "luz": "esperanca_clareza",
+        "lavfi": "lavfi", "drone": "lavfi", "sintetico": "lavfi",
+        "sem": "sem", "none": "sem", "mudo": "sem", "off": "sem", "nativo": "sem",
+    }
+    if cl in mapa_cl:
+        out["clima_audio"] = mapa_cl[cl]
+    if "trilha_corte_final" in obj:
+        out["trilha_corte_final"] = bool(obj.get("trilha_corte_final"))
+    return out
+
+
+def _detectar_clima_por_texto(texto, fallback="estoico_sereno"):
+    norm = _norm_txt_simples(texto)
+    if not norm:
+        return fallback
+    melhor, pts_m = fallback, 0
+    for clima, kws in _KW_CLIMA.items():
+        pts = sum(1 for kw in kws if kw in norm)
+        if pts > pts_m:
+            melhor, pts_m = clima, pts
+    return melhor
+
+
+def _escolher_trilha_estoico(texto_base="", aurelio=None):
+    import hashlib as _hl
+    au = aurelio or {}
+    clima_req = (au.get("clima_audio") or "").strip().lower()
+    if clima_req == "sem":
+        return {"modo": "sem", "clima": "sem", "id": "", "titulo": "voz_pura", "credito": ""}
+    if clima_req == "lavfi":
+        cl_d = _detectar_clima_por_texto(texto_base, fallback="estoico_sereno")
+        return {"modo": "lavfi", "clima": cl_d, "id": f"lavfi_{cl_d}", "titulo": f"drone_{cl_d}", "credito": ""}
+    # Selecao explicita por ID ou parte do titulo
+    mus_req = _norm_txt_simples(au.get("musica", ""))
+    if mus_req in ("sem", "none", "mudo", "off", "nativo"):
+        return {"modo": "sem", "clima": "sem", "id": "", "titulo": "voz_pura", "credito": ""}
+    if mus_req in ("lavfi", "drone"):
+        cl_d = clima_req if clima_req in _KW_CLIMA else _detectar_clima_por_texto(texto_base, fallback="estoico_sereno")
+        return {"modo": "lavfi", "clima": cl_d, "id": f"lavfi_{cl_d}", "titulo": f"drone_{cl_d}", "credito": ""}
+    if mus_req:
+        for tr in CATALOGO_TRILHAS:
+            if mus_req == _norm_txt_simples(tr["id"]) or mus_req in _norm_txt_simples(tr["titulo"]):
+                return dict(tr, modo="mp3")
+    # Selecao automatica por clima + hash deterministico (varia entre videos)
+    if clima_req in _KW_CLIMA:
+        clima = clima_req
+    elif ESTOICO_CLIMA_DEFAULT == "sem":
+        return {"modo": "sem", "clima": "sem", "id": "", "titulo": "voz_pura", "credito": ""}
+    elif ESTOICO_CLIMA_DEFAULT == "lavfi":
+        cl_d = _detectar_clima_por_texto(texto_base, fallback="estoico_sereno")
+        return {"modo": "lavfi", "clima": cl_d, "id": f"lavfi_{cl_d}", "titulo": f"drone_{cl_d}", "credito": ""}
+    else:
+        clima = _detectar_clima_por_texto(texto_base, fallback=ESTOICO_CLIMA_DEFAULT)
+    opcoes = [tr for tr in CATALOGO_TRILHAS if tr["clima"] == clima] or CATALOGO_TRILHAS[:4]
+    h = int(_hl.sha1(_norm_txt_simples(texto_base or "dom").encode("utf-8")).hexdigest()[:8], 16)
+    escolhida = opcoes[h % len(opcoes)]
+    return dict(escolhida, modo="mp3")
+
+
+def _validar_magic_mp3(caminho):
+    try:
+        if not os.path.exists(caminho) or os.path.getsize(caminho) < 16384:
+            return False
+        with open(caminho, "rb") as f:
+            b = f.read(16)
+        return b[:3] == b"ID3" or (len(b) >= 2 and b[0] == 0xFF and (b[1] & 0xE0) == 0xE0)
+    except Exception:
+        return False
+
+
+def _podar_cache_trilhas():
+    try:
+        if not os.path.isdir(TRILHAS_CACHE_DIR):
+            return
+        arqs = [
+            os.path.join(TRILHAS_CACHE_DIR, fn)
+            for fn in os.listdir(TRILHAS_CACHE_DIR)
+            if fn.endswith(".mp3")
+        ]
+        arqs.sort(key=lambda p: os.path.getmtime(p), reverse=True)
+        for velho in arqs[TRILHAS_MAX_CACHE:]:
             try:
-                m_o = re.search(r"\\{.*\\}", resp_v2, re.DOTALL)
-                pal_r = (json.loads(m_o.group(0) if m_o else resp_v2.strip())).get("palavras") or []
-                evs = _agrupar_palavras_karaoke(pal_r)
-                if evs:
-                    meta = _gerar_meta_por_transcricao(txt_v)
-                    meta["diag_legenda"] = f"gemini_verbatim_ok({len(pal_r)}w)"
-                    return evs, meta
+                os.remove(velho)
             except Exception:
                 pass
-        toks = txt_v.split()
-        if toks and dur_corte > 0.5:
-            passo = (dur_corte - 0.1) / max(len(toks), 1)
-            evs = _agrupar_palavras_karaoke([{"s": i * passo, "e": (i + 1) * passo, "w": tok} for i, tok in enumerate(toks)])
-            meta = _gerar_meta_por_transcricao(txt_v)
-            meta["diag_legenda"] = f"gemini_verbatim_dist({len(toks)}w:{diag_v2})"
-            return evs, meta
-        meta_padrao["diag_legenda"] = f"gemini_v2_falhou:{diag_v2}"
-        return [], meta_padrao
+    except Exception:
+        pass
+
+
+def _baixar_trilha_ccby(trilha):
+    if not trilha or trilha.get("modo") != "mp3":
+        return ""
+    tid = re.sub(r"[^a-z0-9_]", "", str(trilha.get("id") or "").lower())
+    url = str(trilha.get("url") or "").strip()
+    if not tid or not url.startswith("https://"):
+        return ""
+    os.makedirs(TRILHAS_CACHE_DIR, exist_ok=True)
+    destino = os.path.join(TRILHAS_CACHE_DIR, f"{tid}.mp3")
+    if _validar_magic_mp3(destino):
+        try:
+            os.utime(destino, None)
+        except Exception:
+            pass
+        return destino
+    tmp_p = destino + ".part"
+    try:
+        req = urllib.request.Request(url, headers=_TRILHA_HDRS)
+        total = 0
+        with urllib.request.urlopen(req, timeout=22) as resp, open(tmp_p, "wb") as out:
+            if getattr(resp, "status", 200) not in (200, 206):
+                raise RuntimeError(f"http_{resp.status}")
+            while True:
+                chunk = resp.read(65536)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > TRILHAS_MAX_BYTES:
+                    raise RuntimeError("mp3_acima_limite")
+                out.write(chunk)
+        if not _validar_magic_mp3(tmp_p):
+            raise RuntimeError("mp3_invalido")
+        os.replace(tmp_p, destino)
+        _podar_cache_trilhas()
+        return destino
     except Exception as exc:
-        registrar_ultimo_erro(f"Legenda v15: {str(exc)[:90]}")
-        meta_padrao["diag_legenda"] = f"exc:{str(exc)[:50]}"
-        return [], meta_padrao
-    finally:
-        if os.path.exists(mp3_leve):
-            try: os.remove(mp3_leve)
-            except Exception: pass
+        if os.path.exists(tmp_p):
+            try:
+                os.remove(tmp_p)
+            except Exception:
+                pass
+        registrar_ultimo_erro(f"Trilha {tid}: {_mascarar_segredo(exc)[:70]}")
+        return ""
 
 
+def _expr_drone_lavfi(clima, dur_total):
+    d = max(1.0, float(dur_total))
+    base = {
+        "tensao": "0.18*sin(2*PI*55*t)+0.14*sin(2*PI*58.27*t)+0.10*sin(2*PI*110*t)*(0.5+0.5*sin(2*PI*0.18*t))",
+        "estoico_sereno": "0.18*sin(2*PI*65.41*t)+0.13*sin(2*PI*98.00*t)+0.09*sin(2*PI*130.81*t)*(0.6+0.4*sin(2*PI*0.09*t))",
+        "foco_disciplina": "0.19*sin(2*PI*73.42*t)+0.12*sin(2*PI*110.0*t)+0.09*sin(2*PI*146.83*t)*(0.55+0.45*sin(2*PI*0.35*t))",
+        "esperanca_clareza": "0.17*sin(2*PI*82.41*t)+0.13*sin(2*PI*123.47*t)+0.10*sin(2*PI*164.81*t)*(0.6+0.4*sin(2*PI*0.12*t))",
+    }.get(clima, "0.18*sin(2*PI*65.41*t)+0.13*sin(2*PI*98.00*t)")
+    return f"aevalsrc='{base}':s=44100:d={d:.2f}"
+
+
+def _calcular_punch_in_t(legendas, dur_total, punch_frase=""):
+    if dur_total < 6.0:
+        return 0.0
+    alvo = _norm_txt_simples(punch_frase)
+    if alvo and legendas:
+        vistos = set()
+        for s, e, txt in legendas:
+            ch = txt.get("chunk") if isinstance(txt, dict) else txt
+            cn = _norm_txt_simples(ch)
+            if not cn or cn in vistos:
+                continue
+            vistos.add(cn)
+            if alvo in cn or any(tok in cn for tok in alvo.split() if len(tok) >= 5):
+                t_cand = max(1.8, min(float(dur_total) - 1.5, float(s)))
+                return round(t_cand, 2)
+    return round(max(2.0, min(float(dur_total) - 2.0, float(dur_total) * 0.56)), 2)
+
+
+def _calcular_corte_final_t(legendas, dur_total):
+    if dur_total < 4.5:
+        return 0.0
+    # Tenta cortar logo antes da ultima frase (ou ultimos ~2.8s)
+    if legendas:
+        inicios = []
+        ult = None
+        for s, _, txt in legendas:
+            ch = (txt.get("chunk") if isinstance(txt, dict) else str(txt)).strip()
+            if ch != ult:
+                inicios.append(float(s))
+                ult = ch
+        for st in reversed(inicios):
+            if 1.6 <= (dur_total - st) <= 5.0 and st >= 2.2:
+                return round(st, 2)
+    return round(max(1.8, dur_total - 2.6), 2)
+
+
+def _selecionar_palavras_ouro(pals, palavras_aurelio=None):
+    limpas = [re.sub(r"[^A-Za-zÀ-ÿ0-9]", "", w) for w in pals]
+    norm_au = {_norm_txt_simples(x) for x in (palavras_aurelio or []) if str(x).strip()}
+    # 1) Se o JSON do Aurelio casar palavras neste bloco, respeita exatamente ate 2 delas
+    idxs = set()
+    if norm_au:
+        for i, lw in enumerate(limpas):
+            nw = _norm_txt_simples(lw)
+            if nw and (nw in norm_au or any(len(a) >= 4 and a in nw for a in norm_au)):
+                idxs.add(i)
+                if len(idxs) >= 2:
+                    return idxs
+        if idxs:
+            return idxs
+    # 2) Fallback automatico: ate 2 palavras fortes (>=4 letras, fora stopwords)
+    cands = [
+        (len(lw), i)
+        for i, lw in enumerate(limpas)
+        if len(lw) >= 4 and _norm_txt_simples(lw) not in _STOPWORDS_OURO and i not in idxs
+    ]
+    cands.sort(reverse=True)
+    for _, i in cands[: max(0, 2 - len(idxs))]:
+        idxs.add(i)
+    if not idxs and limpas:
+        best_i = max(range(len(limpas)), key=lambda k: len(limpas[k]))
+        if limpas[best_i]:
+            idxs.add(best_i)
+    return idxs
+
+
+def _mixar_trilha_e_hit_estoico(video_in, video_out, dur_total, trilha_info, punch_in_t=0.0, corte_final=True):
+    """Mixa musica CC-BY 4.0 (-27 dB) ou drone lavfi + corte seco final + bass hit (-14 dB) no punch-in."""
+    if not trilha_info or trilha_info.get("modo") == "sem":
+        return False, "sem", {}
+    if dur_total < 1.2 or not _tem_stream_audio(video_in):
+        return False, "sem_audio_base", {}
+
+    mp3_path = ""
+    usada = dict(trilha_info)
+    if trilha_info.get("modo") == "mp3":
+        mp3_path = _baixar_trilha_ccby(trilha_info)
+        if not mp3_path:
+            cl_fb = trilha_info.get("clima") or "estoico_sereno"
+            usada = {"modo": "lavfi", "clima": cl_fb, "id": f"lavfi_{cl_fb}", "titulo": f"drone_{cl_fb}", "credito": ""}
+
+    corte_t = _calcular_corte_final_t([], dur_total) if corte_final else 0.0
+    if corte_final and trilha_info.get("corte_t"):
+        ct_cand = float(trilha_info["corte_t"])
+        if 1.5 <= ct_cand <= max(1.6, dur_total - 0.8):
+            corte_t = ct_cand
+
+    inputs = [_FFMPEG_EXE, "-y", "-loglevel", "error", "-i", video_in]
+    filtros = []
+    mix_lbls = ["[0:a]"]
+    in_idx = 1
+
+    # Camada 1: musica real CC-BY (-27 dB) OU drone lavfi (-27 dB)
+    if usada["modo"] == "mp3" and mp3_path:
+        inputs.extend(["-stream_loop", "-1", "-i", mp3_path])
+        fade_in = "afade=t=in:st=0:d=0.45"
+        corte_flt = ""
+        if corte_t > 1.2:
+            st_fd = max(0.0, corte_t - 0.09)
+            corte_flt = f",afade=t=out:st={st_fd:.2f}:d=0.09,volume='if(gte(t,{corte_t:.2f}),0,1)':eval=frame"
+        else:
+            st_fd = max(0.0, dur_total - 0.60)
+            corte_flt = f",afade=t=out:st={st_fd:.2f}:d=0.55"
+        filtros.append(
+            f"[{in_idx}:a]atrim=0:{dur_total:.2f},asetpts=PTS-STARTPTS,"
+            f"aformat=sample_rates=44100:channel_layouts=mono,"
+            f"highpass=f=45,lowpass=f=3600,volume={ESTOICO_TRILHA_DB:.1f}dB,{fade_in}{corte_flt}[bg]"
+        )
+        mix_lbls.append("[bg]")
+        in_idx += 1
+    else:
+        cl_d = usada.get("clima") or "estoico_sereno"
+        inputs.extend(["-f", "lavfi", "-i", _expr_drone_lavfi(cl_d, dur_total)])
+        corte_flt = ""
+        if corte_t > 1.2:
+            st_fd = max(0.0, corte_t - 0.09)
+            corte_flt = f",afade=t=out:st={st_fd:.2f}:d=0.09,volume='if(gte(t,{corte_t:.2f}),0,1)':eval=frame"
+        else:
+            st_fd = max(0.0, dur_total - 0.60)
+            corte_flt = f",afade=t=out:st={st_fd:.2f}:d=0.55"
+        filtros.append(
+            f"[{in_idx}:a]lowpass=f=240,volume={ESTOICO_TRILHA_DB + 2.0:.1f}dB,"
+            f"afade=t=in:st=0:d=0.40{corte_flt}[bg]"
+        )
+        mix_lbls.append("[bg]")
+        in_idx += 1
+
+    # Camada 2: bass hit sutil (-14 dB, 0.35s) no exato momento do punch-in
+    if punch_in_t and 0.6 <= float(punch_in_t) <= max(0.7, dur_total - 0.5):
+        delay_ms = int(round(float(punch_in_t) * 1000))
+        hit_expr = "aevalsrc='0.75*sin(2*PI*(95*exp(-7*t)+34)*t)*exp(-9*t)':s=44100:d=0.35"
+        inputs.extend(["-f", "lavfi", "-i", hit_expr])
+        filtros.append(
+            f"[{in_idx}:a]lowpass=f=180,volume={ESTOICO_HIT_DB:.1f}dB,"
+            f"adelay={delay_ms}|{delay_ms},apad=whole_dur={dur_total:.2f},atrim=0:{dur_total:.2f}[hit]"
+        )
+        mix_lbls.append("[hit]")
+        in_idx += 1
+
+    filtros.append(
+        f"{''.join(mix_lbls)}amix=inputs={len(mix_lbls)}:duration=first:dropout_transition=0:normalize=0,"
+        f"alimiter=limit=0.95[aout]"
+    )
+    inputs.extend([
+        "-filter_complex", ";".join(filtros),
+        "-map", "0:v", "-map", "[aout]",
+        "-c:v", "copy",
+        "-c:a", "aac", "-ac", "1", "-ar", "44100", "-b:a", "96k",
+        "-movflags", "+faststart",
+        video_out,
+    ])
+    try:
+        res = subprocess.run(inputs, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=180)
+        if res.returncode == 0 and os.path.exists(video_out) and os.path.getsize(video_out) > 2000:
+            usada["corte_t"] = corte_t
+            usada["hit_t"] = float(punch_in_t or 0.0)
+            tid_log = usada.get("id") or f"lavfi_{usada.get('clima') or 'ok'}"
+            tag_res = f"{tid_log}(cut={corte_t:.1f}s,hit={usada['hit_t']:.1f}s)"
+            return True, tag_res, usada
+        err_m = res.stderr.decode("utf-8", errors="ignore")[:120]
+        registrar_ultimo_erro(f"Mix trilha v15.2: {err_m}")
+    except Exception as exc:
+        registrar_ultimo_erro(f"Mix trilha exc: {_mascarar_segredo(exc)[:90]}")
+    _remover_arquivo_silencioso(video_out)
+    return False, "mix_fallback_voz", {}
 '''
-    src = _rep_slice(src, "def _gerar_legendas_e_meta_gemini(", "def _criar_png_topo_estudio(", NEW_LEG, "LEG")
 
-    NEW_MARCAS = '''def _criar_png_marca_fixa_topo(caminho_png, largura=720, altura=92):
+
+def _aplicar_patches_v15_2(src):
+    # 1. Versao
+    src = _sub(src, "versao", 'VERSAO = "2026-12-22-v15.0"', 'VERSAO = "2026-12-23-v15.2"')
+
+    # 2. Injeta config + catalogo 16 CC-BY 4.0 + helpers logo apos ESTOICO_LEG_BATCH
+    src = _sub(
+        src,
+        "config_v15_2",
+        "ESTOICO_LEG_BATCH = 16  # Queima legendas em lotes de 16 PNGs (RAM constante)",
+        "ESTOICO_LEG_BATCH = 16  # Queima legendas em lotes de 16 PNGs (RAM constante)\n" + BLOCO_CONFIG_V15_2,
+    )
+
+    # 3. Botao Copiar Comentario em revisao + publicacao (Estoicismo)
+    src = _sub_span(src, "kb_rev", 'def montar_botoes_estoico_revisao(job_id):', 'return {"inline_keyboard": linhas}', 'def montar_botoes_estoico_revisao(job_id, comentario_fixado=""):\n    linhas = []\n    dl_url = _url_download_estoico(job_id)\n    if dl_url:\n        linhas.append([{"text": "⬇️ Baixar MP4 (1 toque)", "url": dl_url}])\n    com_txt = (comentario_fixado or "").strip()[:250]\n    if com_txt:\n        linhas.append([{"text": "📋 Copiar Comentário", "copy_text": {"text": com_txt}}])\n    linhas.append([{"text": "✅ Aprovar Vídeo", "callback_data": f"est_apr:{job_id}"}, {"text": "✏️ Sugerir Mudança", "callback_data": f"est_sug:{job_id}"}])\n    linhas.append([{"text": "🗑️ Descartar", "callback_data": f"est_del:{job_id}"}])\n    return {"inline_keyboard": linhas}')
+
+    src = _sub_span(src, "kb_pub", 'def montar_botoes_estoico_publicar(job_id, legenda_copia):', 'linhas.append(linha_util)', 'def montar_botoes_estoico_publicar(job_id, legenda_copia, comentario_fixado=""):\n    copy_str = (legenda_copia or "Dom Oliver | Estoicismo #shorts #estoicismo")[:250].strip()\n    linhas = [\n        [{"text": "🚀 Publicar em TODAS (YT · IG · FB · TT)", "callback_data": f"est_all:{job_id}"}],\n        [{"text": "▶️ YouTube", "callback_data": f"est_yt:{job_id}"}, {"text": "📸 Instagram", "callback_data": f"est_ig:{job_id}"}],\n        [{"text": "📘 Facebook", "callback_data": f"est_fb:{job_id}"}, {"text": "🎵 TikTok (Inbox)", "callback_data": f"est_tt:{job_id}"}],\n    ]\n    linha_util = [{"text": "📋 Copiar Legenda", "copy_text": {"text": copy_str}}]\n    dl_url = _url_download_estoico(job_id)\n    if dl_url:\n        linha_util.append({"text": "⬇️ Baixar", "url": dl_url})\n    linhas.append(linha_util)\n    com_txt = (comentario_fixado or "").strip()[:250]\n    if com_txt:\n        linhas.append([{"text": "📋 Copiar Comentário", "copy_text": {"text": com_txt}}])')
+
+    # 4. Corte seco inicio/fim (<= 0.05s inicio, <= 0.08s fim) para loop firme
+    src = _sub(
+        src,
+        "silencio_firme",
+        '''    # Se houver muitos micro-cortes, junta os menores gaps em vez de truncar o final da fala!
+    while len(mesclados) > max_segs:
+        menor_i = min(range(len(mesclados) - 1), key=lambda i: mesclados[i + 1][0] - mesclados[i][1])
+        mesclados[menor_i] = (mesclados[menor_i][0], mesclados[menor_i + 1][1])
+        mesclados.pop(menor_i + 1)
+
+    return _dividir_segmentos_longos(mesclados, max_dur=ESTOICO_MAX_SEG_DUR)''',
+        '''    # Se houver muitos micro-cortes, junta os menores gaps em vez de truncar o final da fala!
+    while len(mesclados) > max_segs:
+        menor_i = min(range(len(mesclados) - 1), key=lambda i: mesclados[i + 1][0] - mesclados[i][1])
+        mesclados[menor_i] = (mesclados[menor_i][0], mesclados[menor_i + 1][1])
+        mesclados.pop(menor_i + 1)
+
+    # Corte seco de abertura/fechamento (sem respiro morto > 0.08s nas pontas)
+    if mesclados:
+        try:
+            a0, b0 = mesclados[0]
+            if b0 - a0 > 0.45:
+                mesclados[0] = (round(a0 + min(0.05, max(0.0, pad - 0.05)), 2), b0)
+            a1, b1 = mesclados[-1]
+            if b1 - a1 > 0.45:
+                mesclados[-1] = (a1, round(b1 - min(0.02, max(0.0, pad - 0.08)), 2))
+        except Exception:
+            pass
+
+    return _dividir_segmentos_longos(mesclados, max_dur=ESTOICO_MAX_SEG_DUR)''',
+    )
+
+    # 5. Dourado seletivo (1-2 palavras de impacto em #F0BC4A + base branca limpa)
+    src = _sub_span(src, "ouro_seletivo", 'def _criar_png_legenda_estudio(texto, caminho_png, largura=720, altura_faixa=210):', '        y += passo_y\n    im.save(caminho_png)', 'def _criar_png_legenda_estudio(texto, caminho_png, largura=720, altura_faixa=210, palavras_ouro=None):\n    pr = _preset_estoico()\n    im = Image.new("RGBA", (largura, altura_faixa), (0, 0, 0, 0))\n    d = ImageDraw.Draw(im)\n    raw_t = texto.get("chunk") if isinstance(texto, dict) else texto\n    txt_up = re.sub(r"\\s+", " ", str(raw_t or "")).strip().upper()\n    if not txt_up:\n        im.save(caminho_png); return\n    fonte, linhas, tam_f = _auto_ajustar_fonte_legenda(d, txt_up, largura - 136)\n    if not linhas:\n        im.save(caminho_png); return\n    passo_y = int(tam_f * 1.32)\n    idxs_ouro = _selecionar_palavras_ouro([w for ln in linhas for w in ln.split()], palavras_aurelio=palavras_ouro)\n    altura_caixa = min(altura_faixa - 8, len(linhas) * passo_y + 32)\n    y0, x0, x1 = max(4, (altura_faixa - altura_caixa) // 2), 42, largura - 42\n    d.rounded_rectangle([x0, y0, x1, y0 + altura_caixa], radius=14, fill=(10, 10, 12, 208))\n    d.rounded_rectangle([x0, y0 + 8, x0 + 6, y0 + altura_caixa - 8], radius=3, fill=pr["accent"])\n    y, wc = y0 + 16 + passo_y // 2, 0\n    for ln in linhas:\n        pals = ln.split()\n        esp = max(6, d.textbbox((0, 0), " ", font=fonte)[2])\n        lws = [d.textbbox((0, 0), w, font=fonte)[2] for w in pals]\n        cx = max(x0 + 18, (largura - (sum(lws) + esp * max(len(pals) - 1, 0))) // 2)\n        for w, lw in zip(pals, lws):\n            eh_dest = wc in idxs_ouro\n            d.text((cx, y), w, fill=pr["hl"] if eh_dest else (250, 250, 248, 255), font=fonte, anchor="lm", stroke_width=2, stroke_fill=(0, 0, 0, 220))\n            cx += lw + esp; wc += 1\n        y += passo_y\n    im.save(caminho_png)')
+
+    # 6. Punch-in 100%->112% + hook 2.6s + ouro seletivo no lote
+    src = _sub_span(src, "queimar_lotes_v15_2", 'def _queimar_legendas_em_lotes(', 'between(t,0,3.5)\'{nxt}"); last = nxt; in_idx += 1', '''def _queimar_legendas_em_lotes(
+    video_in,
+    legendas,
+    video_out,
+    prefixo_tmp,
+    batch_size=ESTOICO_LEG_BATCH,
+    titulo_gancho="",
+    dur_total=0.0,
+    punch_in_t=0.0,
+    palavras_ouro=None,
+):
+    """Aplica punch-in 112% + legendas ouro seletivo (y=910) + topo continuo + hook curto + barra dourada."""
     pr = _preset_estoico()
-    im = Image.new("RGBA", (largura, altura), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    d.rectangle([largura // 2 - 48, 34, largura // 2 + 48, 38], fill=pr["accent"])
-    f_marca = _carregar_fonte(21)
-    d.text((largura // 2, 60), "DOM OLIVER  |  ESTOICISMO", fill=pr["brand_txt"],
-           font=f_marca, anchor="mm", stroke_width=2, stroke_fill=(0, 0, 0, 190))
-    im.save(caminho_png)
+    if dur_total <= 0:
+        dur_total = _inspecionar_midia(video_in).get("dur", 0.0)
+    atual = video_in
+    lotes = [legendas[i : i + batch_size] for i in range(0, len(legendas), batch_size)]
+    if not lotes:
+        lotes = [[]]
+    temps_criados = []
+    # Dedup visual de chunks contiguos (ouro seletivo nao precisa redesenhar a cada palavra)
+    try:
+        for b_idx, lote in enumerate(lotes):
+            eh_primeiro = b_idx == 0
+            eh_ultimo = b_idx == len(lotes) - 1
+            destino = video_out if eh_ultimo else f"{prefixo_tmp}_leg_batch_{b_idx}.mp4"
+            if not eh_ultimo:
+                temps_criados.append(destino)
 
+            inputs = [_FFMPEG_EXE, "-y", "-loglevel", "error", "-i", atual]
+            ov_filtros = []
+            last = "[0:v]"
+            in_idx = 1
+            lote_pngs = []
 
-def _criar_png_marca_inicio(caminho_png, titulo_gancho="", largura=720, altura=126):
-    pr = _preset_estoico()
-    im = Image.new("RGBA", (largura, altura), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    tit = re.sub(r"\\s+", " ", str(titulo_gancho or "")).strip()
-    if tit and len(tit) >= 4 and not any(tit.lower().startswith(g) for g in ("reflexão estoica", "reflexao estoica", "dom oliver")):
-        f_g = _carregar_fonte(28)
-        lns = _quebrar_linhas(d, tit[:46].upper(), f_g, largura - 110)
-        if len(lns) > 2:
-            f_g = _carregar_fonte(23)
-            lns = _quebrar_linhas(d, tit[:46].upper(), f_g, largura - 110)[:2]
-        lh, y0 = len(lns) * 34 + 20, 10
-        d.rounded_rectangle([54, y0, largura - 54, y0 + lh], radius=12, fill=(10, 10, 12, 182))
-        d.rounded_rectangle([54, y0 + 6, 59, y0 + lh - 6], radius=2, fill=pr["accent"])
-        for k, ln in enumerate(lns):
-            d.text((largura // 2, y0 + 27 + k * 34), ln, fill=pr["hl"], font=f_g, anchor="mm")
-    im.save(caminho_png)
+            # Punch-in seco 100% -> 112% na virada de consciencia (so no 1o passe)
+            if eh_primeiro and punch_in_t and 1.2 <= float(punch_in_t) <= max(1.3, dur_total - 1.0):
+                pt = float(punch_in_t)
+                ov_filtros.append(
+                    f"[0:v]split=2[vb0][vb1];"
+                    f"[vb1]scale=806:1434:flags=fast_bilinear,crop=720:1280:43:64[vbz];"
+                    f"[vb0][vbz]overlay=0:0:format=yuv420:enable='gte(t,{pt:.2f})'[vpi]"
+                )
+                last = "[vpi]"
 
+            # Legendas ouro seletivo (agrupa palavras seguidas do mesmo chunk num unico PNG)
+            blocos_vis = []
+            for s, e, txt in lote:
+                raw_ch = (txt.get("chunk") if isinstance(txt, dict) else str(txt)).strip()
+                if blocos_vis and blocos_vis[-1][2] == raw_ch and abs(float(s) - float(blocos_vis[-1][1])) <= 0.35:
+                    blocos_vis[-1][1] = float(e)
+                else:
+                    blocos_vis.append([float(s), float(e), raw_ch])
 
-def _criar_png_marca_fim(caminho_png, largura=720, altura=76):
-    pr = _preset_estoico()
-    im = Image.new("RGBA", (largura, altura), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    d.rounded_rectangle([140, 8, largura - 140, 68], radius=12, fill=(10, 10, 12, 198))
-    d.rounded_rectangle([140, 14, 146, 62], radius=3, fill=pr["accent"])
-    d.text((largura // 2, 38), f"SIGA  {INSTAGRAM_VITRINE}", fill=pr["hl"], font=_carregar_fonte(24), anchor="mm")
-    im.save(caminho_png)
+            for j, (s, e, raw_ch) in enumerate(blocos_vis):
+                p_png = f"{prefixo_tmp}_leg_{b_idx}_{j}.png"
+                _criar_png_legenda_estudio(raw_ch, p_png, palavras_ouro=palavras_ouro)
+                lote_pngs.append(p_png)
+                inputs.extend(["-i", p_png])
+                nxt = f"[ov{in_idx}]"
+                ov_filtros.append(
+                    f"{last}[{in_idx}:v]overlay=0:{ESTOICO_LEG_Y}:format=yuv420:enable='between(t,{s:.2f},{e:.2f})'{nxt}"
+                )
+                last = nxt
+                in_idx += 1
 
-
-'''
-    src = _rep_slice(src, "def _criar_png_marca_inicio(", "def _auto_ajustar_fonte_legenda(", NEW_MARCAS, "MARCAS")
-
-    NEW_LEG_DRAW = '''def _criar_png_legenda_estudio(texto, caminho_png, largura=720, altura_faixa=210):
-    pr = _preset_estoico()
-    im = Image.new("RGBA", (largura, altura_faixa), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    active_idx = texto.get("active_idx") if isinstance(texto, dict) else None
-    raw_t = texto.get("chunk") if isinstance(texto, dict) else texto
-    txt_up = re.sub(r"\\s+", " ", str(raw_t or "")).strip().upper()
-    if not txt_up:
-        im.save(caminho_png); return
-    fonte, linhas, tam_f = _auto_ajustar_fonte_legenda(d, txt_up, largura - 136)
-    if not linhas:
-        im.save(caminho_png); return
-    passo_y = int(tam_f * 1.32)
-    todas = [re.sub(r"[^A-Za-zÀ-ÿ0-9]", "", w) for ln in linhas for w in ln.split()]
-    palavra_dest = max((w for w in todas if len(w) >= 4), key=len, default="")
-    altura_caixa = min(altura_faixa - 8, len(linhas) * passo_y + 32)
-    y0, x0, x1 = max(4, (altura_faixa - altura_caixa) // 2), 42, largura - 42
-    d.rounded_rectangle([x0, y0, x1, y0 + altura_caixa], radius=14, fill=(10, 10, 12, 208))
-    d.rounded_rectangle([x0, y0 + 8, x0 + 6, y0 + altura_caixa - 8], radius=3, fill=pr["accent"])
-    y, wc = y0 + 16 + passo_y // 2, 0
-    for ln in linhas:
-        pals = ln.split()
-        esp = max(6, d.textbbox((0, 0), " ", font=fonte)[2])
-        lws = [d.textbbox((0, 0), w, font=fonte)[2] for w in pals]
-        cx = max(x0 + 18, (largura - (sum(lws) + esp * max(len(pals) - 1, 0))) // 2)
-        for w, lw in zip(pals, lws):
-            eh_dest = (wc == active_idx) if active_idx is not None else bool(palavra_dest and re.sub(r"[^A-Za-zÀ-ÿ0-9]", "", w) == palavra_dest)
-            d.text((cx, y), w, fill=pr["hl"] if eh_dest else (250, 250, 248, 255), font=fonte, anchor="lm", stroke_width=2, stroke_fill=(0, 0, 0, 220))
-            cx += lw + esp; wc += 1
-        y += passo_y
-    im.save(caminho_png)
-
-
-'''
-    src = _rep_slice(src, "def _criar_png_legenda_estudio(", "def _queimar_legendas_em_lotes(", NEW_LEG_DRAW, "LEG_DRAW")
-
-    NEW_OV = '''            # Topo CONTINUO (0:00 -> fim) + gancho (0 -> 3.5s) + CTA final (ultimos 3s)
+            # Topo CONTINUO (0:00 -> fim) + gancho curto (0 -> ESTOICO_HOOK_S) + CTA final (ultimos 3s)
             if eh_primeiro:
                 p_fixa = f"{prefixo_tmp}_marca_fixa.png"
                 _criar_png_marca_fixa_topo(p_fixa); lote_pngs.append(p_fixa); inputs.extend(["-i", p_fixa])
                 nxt = f"[ov{in_idx}]"; ov_filtros.append(f"{last}[{in_idx}:v]overlay=0:0:format=yuv420{nxt}"); last = nxt; in_idx += 1
                 p_ini = f"{prefixo_tmp}_marca_ini.png"
                 _criar_png_marca_inicio(p_ini, titulo_gancho=titulo_gancho); lote_pngs.append(p_ini); inputs.extend(["-i", p_ini])
-                nxt = f"[ov{in_idx}]"; ov_filtros.append(f"{last}[{in_idx}:v]overlay=0:90:format=yuv420:enable='between(t,0,3.5)'{nxt}"); last = nxt; in_idx += 1
-            if eh_ultimo and dur_total >= 4.0:
-                p_fim = f"{prefixo_tmp}_marca_fim.png"
-                _criar_png_marca_fim(p_fim); lote_pngs.append(p_fim); inputs.extend(["-i", p_fim])
-                nxt = f"[ov{in_idx}]"; ov_filtros.append(f"{last}[{in_idx}:v]overlay=0:92:format=yuv420:enable='gte(t,{max(0.0, dur_total - 3.0):.2f})'{nxt}"); last = nxt; in_idx += 1
+                nxt = f"[ov{in_idx}]"; ov_filtros.append(f"{last}[{in_idx}:v]overlay=0:90:format=yuv420:enable='between(t,0,{ESTOICO_HOOK_S:.2f})'{nxt}"); last = nxt; in_idx += 1''')
 
-            '''
-    src = _rep_slice(src, "            # Assinatura 'DOM OLIVER | ESTOICISMO'", "            # Barra fina de progresso no rodape", NEW_OV, "OV")
-
-    NEW_UP = '''def upload_instagram_reel(caminho_mp4, legenda, canal="estoico"):
-    uid, tok, modo = _creds_ig(canal)
-    if not (uid and tok):
-        return None, "nao_configurado(IG_USER_ID/IG_ACCESS_TOKEN)"
-    c_raw = IG_ACHADOS_COLLABORATORS_RAW if canal == "achados" else IG_COLLABORATORS_RAW
-    collabs = _filtrar_collabs_seguros(c_raw, conta_propria=INSTAGRAM_VITRINE if (modo == "vitrine" or canal == "estoico") else "")
-    tok_midia, media_url = _registrar_midia_temporaria(caminho_mp4, ttl_seg=900)
-    try:
-        payload = {"media_type": "REELS", "video_url": media_url, "caption": legenda[:2100], "share_to_feed": "true", "access_token": tok}
-        if collabs:
-            payload["collaborators"] = json.dumps(collabs)
-        cr = requests.post(f"https://graph.facebook.com/v21.0/{uid}/media", data=payload, timeout=35)
-        if cr.status_code not in (200, 201) and collabs and "collaborator" in cr.text.lower():
-            payload.pop("collaborators", None); collabs = []
-            cr = requests.post(f"https://graph.facebook.com/v21.0/{uid}/media", data=payload, timeout=35)
-        if cr.status_code not in (200, 201):
-            return None, f"ig_init_http_{cr.status_code}:{_resumir_erro_api(cr.text, 60)}"
-        cid = cr.json().get("id")
-        if not cid:
-            return None, "ig_sem_creation_id"
-        pronto = False
-        for _ in range(16):
-            time.sleep(8)
-            st = requests.get(f"https://graph.facebook.com/v21.0/{cid}", params={"fields": "status_code,status", "access_token": tok}, timeout=20)
-            if st.status_code == 200:
-                code = str(st.json().get("status_code", "")).upper()
-                if code == "FINISHED": pronto = True; break
-                if code in ("ERROR", "EXPIRED"): return None, f"ig_status_{code}"
-        if not pronto:
-            return None, "ig_timeout_processamento"
-        pub = requests.post(f"https://graph.facebook.com/v21.0/{uid}/media_publish", data={"creation_id": cid, "access_token": tok}, timeout=30)
-        if pub.status_code in (200, 201):
-            mid = pub.json().get("id", "")
-            suf = f",collab={len(collabs)}" if collabs else ""
-            return f"ig_reel_ok({mid}{suf})" if mid else "ig_reel_ok", "ok"
-        return None, f"ig_pub_http_{pub.status_code}:{_resumir_erro_api(pub.text, 60)}"
-    except Exception as exc:
-        return None, f"ig_exc:{_mascarar_segredo(exc)[:70]}"
-    finally:
-        _remover_midia_temporaria(tok_midia)
-
-
-def upload_facebook_page_video(caminho_mp4, descricao, canal="estoico"):
-    pid, tok, _ = _creds_fb(canal)
-    if not (pid and tok):
-        return None, "nao_configurado(FB_PAGE_ID/TOKEN)"
-    try:
-        with open(caminho_mp4, "rb") as f:
-            r = requests.post(f"https://graph-video.facebook.com/v21.0/{pid}/videos",
-                              data={"description": descricao[:2000], "access_token": tok},
-                              files={"source": (os.path.basename(caminho_mp4), f, "video/mp4")}, timeout=180)
-        if r.status_code in (200, 201):
-            vid = r.json().get("id", "")
-            return f"fb_ok({vid})" if vid else "fb_ok", "ok"
-        return None, f"fb_http_{r.status_code}:{_resumir_erro_api(r.text, 60)}"
-    except Exception as exc:
-        return None, f"fb_exc:{_mascarar_segredo(exc)[:70]}"
-
-
-def _tiktok_obter_access_token(canal="estoico"):
-    ck, cs, rt, _ = _creds_tiktok(canal)
-    if not (ck and cs and rt):
-        return None, "nao_configurado(TIKTOK_CLIENT_KEY/SECRET/REFRESH_TOKEN)"
-    try:
-        r = requests.post("https://open.tiktokapis.com/v2/oauth/token/",
-                          headers={"Content-Type": "application/x-www-form-urlencoded"},
-                          data={"client_key": ck, "client_secret": cs, "grant_type": "refresh_token", "refresh_token": rt}, timeout=25)
-        if r.status_code == 200 and r.json().get("access_token"):
-            return r.json()["access_token"], "ok"
-        return None, f"tt_tok_http_{r.status_code}:{_resumir_erro_api(r.text, 60)}"
-    except Exception as exc:
-        return None, f"tt_tok_exc:{_mascarar_segredo(exc)[:60]}"
-
-
-def upload_tiktok_inbox(caminho_mp4, canal="estoico"):
-    tok, mot = _tiktok_obter_access_token(canal=canal)'''
-    src = _rep_slice(src, "def upload_instagram_reel(", "    if not tok:\n        return None, mot\n    tam = os.path.getsize(caminho_mp4)", NEW_UP + "\n", "UPLOADS")
-
-    NEW_ACH = '''def _checar_qualidade_mp4_achados(caminho_mp4):
-    if not caminho_mp4 or not os.path.exists(caminho_mp4): return False, "arquivo_ausente"
-    tam = os.path.getsize(caminho_mp4)
-    if tam < 200 * 1024: return False, f"arquivo_pequeno({tam // 1024}KB)"
-    dur = float(_inspecionar_midia(caminho_mp4).get("dur") or 0.0)
-    if dur < 5.0 or dur > 90.0: return False, f"duracao_invalida({dur:.1f}s)"
-    if not _tem_stream_audio(caminho_mp4): return False, "sem_audio"
-    try:
-        fr = subprocess.run([_FFMPEG_EXE, "-v", "error", "-ss", f"{max(1.0, dur * 0.5):.2f}", "-i", caminho_mp4,
-                             "-vframes", "1", "-vf", "scale=32:56,format=gray", "-f", "rawvideo", "-"],
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15)
-        if fr.returncode == 0 and fr.stdout and (sum(fr.stdout) / len(fr.stdout)) < 8:
-            return False, f"tela_escura(luma={sum(fr.stdout) / len(fr.stdout):.0f})"
-    except Exception:
-        pass
-    return True, f"ok({dur:.1f}s,{tam / (1024 * 1024):.1f}MB)"
-
-
-def _montar_desc_achados(job):
-    tit = job.get("titulo") or "Oferta Achados Magnum"
-    base = (job.get("descricao_ia") or "").strip()
-    extra = (["#publicidade"] if "#publicidade" not in base.lower() else []) + ([ACHADOS_MENTIONS] if ACHADOS_MENTIONS else [])
-    return "\\n\\n".join(p for p in [tit, base, " ".join(extra)] if p).strip()
-
-
-def _mostrar_painel_publicacao_achados(job_id, job):
-    desc = _montar_desc_achados(job)
-    msg = (
-        f"✅ <b>Aprovado para publicação — Achados Magnum</b>\\n"
-        f"📌 Título: <b>{_esc(job.get('titulo') or 'Short Achados Magnum')}</b>\\n"
-        f"📝 Prévia:\\n<code>{_esc(desc[:340])}</code>\\n\\n"
-        f"• YT (Achados): <code>{_esc(_status_yt('achados'))}</code> | IG: <code>{_esc(_status_ig('achados'))}</code>\\n"
-        f"• FB: <code>{_esc(_status_fb('achados'))}</code> | TikTok: <code>{_esc(_status_tiktok('achados'))}</code>\\n\\n"
-        "<i>Escolha 1 rede ou toque em Publicar em TODAS.</i>"
-    )
-    enviar_mensagem_privada(msg, reply_markup=montar_botoes_achados_publicar(job_id, desc))
-
-
-def executar_short_achados(oferta, manual=False):
-    if not VIDEO_LOCK.acquire(blocking=False):
-        if manual: enviar_mensagem_privada("⏳ Vídeo sendo renderizado agora. Aguarde ~45s.")
-        return False
-    job_id, caminho_mp4 = f"ach{int(time.time())}", None
-    try:
-        roteiro = gerar_roteiro_short_achados(oferta)
-        caminho_mp4, status_r = renderizar_short_achados(oferta, roteiro, f"/tmp/magnum_short_{job_id}")
-        if not caminho_mp4:
-            with STATE_LOCK: ESTADO["ultimo_short"] = f"{agora_brt().strftime('%d/%m %H:%M')} (erro: {status_r[:40]})"
-            enviar_mensagem_privada(f"⚠️ Falha no Short Achados: <code>{_esc(status_r)}</code>"); return False
-        qa_ok, qa_msg = _checar_qualidade_mp4_achados(caminho_mp4)
-        jobs = _limpar_jobs_expirados(_ler_json(ARQ_ESTOICO_JOBS, {}))
-        jobs[job_id] = {"canal": "achados", "path": caminho_mp4, "preview_path": "", "titulo": roteiro["titulo_yt"],
-                        "descricao_ia": roteiro["desc_yt"], "hashtags": ["publicidade", "achadosmagnum", "ofertas", "shorts"],
-                        "oferta": oferta, "qa_ok": qa_ok, "qa_msg": qa_msg, "aprovado": False, "ts": time.time(), "publicados": {}}
-        _salvar_json(ARQ_ESTOICO_JOBS, jobs)
-        with STATE_LOCK: ESTADO["ultimo_short"] = f"{agora_brt().strftime('%d/%m %H:%M')} (revisao:{qa_msg})"
-        selo = "✅ Checagem OK" if qa_ok else f"⚠️ Alerta: {qa_msg} — recomendo Gerar Outro"
-        cap = (f"🎬 <b>Revisão — Short Achados Magnum</b>\\n📦 {_esc(oferta['titulo'][:80])}\\n"
-               f"💰 <b>{_esc(formatar_brl(oferta['preco']))}</b> ({_esc(oferta['loja'])})\\n"
-               f"🧪 <code>{_esc(selo)}</code>\\nℹ️ <i>{_esc(AVISO_CONAR)}</i>\\n"
-               "<i>Assista/baixe · Se bugou, Gerar Outro · Se OK, Aprovar Vídeo. (Salvo 6h.)</i>")
-        bts = montar_botoes_achados_revisao(job_id)
-        if not enviar_video_telegram(ADMIN_CHAT_ID, caminho_mp4, caption=cap, reply_markup=bts).get("ok"):
-            enviar_mensagem_privada(cap, reply_markup=bts)
-        return True
-    except Exception as exc:
-        registrar_ultimo_erro(f"Short Achados: {_mascarar_segredo(exc)[:100]}")
-        if caminho_mp4 and os.path.exists(caminho_mp4): _remover_arquivo_silencioso(caminho_mp4)
-        return False
-    finally:
-        VIDEO_LOCK.release()
-
-
-'''
-    src = _rep_slice(src, "def executar_short_achados(", "def _baixar_arquivo_telegram(", NEW_ACH, "ACHADOS")
-
-    src = _sub_once(
+    # 7. Preview Telegram compacto 480p (acima de ESTOICO_PREVIEW_MAX_MB) preservando master 720p
+    src = _sub(
         src,
-        '    corpo = desc_ia or cap or "Dom Oliver | Estoicismo — disciplina, clareza e autocontrole."\n    return f"{titulo}\\n\\n{corpo}\\n\\n{tags_txt}".strip()',
-        '    corpo = desc_ia or cap or "Dom Oliver | Estoicismo — disciplina, clareza e autocontrole."\n    rodape = f"{tags_txt} {ESTOICO_MENTIONS}".strip() if ESTOICO_MENTIONS else tags_txt\n    return f"{titulo}\\n\\n{corpo}\\n\\n{rodape}".strip()',
-        "MENTIONS_EST",
+        "preview_480p",
+        '''def _garantir_preview_telegram_mb(caminho_mp4, prefixo_tmp, limite_mb=47.0):
+    if not caminho_mp4 or not os.path.exists(caminho_mp4):
+        return caminho_mp4
+    tam_mb = os.path.getsize(caminho_mp4) / (1024 * 1024)
+    if tam_mb <= limite_mb:
+        return caminho_mp4
+    prev_out = f"{prefixo_tmp}_tgprev.mp4"
+    try:
+        res = subprocess.run(
+            [
+                _FFMPEG_EXE, "-y", "-loglevel", "error", "-i", caminho_mp4,
+                "-c:v", "libx264", "-preset", "superfast", "-crf", "28", "-threads", "1",
+                "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k",
+                "-movflags", "+faststart", prev_out,
+            ],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=240,
+        )''',
+        '''def _garantir_preview_telegram_mb(caminho_mp4, prefixo_tmp, limite_mb=None):
+    if limite_mb is None:
+        limite_mb = ESTOICO_PREVIEW_MAX_MB
+    if not caminho_mp4 or not os.path.exists(caminho_mp4):
+        return caminho_mp4
+    tam_mb = os.path.getsize(caminho_mp4) / (1024 * 1024)
+    if tam_mb <= limite_mb:
+        return caminho_mp4
+    prev_out = f"{prefixo_tmp}_tgprev.mp4"
+    try:
+        res = subprocess.run(
+            [
+                _FFMPEG_EXE, "-y", "-loglevel", "error", "-i", caminho_mp4,
+                "-vf", "scale=480:-2:flags=fast_bilinear",
+                "-c:v", "libx264", "-preset", "superfast", "-crf", "28", "-threads", "1",
+                "-pix_fmt", "yuv420p", "-c:a", "aac", "-ac", "1", "-b:a", "64k",
+                "-movflags", "+faststart", prev_out,
+            ],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=240,
+        )''',
     )
 
-    NEW_CB = '''    if acao == "ach_del":
-        jobs = _ler_json(ARQ_ESTOICO_JOBS, {})
-        job = jobs.pop(job_id, None); _salvar_json(ARQ_ESTOICO_JOBS, jobs)
-        _limpar_arquivos_job_estoico(job, manter_final=False)
-        enviar_mensagem_privada("🗑️ Short de propaganda descartado."); return
-    if acao == "ach_regen":
-        enviar_mensagem_privada("🔄 Gerando outro Short Achados Magnum (30–60s)...")
-        def _bg_r():
-            nova = escolher_melhor_oferta_ciclo()
-            executar_short_achados(nova, manual=True) if nova else enviar_mensagem_privada("⚠️ Sem outra oferta agora. Use <code>/short [termo]</code>.")
-        threading.Thread(target=_bg_r, daemon=True).start(); return
-    if acao in ("ach_apr", "ach_rev", "ach_all", "ach_yt", "ach_ig", "ach_fb", "ach_tt"):
-        jobs = _ler_json(ARQ_ESTOICO_JOBS, {}); job = jobs.get(job_id)
-        if not job or not os.path.exists(job.get("path", "")):
-            enviar_mensagem_privada("⚠️ Short expirado. Gere outro com <code>/testeshort</code>."); return
-        if acao == "ach_rev":
-            job["aprovado"] = False; jobs[job_id] = job; _salvar_json(ARQ_ESTOICO_JOBS, jobs)
-            enviar_mensagem_privada("↩️ Revisão — Achados Magnum.", reply_markup=montar_botoes_achados_revisao(job_id)); return
-        if acao == "ach_apr":
-            job["aprovado"] = True; jobs[job_id] = job; _salvar_json(ARQ_ESTOICO_JOBS, jobs)
-            _mostrar_painel_publicacao_achados(job_id, job); return
-        if not job.get("aprovado"):
-            enviar_mensagem_privada("⏸️ Primeiro toque em <b>✅ Aprovar Vídeo</b>.", reply_markup=montar_botoes_achados_revisao(job_id)); return
-        caminho_a, titulo_a, desc_a = job["path"], job.get("titulo") or "Oferta Achados Magnum", _montar_desc_achados(job)
-        alvos_a = {"ach_all": ["yt", "ig", "fb", "tt"], "ach_yt": ["yt"], "ach_ig": ["ig"], "ach_fb": ["fb"], "ach_tt": ["tt"]}[acao]
-        nomes_a = {"yt": "YouTube (Achados)", "ig": "Instagram (Achados)", "fb": "Facebook (Achados)", "tt": "TikTok Inbox (Achados)"}
-        enviar_mensagem_privada("🚀 Publicando propaganda em: <b>" + ", ".join(nomes_a[a] for a in alvos_a) + "</b>...")
-        res_a, pub_a = [], (job.get("publicados") or {})
-        for r in alvos_a:
-            if r == "yt": ok, inf = upload_youtube_short(caminho_a, titulo_a, desc_a, ["achadosmagnum", "ofertas", "publicidade", "shorts"], canal="achados")
-            elif r == "ig": ok, inf = upload_instagram_reel(caminho_a, desc_a, canal="achados")
-            elif r == "fb": ok, inf = upload_facebook_page_video(caminho_a, desc_a, canal="achados")
-            else: ok, inf = upload_tiktok_inbox(caminho_a, canal="achados")
-            if ok: pub_a[r] = ok; res_a.append(f"• {nomes_a[r]}: ✅ <code>{_esc(ok)}</code>")
-            else: res_a.append(f"• {nomes_a[r]}: ⚠️ <code>{_esc(inf)}</code>")
-        job["publicados"] = pub_a; jobs[job_id] = job; _salvar_json(ARQ_ESTOICO_JOBS, jobs)
-        with STATE_LOCK: ESTADO["ultimo_short"] = f"{agora_brt().strftime('%d/%m %H:%M')} (pub:{','.join(pub_a.keys()) or 'pendente'})"
-        enviar_mensagem_privada("📣 <b>Resultado — Achados Magnum</b>\\n" + "\\n".join(res_a) + "\\n\\n<i>Salvo 6h para outras redes ou Descartar.</i>", reply_markup=montar_botoes_achados_publicar(job_id, desc_a))
-        return
+    # 8. _aplicar_legendas_em_corte: integra punch-in + ouro seletivo + Aurelio + mix 16 CC-BY 4.0 / lavfi
+    src = _sub_span(src, "aplicar_legendas_v15_2", 'def _aplicar_legendas_em_corte(', 'return video_final, legendas, meta_ia, f"ok_{ESTOICO_STYLE}"', '''def _aplicar_legendas_em_corte(video_corte, prefixo_tmp, avisar_progresso=False, titulo_override="", aurelio=None):
+    video_final = f"{prefixo_tmp}_final_{int(time.time())}.mp4"
+    au = aurelio or {}
+    try:
+        _definir_etapa_estoico(
+            "3/4_gemini",
+            "📝 <b>[3/4]</b> Sincronizando legendas ouro seletivo + punch-in + trilha CC-BY 4.0..."
+            if avisar_progresso
+            else None,
+        )
+        dur_corte = _inspecionar_midia(video_corte).get("dur", 0.0)
+        legendas, meta_ia = _gerar_legendas_e_meta_gemini(video_corte, prefixo_tmp, dur_corte=dur_corte)
+        meta_ia = meta_ia or {}
+        for k_au in ("capa_texto", "legenda_post", "comentario_fixado"):
+            if au.get(k_au):
+                meta_ia[k_au] = au[k_au]
+        if au.get("gancho_topo"):
+            meta_ia["gancho_topo"] = au["gancho_topo"]
+        if au.get("legenda_post") and not meta_ia.get("descricao"):
+            meta_ia["descricao"] = au["legenda_post"]
 
-    if acao not in ("est_apr", "est_rev", "est_sug", "est_all", "est_yt", "est_ig", "est_fb", "est_tt", "est_pub"):'''
-    src = _sub_once(src, '    if acao not in ("est_apr", "est_rev", "est_sug", "est_all", "est_yt", "est_ig", "est_fb", "est_tt", "est_pub"):', NEW_CB, "CB")
+        if not legendas:
+            _finalizar_sem_legenda_faststart(video_corte, video_final)
+            return video_final, [], meta_ia, "ok_solar_sem_legenda"
 
-    src = _sub_once(
+        punch_in_t = _calcular_punch_in_t(legendas, dur_corte, au.get("punch_in_frase", ""))
+        corte_t = _calcular_corte_final_t(legendas, dur_corte)
+        meta_ia["punch_in_t"] = punch_in_t
+
+        # Monta texto base da fala + titulo/capa para escolher clima + faixa CC-BY 4.0
+        vistos_t, partes_t = set(), []
+        for _, _, t_it in legendas:
+            ch = (t_it.get("chunk") if isinstance(t_it, dict) else str(t_it)).strip()
+            if ch and ch not in vistos_t:
+                vistos_t.add(ch); partes_t.append(ch)
+        texto_tema = " ".join([
+            titulo_override or "",
+            au.get("gancho_topo", ""),
+            au.get("capa_texto", ""),
+            meta_ia.get("titulo", ""),
+            " ".join(partes_t),
+        ])
+        trilha_sel = _escolher_trilha_estoico(texto_tema, aurelio=au)
+        trilha_sel["corte_t"] = corte_t
+
+        _definir_etapa_estoico(
+            f"4/4_estudio({len(legendas)})",
+            f"✨ <b>[4/4]</b> Ouro seletivo + punch-in {punch_in_t:.1f}s + trilha <code>{_esc(trilha_sel.get('titulo',''))}</code> + corte final..."
+            if avisar_progresso
+            else None,
+        )
+        tit_gancho = (au.get("gancho_topo") or titulo_override or meta_ia.get("titulo") or "").strip()
+        video_ov = f"{prefixo_tmp}_ov_{int(time.time())}.mp4"
+        ok_leg, info_leg = _queimar_legendas_em_lotes(
+            video_corte,
+            legendas,
+            video_ov,
+            prefixo_tmp,
+            titulo_gancho=tit_gancho,
+            dur_total=dur_corte,
+            punch_in_t=punch_in_t,
+            palavras_ouro=au.get("palavras_douradas") or [],
+        )
+        if not ok_leg:
+            registrar_ultimo_erro(f"Legenda overlay fallback: {info_leg[:100]}")
+            _finalizar_sem_legenda_faststart(video_corte, video_final)
+            meta_ia["diag_legenda"] = f"overlay_erro:{info_leg[:50]}"
+            _remover_arquivo_silencioso(video_ov)
+            return video_final, legendas, meta_ia, "ok_solar_fallback_sem_overlay"
+
+        # Mixa musica CC-BY 4.0 (-27 dB) / drone lavfi + corte seco + bass hit (-14 dB)
+        corte_final_on = au.get("trilha_corte_final", True)
+        ok_mix, tag_mix, usada = _mixar_trilha_e_hit_estoico(
+            video_ov, video_final, dur_corte, trilha_sel, punch_in_t=punch_in_t, corte_final=corte_final_on
+        )
+        if ok_mix:
+            meta_ia["trilha_info"] = tag_mix
+            meta_ia["trilha_titulo"] = usada.get("titulo", "")
+            meta_ia["trilha_artista"] = usada.get("artista", "")
+            meta_ia["trilha_clima"] = usada.get("clima", "")
+            meta_ia["trilha_credito"] = usada.get("credito", "")
+            _remover_arquivo_silencioso(video_ov)
+        else:
+            meta_ia["trilha_info"] = tag_mix
+            os.replace(video_ov, video_final)
+
+        return video_final, legendas, meta_ia, f"ok_{ESTOICO_STYLE}"''')
+
+    # 9. Zoom mais calmo em editar_video_estoico + repassa aurelio
+    src = _sub(
         src,
-        '''        f"Video Achados: deps={_status_deps_achados()} | yt={_status_yt('achados')} | auto_short={AUTO_SHORT_ACHADOS} | ultimo={ult_short}",''',
-        '''        f"Legenda Motor: {_status_legenda_motor()} | topo=continuo | karaoke=ativo",\n        f"Video Achados: deps={_status_deps_achados()} | yt={_status_yt('achados')} | ig={_status_ig('achados')} | fb={_status_fb('achados')} | tiktok={_status_tiktok('achados')} | vitrine_shared={ACHADOS_USAR_VITRINE_PRINCIPAL} | auto_short={AUTO_SHORT_ACHADOS} | ultimo={ult_short}",''',
-        "HEALTH_ACH",
+        "editar_sig",
+        'def editar_video_estoico(caminho_in, prefixo_tmp, avisar_progresso=False, manter_corte=True, titulo_override=""):',
+        'def editar_video_estoico(caminho_in, prefixo_tmp, avisar_progresso=False, manter_corte=True, titulo_override="", aurelio=None):',
     )
-    src = _sub_once(
+    src = _sub(
         src,
-        "yt={_status_yt('estoico')} | ig={_status_ig()} | fb={_status_fb_estoico()} | tiktok={_status_tiktok()}",
-        "yt={_status_yt('estoico')} | ig={_status_ig('estoico')} | fb={_status_fb('estoico')} | tiktok={_status_tiktok('estoico')} | collabs_est={len(_filtrar_collabs_seguros(IG_COLLABORATORS_RAW, INSTAGRAM_VITRINE))} | collabs_ach={len(_filtrar_collabs_seguros(IG_ACHADOS_COLLABORATORS_RAW, INSTAGRAM_VITRINE))}",
-        "HEALTH_EST",
+        "zoom_calmo",
+        '''            if idx == 0:
+                z_expr = f"1.08+0.36*{ease_expr}"
+                sway_expr = "sin(on/36)*(iw*0.005)"
+            elif idx % 2 == 0:
+                z_expr = f"1.34+0.16*{ease_expr}"
+                sway_expr = "sin(on/42)*(iw*0.004)"
+            else:
+                z_expr = f"1.50-0.16*{ease_expr}"
+                sway_expr = "cos(on/46)*(iw*0.004)"''',
+        '''            if idx == 0:
+                z_expr = f"1.02+0.05*{ease_expr}"
+                sway_expr = "sin(on/48)*(iw*0.002)"
+            elif idx % 2 == 0:
+                z_expr = f"1.04+0.04*{ease_expr}"
+                sway_expr = "sin(on/54)*(iw*0.002)"
+            else:
+                z_expr = f"1.08-0.04*{ease_expr}"
+                sway_expr = "cos(on/56)*(iw*0.002)"''',
     )
+    src = _sub(
+        src,
+        "editar_call_leg",
+        '''        video_final, legendas, meta_ia, status_e = _aplicar_legendas_em_corte(
+            video_corte,
+            prefixo_tmp,
+            avisar_progresso=avisar_progresso,
+            titulo_override=titulo_override,
+        )''',
+        '''        video_final, legendas, meta_ia, status_e = _aplicar_legendas_em_corte(
+            video_corte,
+            prefixo_tmp,
+            avisar_progresso=avisar_progresso,
+            titulo_override=titulo_override,
+            aurelio=aurelio,
+        )''',
+    )
+
+    # 10. Credito CC-BY 4.0 automatico na descricao final (YT/IG/FB/Copiar)
+    src = _sub(
+        src,
+        "desc_ccby",
+        '''    corpo = desc_ia or cap or "Dom Oliver | Estoicismo — disciplina, clareza e autocontrole."
+    rodape = f"{tags_txt} {ESTOICO_MENTIONS}".strip() if ESTOICO_MENTIONS else tags_txt
+    return f"{titulo}\\n\\n{corpo}\\n\\n{rodape}".strip()''',
+        '''    corpo = desc_ia or cap or "Dom Oliver | Estoicismo — disciplina, clareza e autocontrole."
+    cred = (job.get("trilha_credito") or "").strip()
+    rodape = f"{tags_txt} {ESTOICO_MENTIONS}".strip() if ESTOICO_MENTIONS else tags_txt
+    if cred:
+        return f"{titulo}\\n\\n{corpo}\\n\\n{cred}\\n\\n{rodape}".strip()
+    return f"{titulo}\\n\\n{corpo}\\n\\n{rodape}".strip()''',
+    )
+
+    # 11. Previa de revisao + painel publicacao com trilha/punch-in/capa/comentario
+    src = _sub(
+        src,
+        "previa_revisao_v15_2",
+        '''    botoes = montar_botoes_estoico_revisao(job_id)
+
+    aviso_leg = ""
+    if num_legendas == 0:
+        mot_l = f" ({diag_leg})" if diag_leg else ""
+        aviso_leg = (
+            f"\\n⚠️ <b>Sem legenda agora{_esc(mot_l)}</b> — toque em <b>✏️ Sugerir Mudança</b> e mande "
+            "<code>refazer legenda</code> (não perde os cortes!).\\n"
+        )
+
+    cap_prev = (
+        f"🏛️ <b>Revisão — Dom Oliver | Estoicismo</b>\\n"
+        f"📌 Título: <b>{_esc(titulo_sug)}</b>\\n"
+        f"🎛️ Estilo: <code>{_esc(status_e)}</code> (sharp={ESTOICO_SHARP:.2f}) | {num_legendas} legendas | {tam_mb:.1f} MB | {elapsed_s}s\\n"
+        f"🏷️ Tags: <code>{_esc(' '.join('#' + h for h in hashtags[:6]))}</code>"
+        f"{aviso_leg}\\n"
+        "<i>1) Baixe/assista · 2) Se quiser ajustar, toque em <b>Sugerir Mudança</b> · "
+        "3) Só depois toque em <b>Aprovar Vídeo</b> para publicar.</i>"
+    )''',
+        '''    com_fix = (job_data.get("comentario_fixado") or "").strip()
+    botoes = montar_botoes_estoico_revisao(job_id, comentario_fixado=com_fix)
+
+    aviso_leg = ""
+    if num_legendas == 0:
+        mot_l = f" ({diag_leg})" if diag_leg else ""
+        aviso_leg = (
+            f"\\n⚠️ <b>Sem legenda agora{_esc(mot_l)}</b> — toque em <b>✏️ Sugerir Mudança</b> e mande "
+            "<code>refazer legenda</code> (não perde os cortes!).\\n"
+        )
+
+    extra_lines = []
+    if job_data.get("trilha_info"):
+        extra_lines.append(f"🎵 Trilha: <code>{_esc(job_data['trilha_info'])}</code>")
+    if job_data.get("trilha_credito"):
+        extra_lines.append("©️ Crédito CC-BY 4.0 já incluído na legenda de publicação.")
+    if job_data.get("capa_texto"):
+        extra_lines.append(f"🖼️ Capa: <code>{_esc(job_data['capa_texto'][:60])}</code>")
+    if com_fix:
+        extra_lines.append(f"💬 Comentário fixado: <i>{_esc(com_fix[:120])}</i>")
+    bloco_extra = ("\\n" + "\\n".join(extra_lines)) if extra_lines else ""
+
+    cap_prev = (
+        f"🏛️ <b>Revisão — Dom Oliver | Estoicismo</b>\\n"
+        f"📌 Título: <b>{_esc(titulo_sug)}</b>\\n"
+        f"🎛️ Estilo: <code>{_esc(status_e)}</code> | {num_legendas} legendas | {tam_mb:.1f} MB | {elapsed_s}s\\n"
+        f"🏷️ Tags: <code>{_esc(' '.join('#' + h for h in hashtags[:6]))}</code>"
+        f"{bloco_extra}"
+        f"{aviso_leg}\\n"
+        "<i>1) Baixe/assista · 2) Se quiser ajustar, toque em <b>Sugerir Mudança</b> · "
+        "3) Só depois toque em <b>Aprovar Vídeo</b> para publicar.</i>"
+    )''',
+    )
+
+    # 12. Pipeline repassa aurelio e salva metadados de trilha/capa/comentario
+    src = _sub(
+        src,
+        "pipeline_sig",
+        'def _executar_pipeline_estoico(caminho_in, prefixo, job_id, legenda_orig="", origem="telegram"):',
+        'def _executar_pipeline_estoico(caminho_in, prefixo, job_id, legenda_orig="", origem="telegram", aurelio=None):',
+    )
+    src = _sub(
+        src,
+        "pipeline_call",
+        '''        caminho_out, caminho_corte, legendas, meta_ia, status_e = editar_video_estoico(
+            caminho_in, prefixo, avisar_progresso=True, manter_corte=True, titulo_override=legenda_orig
+        )''',
+        '''        caminho_out, caminho_corte, legendas, meta_ia, status_e = editar_video_estoico(
+            caminho_in, prefixo, avisar_progresso=True, manter_corte=True, titulo_override=legenda_orig, aurelio=aurelio
+        )''',
+    )
+    src = _sub(
+        src,
+        "pipeline_job",
+        '''            "titulo_manual": bool(legenda_orig.strip()),
+            "descricao_ia": meta_ia.get("descricao", ""),
+            "hashtags": hashtags,''',
+        '''            "titulo_manual": bool(legenda_orig.strip()),
+            "descricao_ia": meta_ia.get("descricao", ""),
+            "capa_texto": meta_ia.get("capa_texto", ""),
+            "comentario_fixado": meta_ia.get("comentario_fixado", ""),
+            "trilha_info": meta_ia.get("trilha_info", ""),
+            "trilha_titulo": meta_ia.get("trilha_titulo", ""),
+            "trilha_artista": meta_ia.get("trilha_artista", ""),
+            "trilha_clima": meta_ia.get("trilha_clima", ""),
+            "trilha_credito": meta_ia.get("trilha_credito", ""),
+            "punch_in_t": meta_ia.get("punch_in_t", 0.0),
+            "aurelio": aurelio or {},
+            "hashtags": hashtags,''',
+    )
+
+    # 13. Web upload worker repassa aurelio
+    src = _sub(
+        src,
+        "web_worker",
+        '''def processar_video_estoico_web(caminho_in, prefixo, job_id, legenda_orig="", tam_bytes=0):
+    tam_mb = tam_bytes / (1024 * 1024) if tam_bytes else 0.0
+    enviar_mensagem_privada(
+        f"🏛️ <b>Dom Oliver | Estoicismo — Upload Web ({tam_mb:.1f} MB)</b>\\n"
+        "Recebi seu vídeo original! Vou te avisando cada etapa (<b>[1/4] → [4/4]</b>)."
+    )
+    _executar_pipeline_estoico(
+        caminho_in,
+        prefixo,
+        job_id,
+        legenda_orig=legenda_orig,
+        origem=f"upload_web({tam_mb:.1f}MB)",
+    )''',
+        '''def processar_video_estoico_web(caminho_in, prefixo, job_id, legenda_orig="", tam_bytes=0, aurelio=None):
+    tam_mb = tam_bytes / (1024 * 1024) if tam_bytes else 0.0
+    enviar_mensagem_privada(
+        f"🏛️ <b>Dom Oliver | Estoicismo — Upload Web ({tam_mb:.1f} MB)</b>\\n"
+        "Recebi seu vídeo original! Vou te avisando cada etapa (<b>[1/4] → [4/4]</b>)."
+    )
+    _executar_pipeline_estoico(
+        caminho_in,
+        prefixo,
+        job_id,
+        legenda_orig=legenda_orig,
+        origem=f"upload_web({tam_mb:.1f}MB)",
+        aurelio=aurelio,
+    )''',
+    )
+
+    # 14. Telegram caption tambem aceita JSON do Aurelio
+    src = _sub(
+        src,
+        "tg_aurelio",
+        '    _executar_pipeline_estoico(caminho_in, prefixo, job_id, legenda_orig=legenda_orig, origem="telegram")',
+        '''    au_tg = _extrair_aurelio_json(legenda_orig) if "{" in legenda_orig else {}
+    tit_tg = au_tg.get("gancho_topo", "") if au_tg else legenda_orig
+    _executar_pipeline_estoico(caminho_in, prefixo, job_id, legenda_orig=tit_tg, origem="telegram", aurelio=au_tg)''',
+    )
+
+    # 15. Painel publicacao + botoes passam comentario_fixado
+    src = _sub(
+        src,
+        "painel_pub_btn",
+        '    enviar_mensagem_privada(msg, reply_markup=montar_botoes_estoico_publicar(job_id, desc))',
+        '    enviar_mensagem_privada(msg, reply_markup=montar_botoes_estoico_publicar(job_id, desc, job.get("comentario_fixado", "")))',
+    )
+    src = _sub(
+        src,
+        "rev_btn_est",
+        '''        enviar_mensagem_privada(
+            "↩️ Voltamos para a <b>Revisão</b>. Baixe/assista ou sugira mudanças antes de aprovar.",
+            reply_markup=montar_botoes_estoico_revisao(job_id),
+        )''',
+        '''        enviar_mensagem_privada(
+            "↩️ Voltamos para a <b>Revisão</b>. Baixe/assista ou sugira mudanças antes de aprovar.",
+            reply_markup=montar_botoes_estoico_revisao(job_id, job.get("comentario_fixado", "")),
+        )''',
+    )
+    src = _sub(
+        src,
+        "reproc_leg",
+        '''            novo_final, legendas, meta_ia, status_e = _aplicar_legendas_em_corte(
+                corte_path, prefixo, avisar_progresso=True, titulo_override=tit_ov
+            )''',
+        '''            novo_final, legendas, meta_ia, status_e = _aplicar_legendas_em_corte(
+                corte_path, prefixo, avisar_progresso=True, titulo_override=tit_ov, aurelio=job.get("aurelio") or {}
+            )''',
+    )
+
+    # 16. /health mostra status completo v15.2
+    src = _sub(
+        src,
+        "health_v15_2",
+        '        f"Legenda Motor: {_status_legenda_motor()} | topo=continuo | karaoke=ativo",',
+        '        f"Legenda Motor: {_status_legenda_motor()} | topo=continuo(hook={ESTOICO_HOOK_S:.1f}s) | ouro=seletivo | punch_in=groq_sync | trilhas={len(CATALOGO_TRILHAS)}_ccby4+4_lavfi | clima_default={ESTOICO_CLIMA_DEFAULT} | preview_tg=480p | aurelio_json=ativo",',
+    )
+
+    # 17. /upload HTML + textarea opcional "3) JSON do Aurelio" (enviado via base64url ?a=)
+    src = _sub(
+        src,
+        "upload_css",
+        "input[type=file],input[type=text]{width:100%;box-sizing:border-box;padding:12px;border-radius:10px;",
+        "input[type=file],input[type=text],textarea{width:100%;box-sizing:border-box;padding:12px;border-radius:10px;",
+    )
+    src = _sub(
+        src,
+        "upload_textarea",
+        '''                "<input type='text' id='t' maxlength='90' placeholder='Ex.: Disciplina vence motivação'>"
+                "<button id='btn' onclick='subir()'>Enviar para Edição Turbo Estúdio</button>"''',
+        '''                "<input type='text' id='t' maxlength='90' placeholder='Ex.: Disciplina vence motivação'>"
+                "<label>3) JSON do Aurélio (opcional — musica, clima_audio, palavras_douradas, capa_texto...)</label>"
+                "<textarea id='a' rows='4' placeholder='{&quot;clima_audio&quot;:&quot;foco_disciplina&quot;,&quot;musica&quot;:&quot;Juggernaut&quot;,&quot;palavras_douradas&quot;:[&quot;disciplina&quot;]}'></textarea>"
+                "<button id='btn' onclick='subir()'>Enviar para Edição Turbo Estúdio</button>"''',
+    )
+    src = _sub(
+        src,
+        "upload_js",
+        '''                "x.open('POST','/upload?k='+encodeURIComponent(k)+'&t='+encodeURIComponent(t),true);"''',
+        '''                "var araw=document.getElementById('a').value.trim(),ab64='';"
+                "if(araw){try{ab64=btoa(unescape(encodeURIComponent(araw))).split('+').join('-').split('/').join('_').replace(/=+$/,'');}catch(e){}}"
+                "x.open('POST','/upload?k='+encodeURIComponent(k)+'&t='+encodeURIComponent(t)+(ab64?'&a='+ab64:''),true);"''',
+    )
+    src = _sub(
+        src,
+        "upload_post",
+        '''        legenda_orig = (qs.get("t") or [""])[0].strip()[:120]''',
+        '''        legenda_orig = (qs.get("t") or [""])[0].strip()[:120]
+        aurelio_post = {}
+        ab64_in = (qs.get("a") or [""])[0].strip()
+        if ab64_in:
+            try:
+                import base64 as _b64
+                pad_b = "=" * ((4 - len(ab64_in) % 4) % 4)
+                raw_a = _b64.urlsafe_b64decode((ab64_in + pad_b).encode("ascii")).decode("utf-8", errors="ignore")
+                aurelio_post = _extrair_aurelio_json(raw_a)
+            except Exception:
+                aurelio_post = {}''',
+    )
+    src = _sub(
+        src,
+        "upload_thread",
+        "            args=(caminho_in, prefixo, job_id, legenda_orig, recebido),",
+        "            args=(caminho_in, prefixo, job_id, legenda_orig, recebido, aurelio_post),",
+    )
+
     return src
 
 
-def _preparar_e_executar():
-    precisa_gerar = True
-    if os.path.exists(OUT_PATH):
-        try:
-            with open(OUT_PATH, "r", encoding="utf-8") as f:
-                if 'VERSAO = "2026-12-22-v15.0"' in f.read(8000):
-                    precisa_gerar = False
-        except Exception:
-            precisa_gerar = True
-
-    if precisa_gerar:
-        print("[v15.0 boot] Baixando base f8d6d0e e aplicando v15.0...", flush=True)
-        base_src = _baixar_base()
-        v15_src = _construir_v15(base_src)
-        with open(OUT_PATH, "w", encoding="utf-8") as f:
-            f.write(v15_src)
-        chk = subprocess.run(
-            [sys.executable, "-W", "error::SyntaxWarning", "-m", "py_compile", OUT_PATH],
-            capture_output=True,
-            text=True,
-        )
-        if chk.returncode != 0:
-            raise RuntimeError(f"Erro py_compile v15.0: {chk.stderr}")
-        print(
-            f"[v15.0 boot] OK! {len(v15_src.splitlines())} linhas, {len(v15_src.encode('utf-8'))} bytes — iniciando...",
-            flush=True,
-        )
-
+def _main():
+    base_src = _baixar_e_validar_base()
+    final_src = _aplicar_patches_v15_2(base_src)
+    with open(OUT_V15_2, "w", encoding="utf-8") as f:
+        f.write(final_src)
+    n_lin = final_src.count("\n") + 1
+    print(f"[v15.2 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes (16 trilhas CC-BY 4.0 embutidas)")
     if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
-        print("[v15.0 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.", flush=True)
+        print("[v15.2 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
         return
-
-    runpy.run_path(OUT_PATH, run_name="__main__")
+    ns = {"__name__": "__main__", "__file__": OUT_V15_2}
+    exec(compile(final_src, OUT_V15_2, "exec"), ns)
 
 
 if __name__ == "__main__":
-    _preparar_e_executar()
+    _main()
