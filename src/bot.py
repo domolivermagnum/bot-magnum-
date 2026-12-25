@@ -1,28 +1,28 @@
 # ==============================================================================
-# BOT MAGNUM — LAUNCHER 2026-12-24-v15.5 (encadeado na base imutavel 5f5fd8b)
+# BOT MAGNUM — LAUNCHER 2026-12-25-v15.6 (encadeado na base imutavel 19b6443)
 # ==============================================================================
-# Ajuste fino cirurgico sobre v15.4 (audio -14 LUFS / -27 dB 100% INTACTO!):
-#   1) leg_y=785 + punch-in y_crop=110: tira a legenda de cima da barba/queixo
-#      (caixa ~y=821-959, ainda ~125px acima da v15.2) e evita boca descer no zoom
-#   2) abertura_seca real: amplia checagem para a0 < 0.65 (pega fallback -28dB!)
-#      cortando silencio inicial (-91dB/-41dB) ate ~0.10s antes da fala real
-#   3) gemini_404_fix: remove gemini-2.5-flash (HTTP 404) das filas override
-#   4) achados_safezone: todo o Short Achados Magnum (header, #publicidade CONAR,
-#      titulo, foto, preco e legenda) agora vive em y=158..834 e x=84..604
-#   5) /health limpo: remove rotulos antigos (topo=continuo / progbar=True)
+# Mudanca cirurgica sobre v15.5 (video/audio -14 LUFS / -27 dB 100% INTACTOS!):
+#   1) Kits 1-Toque (Copiar + Abrir App) para TODAS as 5 redes:
+#      YouTube · Instagram (@dom_oliver_7) · Facebook Page · TikTok (@dom.oliver7) · Canal WhatsApp
+#      em Estoicismo (est_kit_*) e Achados Magnum (ach_kit_*)
+#   2) Limite exato por rede preservando #publicidade, credito CC-BY 4.0 e @/tags
+#   3) Bloco <code> puro (1 toque copia inteiro no Android) + botao copy_text (<= 250 chars)
+#   4) Filtro duplo anti-contas-isoladas (dom.oliver_7, adrianomotosdeoli8, adrianomotosdeoliveira)
+#   5) Botoes de API mantidos abaixo como opcionais (sem quebrar nada existente)
 # ==============================================================================
 import hashlib
 import os
 import urllib.request
 
-BASE_COMMIT = "5f5fd8b"
+BASE_COMMIT = "19b6443"
 BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE_COMMIT}/src/bot.py"
-BASE_SHA256 = "663565efbee439ea0486e3d704dd556189f890e63a090b5b9ea2636a429caa18"
-CACHE_BASE = "/tmp/_magnum_v15_4_base.py"
+BASE_SHA256 = "196ddd9702fdf29b312019e5dc2a5300897dd8818d3f24b01cb4331a24b53abd"
+CACHE_BASE = "/tmp/_magnum_v15_5_base.py"
 OUT_V15_5 = "/tmp/bot_magnum_v15_5.py"
+OUT_V15_6 = "/tmp/bot_magnum_v15_6.py"
 
 
-def _baixar_e_validar_base():
+def _baixar_e_executar_base_build():
     raw = b""
     if os.path.exists(CACHE_BASE):
         with open(CACHE_BASE, "rb") as f:
@@ -30,203 +30,415 @@ def _baixar_e_validar_base():
         if hashlib.sha256(cand).hexdigest() == BASE_SHA256:
             raw = cand
     if not raw:
-        req = urllib.request.Request(BASE_URL, headers={"User-Agent": "bot-magnum-v15.5"})
-        with urllib.request.urlopen(req, timeout=30) as r:
-            raw = r.read()
-        got = hashlib.sha256(raw).hexdigest()
-        if got != BASE_SHA256:
-            raise RuntimeError(f"SHA256 inesperado da base v15.4: {got}")
+        with urllib.request.urlopen(BASE_URL, timeout=30) as resp:
+            raw = resp.read()
+        digest = hashlib.sha256(raw).hexdigest()
+        if digest != BASE_SHA256:
+            raise RuntimeError(f"SHA256 invalido para base {BASE_COMMIT}: {digest}")
         with open(CACHE_BASE, "wb") as f:
             f.write(raw)
-    # ATENCAO: __name__ == "__main__" obrigatorio para gerar /tmp/bot_magnum_v15_4.py em container limpo!
-    env_old = os.environ.get("MAGNUM_ONLY_BUILD")
+    prev = os.environ.get("MAGNUM_ONLY_BUILD")
     os.environ["MAGNUM_ONLY_BUILD"] = "1"
     try:
         ns = {"__name__": "__main__", "__file__": CACHE_BASE}
         exec(compile(raw.decode("utf-8"), CACHE_BASE, "exec"), ns)
     finally:
-        if env_old is None:
+        if prev is None:
             os.environ.pop("MAGNUM_ONLY_BUILD", None)
         else:
-            os.environ["MAGNUM_ONLY_BUILD"] = env_old
-    v15_4_path = "/tmp/bot_magnum_v15_4.py"
-    if not os.path.exists(v15_4_path):
-        raise RuntimeError("Base v15.4 nao gerou /tmp/bot_magnum_v15_4.py")
-    with open(v15_4_path, "r", encoding="utf-8") as f:
+            os.environ["MAGNUM_ONLY_BUILD"] = prev
+    with open(OUT_V15_5, "r", encoding="utf-8") as f:
         return f.read()
 
 
-def _sub(code, tag, old, new):
-    cnt = code.count(old)
-    if cnt != 1:
-        raise RuntimeError(f"Patch [{tag}] esperava 1 ocorrencia, achou {cnt}")
-    return code.replace(old, new, 1)
+def _trocar(src, nome, antigo, novo):
+    qtd = src.count(antigo)
+    if qtd != 1:
+        raise RuntimeError(f"Patch {nome}: esperado 1 ocorrencia, achei {qtd}")
+    return src.replace(antigo, novo, 1)
 
 
-def _sub_all(code, tag, old, new, esperado):
-    cnt = code.count(old)
-    if cnt != esperado:
-        raise RuntimeError(f"Patch [{tag}] esperava {esperado} ocorrencias, achou {cnt}")
-    return code.replace(old, new)
+KIT_HELPERS = r'''
+FACEBOOK_ESTOICO_URL = "https://www.facebook.com/share/1E8MDm4Rz7/"
+YOUTUBE_STUDIO_URL = "https://studio.youtube.com/"
+INSTAGRAM_PERFIL_URL = "https://www.instagram.com/dom_oliver_7/"
+TIKTOK_PERFIL_URL = "https://www.tiktok.com/@dom.oliver7"
+TELEGRAM_ACHADOS_URL = "https://t.me/achadosmagnum"
 
 
-def _sub_span(code, tag, start_m, end_m, new):
-    if code.count(start_m) != 1:
-        raise RuntimeError(f"Patch [{tag}] start_m={code.count(start_m)}")
-    i = code.index(start_m)
-    j = code.find(end_m, i + len(start_m))
-    if j == -1:
-        raise RuntimeError(f"Patch [{tag}] end_m ausente")
-    return code[:i] + new + code[j + len(end_m):]
+def _limpar_contas_isoladas_texto(txt):
+    out = str(txt or "")
+    for blocked in CONTAS_ISOLADAS:
+        out = re.sub(r"@?" + re.escape(blocked) + r"\b", "", out, flags=re.IGNORECASE)
+    out = re.sub(r"[ \t]{2,}", " ", out)
+    out = re.sub(r"\n{3,}", "\n\n", out)
+    return out.strip()
 
 
-def _aplicar_patches_v15_5(src):
-    # 1. Versao
-    src = _sub(src, "versao", 'VERSAO = "2026-12-24-v15.4"', 'VERSAO = "2026-12-24-v15.5"')
+def _copy_seguro(txt, fallback="Dom Oliver"):
+    s = _limpar_contas_isoladas_texto(txt).replace("\r", "").strip()
+    if not s:
+        s = fallback
+    if len(s) > 250:
+        corte = s[:247].rsplit(" ", 1)[0].strip()
+        s = (corte if corte else s[:247]).rstrip(".,;:-") + "..."
+    return s[:250]
 
-    # 2. Legenda abaixo da barba/queixo (y=785 -> box ~821-959) + punch-in sobe o rosto (y_crop=110)
-    src = _sub(
+
+def _montar_limite_preservando_rodape(cabecalho, corpo, rodape, limite):
+    cab = (cabecalho or "").strip()
+    cor = (corpo or "").strip()
+    rod = (rodape or "").strip()
+    fixos = [p for p in (cab, rod) if p]
+    tam_fixo = sum(len(p) for p in fixos) + (2 * len(fixos) if cor else max(0, 2 * (len(fixos) - 1)))
+    disp = max(0, limite - tam_fixo)
+    if cor and len(cor) > disp:
+        if disp >= 10:
+            corte = cor[:disp - 3].rsplit(" ", 1)[0].strip()
+            cor = (corte if corte else cor[:disp - 3]).rstrip(".,;:-") + "..."
+        else:
+            cor = ""
+    return "\n\n".join(p for p in (cab, cor, rod) if p).strip()[:limite]
+
+
+def _tags_estoico_txt(job, limite=180):
+    hashtags = job.get("hashtags") or ["shorts", "estoicismo", "disciplina", "domoliver"]
+    itens = []
+    for t in hashtags:
+        limpo = re.sub(r"[^A-Za-z0-9À-ÿ]", "", str(t or "")).lower()
+        if limpo and f"#{limpo}" not in itens:
+            itens.append(f"#{limpo}")
+    return (" ".join(itens)[:limite].strip()) or "#shorts #estoicismo #disciplina #domoliver"
+
+
+def _tags_achados_txt(job):
+    hashtags = job.get("hashtags") or ["publicidade", "achadosmagnum", "ofertas", "shorts"]
+    itens = ["#publicidade"]
+    for t in hashtags:
+        limpo = re.sub(r"[^A-Za-z0-9À-ÿ]", "", str(t or "")).lower()
+        if limpo and f"#{limpo}" not in itens:
+            itens.append(f"#{limpo}")
+    return " ".join(itens)[:180].strip()
+
+
+def _montar_kit_rede(job, rede, canal="estoico"):
+    titulo_raw = _limpar_contas_isoladas_texto(
+        job.get("titulo") or ("Oferta Achados Magnum" if canal == "achados" else "Reflexão Estoica — Dom Oliver")
+    )
+    if canal == "achados":
+        oferta = job.get("oferta") or {}
+        corpo_ach = _limpar_contas_isoladas_texto((job.get("descricao_ia") or "").strip())
+        tags = _tags_achados_txt(job)
+        mencoes = _limpar_contas_isoladas_texto(ACHADOS_MENTIONS)
+        rodape_ach = f"{tags} {mencoes}".strip()
+        link_of = str(oferta.get("link") or "").strip()
+        preco_of = str(oferta.get("preco_fmt") or "").strip()
+        if link_of and link_of not in rodape_ach and rede in ("yt", "wa"):
+            rodape_ach = f"Link: {link_of}\n\n{rodape_ach}"
+        titulo_yt = titulo_raw[:88].strip()
+        if "#shorts" not in titulo_yt.lower():
+            titulo_yt = f"{titulo_yt} #shorts"
+        titulo_yt = titulo_yt[:98].strip()
+        if rede == "yt":
+            return ("▶️ YouTube Shorts (Achados Magnum)", YOUTUBE_STUDIO_URL, {
+                "titulo": titulo_yt,
+                "texto": _montar_limite_preservando_rodape(titulo_yt, corpo_ach, rodape_ach, 3400),
+                "copy_label": "📋 Copiar Título",
+                "copy_val": _copy_seguro(titulo_yt, "Achados Magnum #shorts"),
+                "dica": "No YouTube Studio: toque em +, escolha o vídeo, cole o Título em cima e a Descrição embaixo.",
+            })
+        if rede == "ig":
+            return ("📸 Instagram Reels (@dom_oliver_7)", INSTAGRAM_PERFIL_URL, {
+                "titulo": "",
+                "texto": _montar_limite_preservando_rodape(titulo_raw, corpo_ach, rodape_ach, 2150),
+                "copy_label": "📋 Copiar @ e Tags",
+                "copy_val": _copy_seguro(f"{tags} {mencoes}".strip(), "#publicidade #achadosmagnum"),
+                "dica": "No IG: ative Compartilhar no Facebook para postar nos dois juntos. Nunca marque contas isoladas.",
+            })
+        if rede == "fb":
+            return ("📘 Facebook (Página Estoicismo)", FACEBOOK_ESTOICO_URL, {
+                "titulo": "",
+                "texto": _montar_limite_preservando_rodape(titulo_raw, corpo_ach, rodape_ach, 1950),
+                "copy_label": "📋 Copiar @ e Tags",
+                "copy_val": _copy_seguro(f"{tags} {mencoes}".strip(), "#publicidade #achadosmagnum"),
+                "dica": "Na Página: escolha o vídeo, cole o texto acima e publique.",
+            })
+        if rede == "tt":
+            curto = f"{titulo_raw[:95]} {tags} {mencoes}".strip()
+            return ("🎵 TikTok (@dom.oliver7)", TIKTOK_PERFIL_URL, {
+                "titulo": "",
+                "texto": curto[:1950].strip(),
+                "copy_label": "📋 Copiar TikTok",
+                "copy_val": _copy_seguro(curto, "Achados Magnum #publicidade"),
+                "dica": "No TikTok: toque em +, escolha o vídeo da galeria, cole e publique (sem site, sem auditoria!).",
+            })
+        partes_wa = [f"🔥 {titulo_raw}"]
+        if preco_of:
+            partes_wa.append(f"💰 {preco_of}")
+        if link_of:
+            partes_wa.append(f"👉 {link_of}")
+        partes_wa.append(f"#publicidade · Mais ofertas: {TELEGRAM_ACHADOS_URL}")
+        txt_wa = _limpar_contas_isoladas_texto("\n".join(partes_wa))[:1200]
+        return ("📣 Canal WhatsApp Magnum", CANAL_WHATSAPP_URL, {
+            "titulo": "",
+            "texto": txt_wa,
+            "copy_label": "📋 Copiar WhatsApp",
+            "copy_val": _copy_seguro(txt_wa, "Achados Magnum #publicidade"),
+            "dica": "Compartilhe o vídeo no Canal WhatsApp e cole o texto acima na legenda.",
+        })
+
+    # Canal: Estoicismo
+    tags = _tags_estoico_txt(job)
+    mencoes = _limpar_contas_isoladas_texto(ESTOICO_MENTIONS)
+    rodape_base = f"{tags} {mencoes}".strip() if mencoes else tags
+    corpo = _limpar_contas_isoladas_texto(
+        (job.get("descricao_ia") or "").strip()
+        or (job.get("caption") or "").strip()
+        or "Dom Oliver | Estoicismo — disciplina, clareza e autocontrole."
+    )
+    cred = _limpar_contas_isoladas_texto(job.get("trilha_credito") or "")
+    com_fix = _limpar_contas_isoladas_texto(job.get("comentario_fixado") or "")
+    rodape_full = f"{cred}\n\n{rodape_base}".strip() if cred else rodape_base
+
+    titulo_yt = titulo_raw[:88].strip()
+    if "#shorts" not in titulo_yt.lower():
+        titulo_yt = f"{titulo_yt} #shorts"
+    titulo_yt = titulo_yt[:98].strip()
+
+    if rede == "yt":
+        return ("▶️ YouTube Shorts (Dom Oliver | Estoicismo)", YOUTUBE_STUDIO_URL, {
+            "titulo": titulo_yt,
+            "texto": _montar_limite_preservando_rodape(titulo_raw, corpo, rodape_full, 3400),
+            "copy_label": "📋 Copiar Título",
+            "copy_val": _copy_seguro(titulo_yt, "Dom Oliver | Estoicismo #shorts"),
+            "comentario": com_fix,
+            "dica": "No YouTube Studio: toque em +, escolha o vídeo, cole o Título em cima e a Descrição embaixo.",
+        })
+    if rede == "ig":
+        return ("📸 Instagram Reels (@dom_oliver_7)", INSTAGRAM_PERFIL_URL, {
+            "titulo": "",
+            "texto": _montar_limite_preservando_rodape(titulo_raw, corpo, rodape_full, 2150),
+            "copy_label": "📋 Copiar @ e Tags",
+            "copy_val": _copy_seguro(rodape_base, "#estoicismo #domoliver"),
+            "comentario": com_fix,
+            "dica": "No IG: ative Compartilhar no Facebook para postar nos dois juntos. Nunca marque contas isoladas.",
+        })
+    if rede == "fb":
+        return ("📘 Facebook (Página Estoicismo)", FACEBOOK_ESTOICO_URL, {
+            "titulo": "",
+            "texto": _montar_limite_preservando_rodape(titulo_raw, corpo, rodape_full, 1950),
+            "copy_label": "📋 Copiar @ e Tags",
+            "copy_val": _copy_seguro(rodape_base, "#estoicismo #domoliver"),
+            "comentario": com_fix,
+            "dica": "Na Página: escolha o vídeo, cole o texto acima e publique.",
+        })
+    if rede == "tt":
+        curto_tt = f"{titulo_raw[:95]} {rodape_base}".strip()
+        txt_tt = f"{curto_tt}\n\n{cred}".strip() if cred else curto_tt
+        return ("🎵 TikTok (@dom.oliver7)", TIKTOK_PERFIL_URL, {
+            "titulo": "",
+            "texto": txt_tt[:1950].strip(),
+            "copy_label": "📋 Copiar TikTok",
+            "copy_val": _copy_seguro(curto_tt, "Dom Oliver | Estoicismo #estoicismo"),
+            "dica": "No TikTok: toque em +, escolha o vídeo, cole e publique (sem site, sem auditoria!).",
+        })
+    resumo_wa = corpo[:240].strip()
+    txt_wa = _limpar_contas_isoladas_texto(
+        f"🏛️ {titulo_raw}\n\n{resumo_wa}\n\nInstagram: {INSTAGRAM_VITRINE}"
+    )[:1200]
+    return ("📣 Canal WhatsApp Magnum", CANAL_WHATSAPP_URL, {
+        "titulo": "",
+        "texto": txt_wa,
+        "copy_label": "📋 Copiar WhatsApp",
+        "copy_val": _copy_seguro(txt_wa, "Dom Oliver | Estoicismo"),
+        "dica": "Compartilhe o vídeo no Canal WhatsApp e cole o texto acima na legenda.",
+    })
+
+
+def _enviar_kit_1toque(job_id, job, rede, canal="estoico"):
+    nome_rede, url_app, kit = _montar_kit_rede(job, rede, canal=canal)
+    if kit.get("titulo"):
+        enviar_mensagem_privada(f"<b>Título ({_esc(nome_rede)}):</b>\n<code>{_esc(kit['titulo'])}</code>")
+    enviar_mensagem_privada(f"<code>{_esc(kit['texto'][:3800])}</code>")
+
+    linhas = []
+    linha_cop = [{"text": kit["copy_label"], "copy_text": {"text": kit["copy_val"]}}]
+    if len(kit["texto"]) <= 250 and kit["copy_val"] != kit["texto"]:
+        linha_cop.append({"text": "📋 Copiar Texto", "copy_text": {"text": kit["texto"]}})
+    linhas.append(linha_cop)
+    com_txt = _limpar_contas_isoladas_texto(kit.get("comentario") or "")
+    if com_txt:
+        linhas.append([{"text": "📋 Copiar Comentário Fixado", "copy_text": {"text": _copy_seguro(com_txt)}}])
+    linha_nav = [{"text": f"↗️ Abrir {nome_rede.split(' ', 1)[1].split(' (')[0]}", "url": url_app}]
+    dl_url = _url_download_estoico(job_id)
+    if dl_url:
+        linha_nav.append({"text": "⬇️ Baixar MP4", "url": dl_url})
+    linhas.append(linha_nav)
+    voltar_cb = f"ach_apr:{job_id}" if canal == "achados" else f"est_apr:{job_id}"
+    linhas.append([{"text": "↩️ Voltar aos Kits", "callback_data": voltar_cb}])
+
+    extra_com = f"\n💬 <b>Comentário fixado:</b>\n<code>{_esc(com_txt[:300])}</code>\n" if com_txt else ""
+    enviar_mensagem_privada(
+        f"✅ <b>Kit pronto — {_esc(nome_rede)}</b>\n"
+        f"<i>Toque no bloco acima para copiar tudo inteiro no Android.</i>\n"
+        f"{extra_com}\n💡 {_esc(kit['dica'])}",
+        reply_markup={"inline_keyboard": linhas},
+    )
+'''
+
+
+def _aplicar_patches_v15_6(src):
+    src = _trocar(src, "versao", 'VERSAO = "2026-12-24-v15.5"', 'VERSAO = "2026-12-25-v15.6"')
+    src = _trocar(
         src,
-        "leg_y_785",
-        "ESTOICO_LEG_Y = 690  # Zona segura universal 2025-26 (box ~y=726-864, acima UI e abaixo da boca)",
-        "ESTOICO_LEG_Y = 785  # Sweet spot barba livre (box ~y=821-959, ~125px acima da v15.2)",
+        "kit_helpers",
+        'def montar_botoes_estoico_revisao(job_id, comentario_fixado=""):',
+        KIT_HELPERS + '\ndef montar_botoes_estoico_revisao(job_id, comentario_fixado=""):',
     )
-    src = _sub(
+    old_est_btn = '''def montar_botoes_estoico_publicar(job_id, legenda_copia, comentario_fixado=""):
+    copy_str = (legenda_copia or "Dom Oliver | Estoicismo #shorts #estoicismo")[:250].strip()
+    linhas = [
+        [{"text": "🚀 Publicar em TODAS (YT · IG · FB · TT)", "callback_data": f"est_all:{job_id}"}],
+        [{"text": "▶️ YouTube", "callback_data": f"est_yt:{job_id}"}, {"text": "📸 Instagram", "callback_data": f"est_ig:{job_id}"}],
+        [{"text": "📘 Facebook", "callback_data": f"est_fb:{job_id}"}, {"text": "🎵 TikTok (Inbox)", "callback_data": f"est_tt:{job_id}"}],
+    ]
+    linha_util = [{"text": "📋 Copiar Legenda", "copy_text": {"text": copy_str}}]
+    dl_url = _url_download_estoico(job_id)
+    if dl_url:
+        linha_util.append({"text": "⬇️ Baixar", "url": dl_url})
+    linhas.append(linha_util)
+    com_txt = (comentario_fixado or "").strip()[:250]
+    if com_txt:
+        linhas.append([{"text": "📋 Copiar Comentário", "copy_text": {"text": com_txt}}])
+    linhas.append([
+        {"text": "↩️ Revisão", "callback_data": f"est_rev:{job_id}"},
+        {"text": "🗑️ Descartar", "callback_data": f"est_del:{job_id}"},
+    ])
+    return {"inline_keyboard": linhas}'''
+    new_est_btn = '''def montar_botoes_estoico_publicar(job_id, legenda_copia, comentario_fixado=""):
+    copy_str = _copy_seguro(legenda_copia, "Dom Oliver | Estoicismo #shorts #estoicismo")
+    dl_url = _url_download_estoico(job_id)
+    linhas = [
+        [{"text": "▶️ Kit YouTube", "callback_data": f"est_kit_yt:{job_id}"}, {"text": "📸 Kit Instagram", "callback_data": f"est_kit_ig:{job_id}"}],
+        [{"text": "📘 Kit Facebook", "callback_data": f"est_kit_fb:{job_id}"}, {"text": "🎵 Kit TikTok", "callback_data": f"est_kit_tt:{job_id}"}],
+    ]
+    linha_wa = [{"text": "📣 Kit WhatsApp", "callback_data": f"est_kit_wa:{job_id}"}]
+    if dl_url:
+        linha_wa.append({"text": "⬇️ Baixar MP4", "url": dl_url})
+    linhas.append(linha_wa)
+    linhas.append([{"text": "📋 Copiar Resumo", "copy_text": {"text": copy_str}}])
+    com_txt = _limpar_contas_isoladas_texto(comentario_fixado or "")
+    if com_txt:
+        linhas.append([{"text": "📋 Copiar Comentário", "copy_text": {"text": _copy_seguro(com_txt)}}])
+    linhas.append([
+        {"text": "⚙️ API YT", "callback_data": f"est_yt:{job_id}"},
+        {"text": "IG", "callback_data": f"est_ig:{job_id}"},
+        {"text": "FB", "callback_data": f"est_fb:{job_id}"},
+        {"text": "TT", "callback_data": f"est_tt:{job_id}"},
+    ])
+    linhas.append([
+        {"text": "↩️ Revisão", "callback_data": f"est_rev:{job_id}"},
+        {"text": "🗑️ Descartar", "callback_data": f"est_del:{job_id}"},
+    ])
+    return {"inline_keyboard": linhas}'''
+    src = _trocar(src, "btn_estoico_pub", old_est_btn, new_est_btn)
+
+    old_ach_btn = '''def montar_botoes_achados_publicar(job_id, legenda_copia):
+    copy_str = (legenda_copia or "Achados Magnum #publicidade #ofertas #shorts")[:250].strip()
+    linhas = [
+        [{"text": "🚀 Publicar em TODAS (YT · IG · FB · TT)", "callback_data": f"ach_all:{job_id}"}],
+        [
+            {"text": "▶️ YouTube", "callback_data": f"ach_yt:{job_id}"},
+            {"text": "📸 Instagram", "callback_data": f"ach_ig:{job_id}"},
+        ],
+        [
+            {"text": "📘 Facebook", "callback_data": f"ach_fb:{job_id}"},
+            {"text": "🎵 TikTok (Inbox)", "callback_data": f"ach_tt:{job_id}"},
+        ],
+    ]
+    linha_util = [{"text": "📋 Copiar", "copy_text": {"text": copy_str}}]
+    dl_url = _url_download_estoico(job_id)
+    if dl_url:
+        linha_util.append({"text": "⬇️ Baixar", "url": dl_url})
+    linhas.append(linha_util)
+    linhas.append([
+        {"text": "↩️ Revisão", "callback_data": f"ach_rev:{job_id}"},
+        {"text": "🗑️ Descartar", "callback_data": f"ach_del:{job_id}"},
+    ])
+    return {"inline_keyboard": linhas}'''
+    new_ach_btn = '''def montar_botoes_achados_publicar(job_id, legenda_copia):
+    copy_str = _copy_seguro(legenda_copia, "Achados Magnum #publicidade #ofertas #shorts")
+    dl_url = _url_download_estoico(job_id)
+    linhas = [
+        [{"text": "▶️ Kit YouTube", "callback_data": f"ach_kit_yt:{job_id}"}, {"text": "📸 Kit Instagram", "callback_data": f"ach_kit_ig:{job_id}"}],
+        [{"text": "📘 Kit Facebook", "callback_data": f"ach_kit_fb:{job_id}"}, {"text": "🎵 Kit TikTok", "callback_data": f"ach_kit_tt:{job_id}"}],
+    ]
+    linha_wa = [{"text": "📣 Kit WhatsApp", "callback_data": f"ach_kit_wa:{job_id}"}]
+    if dl_url:
+        linha_wa.append({"text": "⬇️ Baixar MP4", "url": dl_url})
+    linhas.append(linha_wa)
+    linhas.append([{"text": "📋 Copiar Resumo", "copy_text": {"text": copy_str}}])
+    linhas.append([
+        {"text": "⚙️ API YT", "callback_data": f"ach_yt:{job_id}"},
+        {"text": "IG", "callback_data": f"ach_ig:{job_id}"},
+        {"text": "FB", "callback_data": f"ach_fb:{job_id}"},
+        {"text": "TT", "callback_data": f"ach_tt:{job_id}"},
+    ])
+    linhas.append([
+        {"text": "↩️ Revisão", "callback_data": f"ach_rev:{job_id}"},
+        {"text": "🗑️ Descartar", "callback_data": f"ach_del:{job_id}"},
+    ])
+    return {"inline_keyboard": linhas}'''
+    src = _trocar(src, "btn_achados_pub", old_ach_btn, new_ach_btn)
+
+    src = _trocar(
         src,
-        "punch_in_ycrop",
-        'f"[vb1]scale=806:1434:flags=fast_bilinear,crop=720:1280:43:64[vbz];"',
-        'f"[vb1]scale=806:1434:flags=fast_bilinear,crop=720:1280:43:110[vbz];"',
+        "painel_achados_txt",
+        '"<i>Escolha 1 rede ou toque em Publicar em TODAS.</i>"',
+        '"<i>Toque no Kit da rede para copiar o texto no limite certo e abrir o app.</i>"',
     )
-
-    # 3. abertura_seca real: pega tambem fallback -28dB (quando a0 vem em 0.47s!)
-    src = _sub(
+    src = _trocar(
         src,
-        "abertura_seca_v15_5",
-        '''            if a0 < 0.12 and duracao_total > 4.0:
-                segs_ini = _rodar_silencedetect(caminho_video, min(duracao_total, 4.0), "-30dB", 0.20, 0.06)
-                if segs_ini and 0.18 <= segs_ini[0][0] <= 1.20 and (b0 - segs_ini[0][0]) > 1.2:
-                    a0 = round(max(0.0, segs_ini[0][0] - 0.04), 2)
-                    ajustou_ini = True''',
-        '''            if a0 < 0.65 and duracao_total > 4.0:
-                segs_ini = _rodar_silencedetect(caminho_video, min(duracao_total, 4.0), "-30dB", 0.20, 0.06)
-                if segs_ini and max(0.18, a0 + 0.08) <= segs_ini[0][0] <= 1.80 and (b0 - segs_ini[0][0]) > 1.2:
-                    a0 = round(max(0.0, segs_ini[0][0] - 0.04), 2)
-                    ajustou_ini = True''',
+        "painel_estoico_txt",
+        '"<i>Agora escolha 1 rede ou toque em Publicar em TODAS.</i>"',
+        '"<i>Toque no Kit da rede para copiar o texto no limite certo e abrir o app.</i>"',
     )
-
-    # 4. Fim do gemini-2.5-flash HTTP 404 (vai direto nos modelos ativos)
-    src = _sub_all(
-        src,
-        "gem_404_meta",
-        'modelos_override=["gemini-2.5-flash", "gemini-4-hydrogen", "gemini-3.5-flash-lite"]',
-        'modelos_override=["gemini-4-hydrogen", "gemini-3.5-flash-lite"]',
-        2,
-    )
-    src = _sub_all(
-        src,
-        "gem_404_other",
-        'modelos_override=["gemini-4-hydrogen", "gemini-2.5-flash"]',
-        'modelos_override=["gemini-4-hydrogen", "gemini-3.5-flash-lite"]',
-        2,
-    )
-
-    # 5. Achados Magnum na zona segura universal (y=158..834, x=84..604) preservando CONAR + preco + CTA
-    src = _sub_span(
-        src,
-        "achados_safe_base",
-        "    f_topo = _carregar_fonte(34)",
-        '        draw_f.text((W // 2, caixa_y + caixa_h // 2), "OFERTA\\nCONFERIDA", fill=(255, 204, 77), font=f_preco, anchor="mm", align="center")',
-        '''    x0_s, x1_s = 84, 604
-    w_s, cx_s = x1_s - x0_s, (x0_s + x1_s) // 2
-    f_topo = _carregar_fonte(30)
-    f_tit = _carregar_fonte(27)
-    f_preco = _carregar_fonte(50)
-    f_loja = _carregar_fonte(24)
-    f_leg = _carregar_fonte(26)
-    f_conar = _carregar_fonte(19)
-
-    fundo = Image.new("RGB", (W, H), (14, 18, 28))
-    draw_f = ImageDraw.Draw(fundo)
-    # Cabecalho ACHADOS MAGNUM + #publicidade CONAR sempre visiveis dentro da zona segura (y=158..248)
-    draw_f.rounded_rectangle([x0_s, 158, x1_s, 218], radius=16, fill=(214, 148, 24))
-    draw_f.text((cx_s, 188), "ACHADOS MAGNUM", fill=(12, 14, 20), font=f_topo, anchor="mm")
-    draw_f.text(
-        (cx_s, 236),
-        "#publicidade · Link de afiliado",
-        fill=(210, 220, 232),
-        font=f_conar,
-        anchor="mm",
-    )
-
-    tit_linhas = _quebrar_linhas(draw_f, oferta["titulo"], f_tit, w_s - 20)[:2]
-    y_t = 272
-    for ln in tit_linhas:
-        draw_f.text((cx_s, y_t), ln, fill=(248, 250, 252), font=f_tit, anchor="mm")
-        y_t += 32
-
-    # Card de preco + loja/desconto acima do limite inferior universal (y=640..742)
-    draw_f.rounded_rectangle([x0_s, 640, x1_s, 742], radius=18, fill=(24, 31, 48), outline=(214, 148, 24), width=4)
-    draw_f.text((cx_s, 678), formatar_brl(oferta["preco"]), fill=(255, 204, 77), font=f_preco, anchor="mm")
-    info_extra = oferta["loja"]
-    if oferta.get("preco_antigo", 0) > oferta["preco"] and oferta.get("desconto_pct", 0) >= 5:
-        info_extra += f" · -{oferta['desconto_pct']}% OFF"
-    draw_f.text((cx_s, 720), info_extra, fill=(210, 220, 232), font=f_loja, anchor="mm")
-
-    caixa_x, caixa_y, caixa_w, caixa_h = 114, 338, 460, 290
-    if img_prod is None:
-        draw_f.rounded_rectangle(
-            [caixa_x, caixa_y, caixa_x + caixa_w, caixa_y + caixa_h],
-            radius=24,
-            fill=(30, 38, 56),
-            outline=(214, 148, 24),
-            width=3,
-        )
-        draw_f.text((cx_s, caixa_y + caixa_h // 2), "OFERTA\\nCONFERIDA", fill=(255, 204, 77), font=f_preco, anchor="mm", align="center")''',
-    )
-    src = _sub_span(
-        src,
-        "achados_safe_leg",
-        "                linhas_l = _quebrar_linhas(d, leg_txt.upper(), f_leg, W - 96)[:2]",
-        "                    yl += 48",
-        '''                linhas_l = _quebrar_linhas(d, leg_txt.upper(), f_leg, w_s - 40)[:2]
-                lh = len(linhas_l) * 32 + 18
-                y0 = 752
-                d.rounded_rectangle([x0_s, y0, x1_s, y0 + lh], radius=14, fill=(8, 10, 16))
-                yl = y0 + 25
-                for ln in linhas_l:
-                    d.text((cx_s, yl), ln, fill=(255, 232, 130), font=f_leg, anchor="mm")
-                    yl += 32''',
-    )
-
-    # 6. /health limpo e fiel ao comportamento real da v15.5
-    src = _sub(
-        src,
-        "health_line_1",
-        'topo=continuo(hook={ESTOICO_HOOK_S:.1f}s) | ouro=seletivo | punch_in=groq_sync | trilhas={len(CATALOGO_TRILHAS)}_ccby4+4_lavfi | safezone=y690_x84_604 | hook_y=160 | loop_clean=on | dm_share=on | hook_guard=on | meta_auto=on | dedup_pre_lote=on | abertura_seca=on | preview_tg=480p",',
-        'topo=limpo(hook={ESTOICO_HOOK_S:.1f}s) | ouro=seletivo | punch_in=groq_sync | trilhas={len(CATALOGO_TRILHAS)}_ccby4+4_lavfi | safezone=y785_x84_604 | pi_ycrop=110 | ach_safe=y158_834 | hook_y=160 | loop_clean=on | dm_share=on | gem_404=fix | dedup_pre_lote=on | abertura_seca=on | preview_tg=480p",',
-    )
-    src = _sub(
-        src,
-        "health_line_2",
-        "progbar={ESTOICO_PROGBAR} |",
-        "progbar=off |",
-    )
-
+    old_cb_ach = '    if acao in ("ach_apr", "ach_rev", "ach_all", "ach_yt", "ach_ig", "ach_fb", "ach_tt"):'
+    new_cb_ach = '''    if acao in ("ach_kit_yt", "ach_kit_ig", "ach_kit_fb", "ach_kit_tt", "ach_kit_wa"):
+        jobs = _ler_json(ARQ_ESTOICO_JOBS, {}); job = jobs.get(job_id)
+        if not job or not os.path.exists(job.get("path", "")):
+            enviar_mensagem_privada("⚠️ Short expirado. Gere outro com <code>/testeshort</code>."); return
+        if not job.get("aprovado"):
+            enviar_mensagem_privada("⏸️ Primeiro toque em <b>✅ Aprovar Vídeo</b>.", reply_markup=montar_botoes_achados_revisao(job_id)); return
+        _enviar_kit_1toque(job_id, job, acao.rsplit("_", 1)[1], canal="achados")
+        return
+    if acao in ("est_kit_yt", "est_kit_ig", "est_kit_fb", "est_kit_tt", "est_kit_wa"):
+        jobs = _ler_json(ARQ_ESTOICO_JOBS, {}); job = jobs.get(job_id)
+        if not job or not os.path.exists(job.get("path", "")):
+            _limpar_modo_sugestao(job_id)
+            enviar_mensagem_privada("⚠️ Prévia expirada (servidor reiniciou ou foi descartada). Reenvie o vídeo."); return
+        if not job.get("aprovado"):
+            enviar_mensagem_privada("⏸️ Primeiro assista e toque em <b>✅ Aprovar Vídeo</b>.", reply_markup=montar_botoes_estoico_revisao(job_id)); return
+        _enviar_kit_1toque(job_id, job, acao.rsplit("_", 1)[1], canal="estoico")
+        return
+    if acao in ("ach_apr", "ach_rev", "ach_all", "ach_yt", "ach_ig", "ach_fb", "ach_tt"):'''
+    src = _trocar(src, "cb_kits", old_cb_ach, new_cb_ach)
+    src = _trocar(src, "health_kits", "preview_tg=480p", "preview_tg=480p | kits_1toque=on")
     return src
 
 
 def _main():
-    base_src = _baixar_e_validar_base()
-    final_src = _aplicar_patches_v15_5(base_src)
-    with open(OUT_V15_5, "w", encoding="utf-8") as f:
+    base_src = _baixar_e_executar_base_build()
+    final_src = _aplicar_patches_v15_6(base_src)
+    with open(OUT_V15_6, "w", encoding="utf-8") as f:
         f.write(final_src)
     n_lin = final_src.count("\n") + 1
-    print(f"[v15.5 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
+    print(f"[v15.6 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
     if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
-        print("[v15.5 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
+        print("[v15.6 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
         return
-    ns = {"__name__": "__main__", "__file__": OUT_V15_5}
-    exec(compile(final_src, OUT_V15_5, "exec"), ns)
+    ns = {"__name__": "__main__", "__file__": OUT_V15_6}
+    exec(compile(final_src, OUT_V15_6, "exec"), ns)
 
 
 if __name__ == "__main__":
