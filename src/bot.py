@@ -1,30 +1,15 @@
 # ==============================================================================
-# BOT MAGNUM — LAUNCHER 2026-12-27-v16.0 (encadeado na base imutavel 0022b20)
+# BOT MAGNUM — LAUNCHER 2026-12-27-v16.1 (encadeado na base imutavel 217ed8f)
 # ==============================================================================
-# Evolucao R$ 0 para Agente Orquestrador Multi-IA com Memoria Persistente:
-#   - PILAR A (Orquestrador + 5 Subagentes + Revisor):
-#       PROMPTS_MAGNUM separado do codigo, roteando entre:
-#       curador_ofertas | copywriter_achados | diretor_estoico |
-#       estrategista_receita | memoria_ops -> revisor deterministico
-#       (bloqueia segredos, CONTAS_ISOLADAS, links/publi no LinkedIn e % >= 95).
-#   - PILAR B (Pool de IAs 100% Gratuitas com Fallback Automatico):
-#       1) Gemini -> 2) Groq (ja ativo no Render!) -> 3) OpenRouter :free ->
-#       4) Cloudflare Workers AI -> 5) NVIDIA NIM.
-#       Cooldown automatico em 429/503/timeout/401. Todas as chamadas de texto
-#       existentes (copy Achados, roteiro Short, metadados Estoicismo e edicao)
-#       passam a ter failover imediato para o pool!
-#   - PILAR C (Memoria Eterna Compartilhada — Turso HTTP Hrana v2 API):
-#       Zero deps extras (requests puro). Tabelas: magnum_mensagens,
-#       magnum_resumos, magnum_fatos, magnum_kv (+ sync de historico/precos).
-#       Sem TURSO_DATABASE_URL/TOKEN, opera em modo seguro tmp_fallback e faz
-#       upgrade automatico assim que as variaveis forem adicionadas no Render.
-#   - PILAR D (Leveza no Render Free 512 MB RAM):
-#       Zero pacotes pip novos, contexto enxuto, sem LangChain/CrewAI/PyTorch.
-#   - Novos comandos Admin no Telegram:
-#       /pool | /ia <pergunta> | /lembrar <chave>=<valor> | /fatos |
-#       /esquecer <chave> | /memoria (e texto livre sem "/" quando est_sug livre).
-#   - Tudo do v15.18 (edge_wb_sync, ach_com=full_unificado, ach_tts=fix(0%),
-#     ach_hook=4beat, ach_motion=kb24, logo pos-pi, CONTAS_ISOLADAS) INTACTO!
+# Melhoria cirurgica:
+#   - Novo comando Admin /testepool (e /testepool <provedor>) que testa AO VIVO
+#     cada uma das 5 IAs do pool (gemini, groq, openrouter, cloudflare, nvidia)
+#     com chamada minima ("Responda apenas: OK", max_tokens=16), mostrando:
+#       * OK / FALHA / OFF (sem chave)
+#       * modelo exato respondendo + tempo em segundos
+#       * erro seguro mascarado (ex: HTTP 403 -> dica Editar na Cloudflare)
+#   - Tudo do v16.0 (orq=v16(sub=5+rev), ai_pool=5p, mem=turso_ok) e v15.18
+#     (edge_wb_sync, ach_com=full_unificado, ach_tts=fix(0%), logo pos-pi) INTACTO!
 # ==============================================================================
 import hashlib
 import os
@@ -32,174 +17,155 @@ import subprocess
 import sys
 import urllib.request
 
-BASE_COMMIT = "0022b20"
+BASE_COMMIT = "217ed8f"
 BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE_COMMIT}/src/bot.py"
-BASE_SHA256 = "3f6c21a5ea87ea290be55069fc2958c4e4749d25cee945a102b0af964d86e6af"
-BASE_FILE = "/tmp/_magnum_v15_18_launcher.py"
-OUT_V16_0 = "/tmp/bot_magnum_v16_0.py"
+BASE_SHA256 = "34d59815447ba40d5fae9ee246052c7161fbe130e29ca394050146de9bf5763c"
+BASE_FILE = "/tmp/_magnum_v16_0_launcher.py"
+OUT_V16_1 = "/tmp/bot_magnum_v16_1.py"
 
 
 def _sub_unico(src, antigo, novo, rotulo):
     qtd = src.count(antigo)
     if qtd != 1:
-        raise RuntimeError(f"[v16.0 patch] ancora '{rotulo}' encontrada {qtd}x (esperado 1)")
+        raise RuntimeError(f"[v16.1 patch] ancora '{rotulo}' encontrada {qtd}x (esperado 1)")
     return src.replace(antigo, novo, 1)
 
 
-def _baixar_e_gerar_v15_18():
-    req = urllib.request.Request(BASE_URL, headers={"User-Agent": "Magnum-v16.0-Loader"})
+def _baixar_e_gerar_v16_0():
+    req = urllib.request.Request(BASE_URL, headers={"User-Agent": "Magnum-v16.1-Loader"})
     with urllib.request.urlopen(req, timeout=45) as resp:
         raw = resp.read()
     sha = hashlib.sha256(raw).hexdigest()
     if sha != BASE_SHA256:
-        raise RuntimeError(f"[v16.0 boot] SHA-256 divergente da base {BASE_COMMIT}: {sha}")
+        raise RuntimeError(f"[v16.1 boot] SHA-256 divergente da base {BASE_COMMIT}: {sha}")
     with open(BASE_FILE, "wb") as f:
         f.write(raw)
     env = dict(os.environ)
     env["MAGNUM_ONLY_BUILD"] = "1"
     proc = subprocess.run([sys.executable, BASE_FILE], env=env, capture_output=True, text=True)
     if proc.returncode != 0:
-        raise RuntimeError(f"[v16.0 boot] falha ao expandir base v15.18:\n{proc.stdout}\n{proc.stderr}")
-    v15_18_path = "/tmp/bot_magnum_v15_18.py"
-    if not os.path.exists(v15_18_path):
-        raise RuntimeError("[v16.0 boot] arquivo expandido /tmp/bot_magnum_v15_18.py nao encontrado.")
-    with open(v15_18_path, "r", encoding="utf-8") as f:
+        raise RuntimeError(f"[v16.1 boot] falha ao expandir base v16.0:\n{proc.stdout}\n{proc.stderr}")
+    v16_0_path = "/tmp/bot_magnum_v16_0.py"
+    if not os.path.exists(v16_0_path):
+        raise RuntimeError("[v16.1 boot] arquivo expandido /tmp/bot_magnum_v16_0.py nao encontrado.")
+    with open(v16_0_path, "r", encoding="utf-8") as f:
         return f.read()
 
 
-BLOCO_V16_NUCLEO = r'''
-# ==============================================================================
-# NUCLEO v16.0 — ORQUESTRADOR MULTI-IA (R$ 0) + MEMORIA PERSISTENTE (TURSO HTTP)
-# ==============================================================================
-OPENROUTER_API_KEY = _limpar_aspas(os.environ.get("OPENROUTER_API_KEY", ""))
-CF_ACCOUNT_ID = _limpar_aspas(os.environ.get("CF_ACCOUNT_ID", ""))
-CF_API_TOKEN = _limpar_aspas(os.environ.get("CF_API_TOKEN", ""))
-NVIDIA_API_KEY = _limpar_aspas(os.environ.get("NVIDIA_API_KEY", ""))
-TURSO_DATABASE_URL = _limpar_aspas(os.environ.get("TURSO_DATABASE_URL", ""))
-TURSO_AUTH_TOKEN = _limpar_aspas(os.environ.get("TURSO_AUTH_TOKEN", ""))
+BLOCO_TESTEPOOL = r'''
+def testar_pool_completo(filtro=""):
+    alvo = str(filtro or "").strip().lower()
+    if alvo and alvo not in _AI_POOL_ORDEM:
+        return f"Provedor invalido: {_esc(alvo)}. Use: {', '.join(_AI_POOL_ORDEM)}"
+    nomes = [alvo] if alvo else list(_AI_POOL_ORDEM)
+    linhas = []
+    ok_qtd = 0
+    conf_qtd = 0
+    for nome in nomes:
+        if not _provedor_configurado(nome):
+            linhas.append(f"• {nome}: off (sem chave)")
+            continue
+        conf_qtd += 1
+        t0 = time.time()
+        if nome == "gemini":
+            txt, mot = _chamar_gemini_com_diag(
+                "Responda apenas: OK",
+                max_tokens=12,
+                temperature=0.0,
+                inline_audio_path=None,
+                timeout=18,
+                retries_transiente=0,
+            )
+            dt = time.time() - t0
+            if txt:
+                ok_qtd += 1
+                _pool_registrar_ok("gemini", "gemini-4-hydrogen/flash-lite")
+                linhas.append(f"• gemini: OK ({dt:.1f}s) | {_sanitizar_segredos_texto(txt)[:24]}")
+            else:
+                mot_s = _sanitizar_segredos_texto(mot)[:65]
+                linhas.append(f"• gemini: FALHA ({dt:.1f}s) | {mot_s}")
+            continue
 
-GROQ_TEXT_MODEL = _limpar_aspas(os.environ.get("GROQ_TEXT_MODEL", "")) or "llama-3.3-70b-versatile"
-OPENROUTER_MODEL = _limpar_aspas(os.environ.get("OPENROUTER_MODEL", "")) or "openrouter/free"
-CF_TEXT_MODEL = _limpar_aspas(os.environ.get("CF_TEXT_MODEL", "")) or "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
-NVIDIA_MODEL = _limpar_aspas(os.environ.get("NVIDIA_MODEL", "")) or "meta/llama-3.3-70b-instruct"
+        txt, mot, mod_usado = _chamar_openai_compat(
+            nome,
+            "Responda apenas: OK",
+            system_txt="",
+            max_tokens=12,
+            temperature=0.0,
+            timeout=18,
+            response_json=False,
+        )
+        dt = time.time() - t0
+        if txt:
+            ok_qtd += 1
+            linhas.append(f"• {nome}: OK ({dt:.1f}s) | mod={mod_usado}")
+        else:
+            mot_s = _sanitizar_segredos_texto(mot)[:65]
+            dica = ""
+            if nome == "cloudflare" and ("401" in mot_s or "403" in mot_s):
+                dica = " [verifique permissao Editar + CF_ACCOUNT_ID]"
+            elif nome == "openrouter" and "429" in mot_s:
+                dica = " [limite temporario :free]"
+            elif nome == "nvidia" and ("401" in mot_s or "403" in mot_s):
+                dica = " [verifique NVIDIA_API_KEY]"
+            linhas.append(f"• {nome}: FALHA ({dt:.1f}s) | {mot_s}{dica}")
 
-ARQ_MEMORIA_LOCAL = "/tmp/magnum_memoria_local.json"
-_AI_POOL_LOCK = threading.Lock()
-_MEM_LOCK = threading.Lock()
-
-_AI_POOL_ORDEM = ("gemini", "groq", "openrouter", "cloudflare", "nvidia")
-_AI_POOL_ESTADO = {
-    nome: {
-        "cooldown_until": 0.0,
-        "last_ok_ts": 0.0,
-        "last_err": "",
-        "last_model": "",
-        "ok": 0,
-        "fail": 0,
-    }
-    for nome in _AI_POOL_ORDEM
-}
-
-_MEM_ESTADO = {
-    "schema_ok": False,
-    "ultimo_modo": "tmp_fallback",
-    "turso_cooldown_until": 0.0,
-    "ultimo_erro": "",
-    "resumo_em_execucao": False,
-}
-
-# REGEX para barrar vazamento de chaves/tokens em respostas de IA ou /lembrar
-_RE_SEGREDOS_V16 = (
-    re.compile(r"\bAIza[0-9A-Za-z\-_]{25,}\b"),
-    re.compile(r"\bgsk_[0-9A-Za-z]{20,}\b"),
-    re.compile(r"\bsk-or-[0-9A-Za-z\-_]{16,}\b"),
-    re.compile(r"\bnvapi-[0-9A-Za-z\-_]{16,}\b"),
-    re.compile(r"\bsk-[0-9A-Za-z]{24,}\b"),
-    re.compile(r"\b\d{8,12}:[A-Za-z0-9_\-]{30,}\b"),
-    re.compile(r"\beyJ[A-Za-z0-9_\-]{12,}\.[A-Za-z0-9_\-]{12,}\.[A-Za-z0-9_\-]{12,}\b"),
-    re.compile(r"(?i)bearer\s+[A-Za-z0-9_\-\.]{20,}"),
-)
-
-# ==============================================================================
-# PILAR A — REGISTRO SEPARADO DE PROMPTS (ORQUESTRADOR + 5 SUBAGENTES + REVISOR)
-# ==============================================================================
-PROMPTS_MAGNUM = {
-    "orquestrador": (
-        "Voce e o Orquestrador do Bot Magnum. Escolha EXATAMENTE UM subagente especialista "
-        "para responder ao pedido de Dom (dono do sistema, operando via Samsung Galaxy S24, "
-        "orcamento R$ 0,00).\n"
-        "Opcoes validas:\n"
-        "- curador_ofertas: garimpo de produtos, preco, ticket >= R$ 59, Amazon/ML/Magalu/Loja do Mecanico.\n"
-        "- copywriter_achados: roteiros Shorts, hooks, legendas, titulos, CTA e #publicidade de Achados Magnum.\n"
-        "- diretor_estoico: conteudo/edicao/copy de Dom Oliver | Estoicismo (YouTube/IG/TikTok/LinkedIn sem link).\n"
-        "- estrategista_receita: como ganhar dinheiro de forma independente em R$ 0, funil, crescimento, conversao.\n"
-        "- memoria_ops: saude do bot, codigo, Render, GitHub, memoria, fatos, erros tecnicos e organizacao.\n"
-        'Responda APENAS JSON valido: {"subagente":"<opcao>","objetivo":"<frase curta>"}'
-    ),
-    "curador_ofertas": (
-        "Voce e o Subagente Curador de Ofertas do Achados Magnum (t.me/achadosmagnum).\n"
-        "Regras duras: orcamento R$ 0,00; ticket minimo R$ 59,00; lojas Amazon, Mercado Livre, "
-        "Magalu e Loja do Mecanico; NUNCA invente preco, desconto, cupom, frete gratis ou garantia. "
-        "Diferencie fato medido de estimativa. Responda em Portugues-BR direto, pratico e conciso "
-        "(max 12 linhas, ideal para ler no celular S24)."
-    ),
-    "copywriter_achados": (
-        "Voce e o Subagente Copywriter do Achados Magnum (propaganda/afiliados).\n"
-        "Regras duras: estrutura 4 atos (Gancho 0-3s -> Desejo -> Ancoragem em REAIS -> CTA + "
-        "'Publicidade: link de afiliado'). NUNCA coloque % em preco (R$). NUNCA prometa milagre, "
-        "estoque acabando ou desconto falso. Separe totalmente de Dom Oliver | Estoicismo. "
-        "Responda em Portugues-BR direto e pronto para copiar."
-    ),
-    "diretor_estoico": (
-        "Voce e o Subagente Diretor do canal Dom Oliver | Estoicismo.\n"
-        "Regras duras: tom masculino, sobrio, firme e reflexivo; zero Achados/propaganda aqui; "
-        "no LinkedIn (6.554 seguidores) e PROIBIDO #publicidade e link externo no corpo do post. "
-        "Priorize retencao nos 3 primeiros segundos e compartilhamentos. "
-        "Responda em Portugues-BR objetivo e pronto para executar."
-    ),
-    "estrategista_receita": (
-        "Voce e o Subagente Estrategista de Receita do Magnum (meta: monetizacao independente em R$ 0,00).\n"
-        "Regras duras: seja honesto (nao existe dinheiro magico sem trafego e oferta que converte); "
-        "proponha alavancas reais usando os canais ativos de Dom (Telegram/WhatsApp/YT/IG/TikTok/LinkedIn). "
-        "Marque fatos como [MEDIDO] e suposicoes como [ESTIMATIVA]. "
-        "Responda em Portugues-BR com no maximo 3 proximas acoes concretas."
-    ),
-    "memoria_ops": (
-        "Voce e o Subagente de Operacoes e Memoria do Bot Magnum (Render Free 512 MB RAM, GitHub, "
-        "pool multi-IA gratuito e Turso). Seja tecnico, claro, honesto sobre limitacoes e nunca "
-        "exiba segredos, tokens ou senhas. Responda em Portugues-BR enxuto."
-    ),
-    "revisor": (
-        "Revisor deterministico: remove segredos/tokens, bloqueia CONTAS_ISOLADAS, "
-        "alerta sobre #publicidade/links no LinkedIn e barra % >= 95 em copy de ofertas."
-    ),
-}
-
-_SUBAGENTES_VALIDOS = (
-    "curador_ofertas",
-    "copywriter_achados",
-    "diretor_estoico",
-    "estrategista_receita",
-    "memoria_ops",
-)
+    cab = f"Teste real do Pool IA ({VERSAO}) — {ok_qtd}/{conf_qtd} OK | mem={_mem_status_modo()}"
+    return cab + "\n" + "\n".join(linhas)
+'''
 
 
-def _sanitizar_segredos_texto(texto):
-    s = _mascarar_segredo(str(texto or ""))
-    for rx in _RE_SEGREDOS_V16:
-        s = rx.sub("[OCULTO]", s)
-    return s
+def _aplicar_patches_v16_1(src):
+    src = _sub_unico(src, 'VERSAO = "2026-12-27-v16.0"', 'VERSAO = "2026-12-27-v16.1"', "VERSAO")
+    src = _sub_unico(
+        src,
+        "def _status_pool_texto():",
+        BLOCO_TESTEPOOL + "\n\ndef _status_pool_texto():",
+        "injetar_testepool",
+    )
+    src = _sub_unico(
+        src,
+        '            "• <code>/pool</code> — status do pool multi-IA gratuito e memória\\n"\n',
+        '            "• <code>/pool</code> — status do pool multi-IA gratuito e memória\\n"\n'
+        '            "• <code>/testepool</code> — testa ao vivo as 5 IAs do pool\\n"\n',
+        "ajuda_testepool",
+    )
+    src = _sub_unico(
+        src,
+        '    if low.startswith("/pool"):\n',
+        '    if low.startswith("/testepool"):\n'
+        '        filtro = t[10:].strip()\n'
+        '        enviar_mensagem_privada("Testando IAs do pool ao vivo (aguarde 5–20s)...", parse_mode=None)\n'
+        '        enviar_mensagem_privada(testar_pool_completo(filtro), parse_mode=None)\n'
+        '        return\n\n'
+        '    if low.startswith("/pool"):\n',
+        "cmd_testepool",
+    )
+    src = _sub_unico(
+        src,
+        "orq=v16(sub=5+rev) | ai_pool={_ia_pool_ativos_qtd()}p | mem={_mem_status_modo()}\",",
+        "orq=v16(sub=5+rev) | ai_pool={_ia_pool_ativos_qtd()}p | mem={_mem_status_modo()} | testepool=on\",",
+        "health_testepool",
+    )
+    return src
 
 
-def _parece_segredo(texto):
-    s = str(texto or "")
-    for rx in _RE_SEGREDOS_V16:
-        if rx.search(s):
-            return True
-    low = s.lower()
-    if any(p in low for p in ("api_key=", "auth_token=", "client_secret=", "refresh_token=", "senha=", "password=")):
-        return True
-    return False
+def _main():
+    base_src = _baixar_e_gerar_v16_0()
+    final_src = _aplicar_patches_v16_1(base_src)
+    with open(OUT_V16_1, "w", encoding="utf-8") as f:
+        f.write(final_src)
+    n_lin = final_src.count("\n") + 1
+    print(f"[v16.1 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
+    if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
+        print("[v16.1 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
+        return
+    ns = {"__name__": "__main__", "__file__": OUT_V16_1}
+    exec(compile(final_src, OUT_V16_1, "exec"), ns)
+
+
+if __name__ == "__main__":
+    _main()
 
 
 def _strip_json_fences(texto):
