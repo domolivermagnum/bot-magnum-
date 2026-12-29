@@ -1,5 +1,5 @@
 # ==============================================================================
-# BOT MAGNUM — LAUNCHER 2026-12-29-v16.30 (simples: um comando so pra cada coisa) (encadeado na base imutavel 3c8c20d)
+# BOT MAGNUM — LAUNCHER 2026-12-29-v16.31 (oferta sem video) (encadeado na base imutavel 3c8c20d)
 # ==============================================================================
 # Diretrizes de trabalho (funil) aplicadas sem mexer no que ja funciona:
 #   1) Titulo/gancho nascem da DOR de quem busca (ansiedade, preguica, foco,
@@ -27,7 +27,7 @@ BASE_COMMIT = "3c8c20dde011985b75f66f1426ba88aba14225a2"
 BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE_COMMIT}/src/bot.py"
 BASE_V16_4_SHA256 = "12e67a3f4922c2abc024ebc6b5704419506fd52e0db281d3ba9f3be72020bbf1"
 BASE_FILE = "/tmp/_magnum_v16_4_launcher.py"
-OUT_V16_8 = "/tmp/bot_magnum_v16.30.py"
+OUT_V16_8 = "/tmp/bot_magnum_v16.31.py"
 
 
 def _sub_unico(src, antigo, novo, rotulo):
@@ -62,7 +62,7 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         'VERSAO = "2026-12-27-v16.4"',
-        'VERSAO = "2026-12-29-v16.30"',
+        'VERSAO = "2026-12-29-v16.31"',
         "VERSAO",
     )
 
@@ -1508,7 +1508,7 @@ def _negar_convidado_midia():
     src = _sub_unico(
         src,
         'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22"',
-        'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22 | voz_convidado=v16.23 | kits_destino=v16.24 | kits_fb=v16.25 | kits_fb_marcas=v16.26 | kits_ig_marcas=v16.27 | li_sem_propaganda=v16.28 | oferta_teste=v16.29 | simples=v16.30"',
+        'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22 | voz_convidado=v16.23 | kits_destino=v16.24 | kits_fb=v16.25 | kits_fb_marcas=v16.26 | kits_ig_marcas=v16.27 | li_sem_propaganda=v16.28 | oferta_teste=v16.29 | simples=v16.30 | oferta_sem_video=v16.31"',
         "health_v1623",
     )
 
@@ -1631,6 +1631,9 @@ def _negar_convidado_midia():
         "    enviar_telegram_oferta(_chat_atual(), _txt, _oferta.get('imagem', ''), _botoes)\n"
         "    _enviar_cartao_kits_oferta_admin(_oferta, origem='teste')\n"
         "    enviar_mensagem_privada('Destino da propaganda: <b>Stories</b> no Instagram, TikTok e Facebook; YouTube no canal <b>Achados Magnum</b>; <b>sem LinkedIn</b>. Toque numa rede acima pra receber o kit com botões. Não postei nada no canal — é teste no seu privado.')\n"
+        "    enviar_mensagem_privada('🎬 Gerando o vídeo da oferta como antes (30–60s)...')\n"
+        "    if not executar_short_achados(_oferta, manual=True):\n"
+        "        enviar_mensagem_privada('⚠️ Vídeo da oferta falhou agora — card e kits acima valem. Tenta /oferta de novo daqui a pouco.')\n"
         "\n"
         "\n"
     )
@@ -1703,6 +1706,21 @@ def _negar_convidado_midia():
         "Se ele pedir opiniao, ai sim opine com honestidade e respeito. RESPOSTA CURTA POR PADRAO (diretriz do CEO): no privado, responda em poucas linhas, direto ao ponto, sem textao nem lista longa; so detalhe se ele pedir detalhe, explicacao ou passo a passo. Comandos simples: /oferta caca real + kits, /video instrucao, /relatorio dados reais, /ajuda enxuta.",
         "simples_resposta_curta",
     )
+    # ---- v16.31: oferta com video gerado pelo Magnum, sem pedir MP4 ----
+    # Oferta = caca real + card + kits + video Achados como antes.
+    src = _sub_unico(
+        src,
+        '"PROIBIDO inventar PDF, produto, preco ou oferta em texto: oferta so vem da caca real das lojas; pedido de oferta do CEO aciona /oferta_teste com kits e botoes, nunca kits inventados em texto; "',
+        '"PROIBIDO inventar PDF, produto, preco ou oferta em texto: oferta so vem da caca real das lojas; pedido de oferta do CEO aciona /oferta_teste com kits e botoes, nunca kits inventados em texto; "'
+        '"OFERTA VEM COM VIDEO GERADO POR VOCE, como antes: /oferta e /oferta_teste cacam oferta real, entregam card + kits E geram o video Achados (executar_short_achados) sem pedir nada ao CEO; PROIBIDO dizer que nao tem o video, pedir MP4 ou mandar o CEO enviar video em assunto de oferta/propaganda — quem gera o video da oferta e voce; se o CEO falar de oferta, responda oferta com video; VIDEO DO DIA e fluxo separado: so quando ele usar /video ou enviar arquivo, ai sim edita o video dele; nunca misture os dois fluxos; "',
+        "oferta_sem_video_prompt",
+    )
+    src = _sub_unico(
+        src,
+        "'• <code>/oferta</code> — caça oferta real + kits\\n'",
+        "'• <code>/oferta</code> — caça oferta real + vídeo + kits\\n'",
+        "oferta_sem_video_ajuda",
+    )
     return src
 
 
@@ -1713,9 +1731,9 @@ def _main():
         f.write(final_src)
     compile(final_src, OUT_V16_8, "exec")
     n_lin = final_src.count("\n") + 1
-    print(f"[v16.30 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
+    print(f"[v16.31 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
     if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
-        print("[v16.30 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
+        print("[v16.31 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
         return
     ns = {"__name__": "__main__", "__file__": OUT_V16_8}
     exec(compile(final_src, OUT_V16_8, "exec"), ns)
