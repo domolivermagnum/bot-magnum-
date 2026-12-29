@@ -1,5 +1,5 @@
 # ==============================================================================
-# BOT MAGNUM — LAUNCHER 2026-12-29-v16.32 (voz da oferta) (encadeado na base imutavel 3c8c20d)
+# BOT MAGNUM — LAUNCHER 2026-12-29-v16.33 (sala video Luke) (encadeado na base imutavel 3c8c20d)
 # ==============================================================================
 # Diretrizes de trabalho (funil) aplicadas sem mexer no que ja funciona:
 #   1) Titulo/gancho nascem da DOR de quem busca (ansiedade, preguica, foco,
@@ -27,7 +27,7 @@ BASE_COMMIT = "3c8c20dde011985b75f66f1426ba88aba14225a2"
 BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE_COMMIT}/src/bot.py"
 BASE_V16_4_SHA256 = "12e67a3f4922c2abc024ebc6b5704419506fd52e0db281d3ba9f3be72020bbf1"
 BASE_FILE = "/tmp/_magnum_v16_4_launcher.py"
-OUT_V16_8 = "/tmp/bot_magnum_v16.32.py"
+OUT_V16_8 = "/tmp/bot_magnum_v16.33.py"
 
 
 def _sub_unico(src, antigo, novo, rotulo):
@@ -62,7 +62,7 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         'VERSAO = "2026-12-27-v16.4"',
-        'VERSAO = "2026-12-29-v16.32"',
+        'VERSAO = "2026-12-29-v16.33"',
         "VERSAO",
     )
 
@@ -1508,7 +1508,7 @@ def _negar_convidado_midia():
     src = _sub_unico(
         src,
         'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22"',
-        'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22 | voz_convidado=v16.23 | kits_destino=v16.24 | kits_fb=v16.25 | kits_fb_marcas=v16.26 | kits_ig_marcas=v16.27 | li_sem_propaganda=v16.28 | oferta_teste=v16.29 | simples=v16.30 | oferta_sem_video=v16.31 | tts_oferta=v16.32 | video_oferta=v16.32"',
+        'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22 | voz_convidado=v16.23 | kits_destino=v16.24 | kits_fb=v16.25 | kits_fb_marcas=v16.26 | kits_ig_marcas=v16.27 | li_sem_propaganda=v16.28 | oferta_teste=v16.29 | simples=v16.30 | oferta_sem_video=v16.31 | tts_oferta=v16.32 | video_oferta=v16.32 | sala_video=v16.33"',
         "health_v1623",
     )
 
@@ -1754,6 +1754,43 @@ def _negar_convidado_midia():
     src = _sub_unico(src, 'def _baixar_imagem_pillow(url, max_side=680):\n    if not url:\n        return None\n    try:\n        r = requests.get(url, headers=_headers_desktop(), timeout=15)\n        if r.status_code == 200 and len(r.content) > 1000:\n            im = Image.open(io.BytesIO(r.content)).convert("RGB")\n            im = ImageOps.contain(im, (max_side, max_side))\n            return im\n    except Exception:\n        pass\n    return None', 'def _baixar_imagem_pillow(url, max_side=680):\n    u = _extrair_imagem_valida(url)\n    if not u:\n        return None\n    for _tent in range(3):\n        try:\n            if _tent:\n                time.sleep(1.2 * _tent)\n            r = requests.get(u, headers=_headers_desktop(), timeout=20)\n            if r.status_code == 200 and len(r.content) > 1000:\n                im = Image.open(io.BytesIO(r.content)).convert("RGB")\n                if im.width >= 80 and im.height >= 80:\n                    return ImageOps.contain(im, (max_side, max_side))\n        except Exception:\n            pass\n    return None', 'foto_produto_retry')
     src = _sub_unico(src, '    img_prod = _baixar_imagem_pillow(oferta.get("imagem", ""), max_side=600)', '    img_prod = None\n    for _chave_img in ("imagem", "imagem_url", "foto", "thumbnail", "thumb", "image"):\n        if oferta.get(_chave_img):\n            img_prod = _baixar_imagem_pillow(oferta.get(_chave_img), max_side=600)\n            if img_prod is not None:\n                break', 'foto_produto_chaves')
     src = _sub_unico(src, '    tit_linhas = _quebrar_linhas(draw_f, oferta["titulo"], f_tit, w_s - 20)[:2]\n    y_t = 266\n    for ln in tit_linhas:\n        draw_f.text((cx_s, y_t), ln, fill=(248, 250, 252), font=f_tit, anchor="mm")\n        y_t += 30', '    tit_linhas = _quebrar_linhas(draw_f, oferta["titulo"], f_tit, w_s - 20)\n    f_tit_uso, passo_t, y_t = f_tit, 30, 266\n    if len(tit_linhas) > 2:\n        f_tit_uso = _carregar_fonte(23)\n        tit_linhas = _quebrar_linhas(draw_f, oferta["titulo"], f_tit_uso, w_s - 20)\n        passo_t, y_t = 25, 256\n        if len(tit_linhas) > 3:\n            tit_linhas = tit_linhas[:3]\n            tit_linhas[2] = tit_linhas[2].rstrip(" ,;:-/") + "…"\n    for ln in tit_linhas:\n        draw_f.text((cx_s, y_t), ln, fill=(248, 250, 252), font=f_tit_uso, anchor="mm")\n        y_t += passo_t', 'titulo_sem_corte')
+
+    # ---- v16.33: sala Luke <-> Magnum ----
+    # Magnum pesquisa e entrega na sala (POST /sala/ultima-oferta);
+    # Luke cria o video e devolve pela sala (POST /sala/video-oferta);
+    # Magnum envia ao CEO no privado com botoes/kits Achados, sem postar
+    # no canal. Mesmo segredo X-Sala-Secret da /sala.
+    src = _sub_unico(
+        src,
+        '        "ts": int(time.time()),',
+        '        "preco": oferta.get("preco"),\n'
+        '        "imagem": str(oferta.get("imagem") or oferta.get("imagem_url") or ""),\n'
+        '        "ts": int(time.time()),',
+        "sala_oferta_reg_rico",
+    )
+    src = _sub_unico(
+        src,
+        'class MagnumHTTPHandler(BaseHTTPRequestHandler):',
+        '# ---- v16.33: sala Luke <-> Magnum (pesquisa / video pronto) ----\ndef _sala_autorizado(handler):\n    segredo = os.environ.get("SALA_SECRET", "")\n    return bool(segredo) and handler.headers.get("X-Sala-Secret", "") == segredo\n\n\ndef _sala_ler_json(handler):\n    try:\n        n = int(handler.headers.get("Content-Length") or "0")\n    except Exception:\n        n = 0\n    if n <= 0 or n > 65536:\n        return {}\n    try:\n        corpo = json.loads(handler.rfile.read(n).decode("utf-8") or "{}")\n        return corpo if isinstance(corpo, dict) else {}\n    except Exception:\n        return {}\n\n\ndef _sala_responder(handler, code, obj):\n    handler._enviar(code, "application/json; charset=utf-8",\n                    json.dumps(obj, ensure_ascii=False).encode("utf-8"))\n\n\ndef _sala_oferta_publica(reg):\n    if not isinstance(reg, dict) or not reg:\n        return None\n    return {\n        "id": str(reg.get("id") or ""),\n        "produto": str(reg.get("titulo") or reg.get("produto") or ""),\n        "titulo": str(reg.get("titulo") or reg.get("produto") or ""),\n        "preco": reg.get("preco"),\n        "preco_fmt": str(reg.get("preco_fmt") or ""),\n        "loja": str(reg.get("loja") or ""),\n        "desconto_pct": int(reg.get("desconto_pct", 0) or 0),\n        "link": str(reg.get("link") or reg.get("link_afiliado") or ""),\n        "imagem": str(reg.get("imagem") or reg.get("imagem_url") or ""),\n        "ts": int(reg.get("ts", 0) or 0),\n    }\n\n\ndef _sala_ultima_oferta(corpo):\n    # Luke consulta a ultima oferta pesquisada; {"cacar": true} caca uma nova.\n    if corpo.get("cacar"):\n        try:\n            nova = escolher_melhor_oferta_ciclo()\n        except Exception as exc:\n            registrar_ultimo_erro("sala_ultima_oferta caca: " + _mascarar_segredo(exc)[:90])\n            nova = None\n        if nova:\n            _registrar_oferta_kit(nova)\n            pub = _sala_oferta_publica(nova)\n            if not pub.get("preco_fmt") and nova.get("preco"):\n                try:\n                    pub["preco_fmt"] = formatar_brl(nova["preco"])\n                except Exception:\n                    pass\n            pub["ts"] = int(time.time())\n            return 200, {"ok": True, "origem": "caca_agora", "oferta": pub}\n        return 200, {"ok": False, "origem": "caca_agora", "oferta": None,\n                     "erro": "caca_vazia_sem_inventar"}\n    cache = _ler_json(ARQ_OFERTAS_KITS, {})\n    regs = [r for r in (cache.values() if isinstance(cache, dict) else [])\n            if isinstance(r, dict) and (r.get("titulo") or r.get("link"))]\n    if not regs:\n        return 200, {"ok": False, "oferta": None, "erro": "sem_oferta_registrada"}\n    regs.sort(key=lambda r: int(r.get("ts", 0) or 0))\n    return 200, {"ok": True, "origem": "ultima_pesquisada",\n                 "oferta": _sala_oferta_publica(regs[-1])}\n\n\ndef _sala_video_oferta(corpo):\n    # Luke entrega video pronto (URL publica temporaria); Magnum envia ao CEO\n    # no privado com botoes/kits Achados. NUNCA posta no canal.\n    video_url = str(corpo.get("video_url") or corpo.get("url") or "").strip()\n    titulo = str(corpo.get("produto") or corpo.get("titulo") or "Oferta Achados Magnum").strip()[:180]\n    link = str(corpo.get("link") or corpo.get("link_afiliado") or "").strip()\n    legenda = str(corpo.get("legenda") or "").strip()[:1500]\n    loja = str(corpo.get("loja") or "Loja oficial").strip()[:60]\n    preco = corpo.get("preco")\n    preco_fmt = str(corpo.get("preco_fmt") or "").strip()\n    if not preco_fmt and preco:\n        try:\n            preco_fmt = formatar_brl(preco)\n        except Exception:\n            preco_fmt = str(preco)\n    try:\n        desconto = int(corpo.get("desconto_pct", 0) or 0)\n    except Exception:\n        desconto = 0\n    if not video_url.lower().startswith("https://"):\n        return 400, {"ok": False, "erro": "video_url_https_obrigatoria"}\n    if not link.lower().startswith(("https://", "http://")):\n        return 400, {"ok": False, "erro": "link_oferta_obrigatorio"}\n    job_id = "ach" + str(int(time.time()))\n    caminho = "/tmp/luke_oferta_" + job_id + ".mp4"\n    try:\n        total = 0\n        with requests.get(video_url, stream=True, timeout=90,\n                          headers={"User-Agent": "Magnum-Sala/16.33"}) as r:\n            if r.status_code != 200:\n                return 502, {"ok": False, "erro": "download_http_" + str(r.status_code)}\n            with open(caminho, "wb") as f:\n                for chunk in r.iter_content(chunk_size=262144):\n                    if not chunk:\n                        continue\n                    total += len(chunk)\n                    if total > 49 * 1024 * 1024:\n                        f.close()\n                        _remover_arquivo_silencioso(caminho)\n                        return 413, {"ok": False, "erro": "video_maior_que_49mb"}\n                    f.write(chunk)\n        if total < 10000:\n            _remover_arquivo_silencioso(caminho)\n            return 400, {"ok": False, "erro": "video_muito_pequeno"}\n        with open(caminho, "rb") as f:\n            cab = f.read(16)\n        if len(cab) < 8 or cab[4:8] != b"ftyp":\n            _remover_arquivo_silencioso(caminho)\n            return 400, {"ok": False, "erro": "arquivo_nao_e_mp4"}\n    except Exception as exc:\n        _remover_arquivo_silencioso(caminho)\n        registrar_ultimo_erro("sala_video download: " + _mascarar_segredo(exc)[:90])\n        return 502, {"ok": False, "erro": "download_falhou"}\n    oferta = {"id": job_id, "titulo": titulo, "loja": loja, "preco": preco,\n              "preco_fmt": preco_fmt, "desconto_pct": desconto, "link": link,\n              "imagem": str(corpo.get("imagem") or "")}\n    desc = legenda or ("Achado selecionado na " + loja +\n                       ((" (" + str(desconto) + "% OFF)") if desconto >= 5 else "") +\n                       ". Confira disponibilidade e frete para o seu CEP. #publicidade")\n    jobs = _limpar_jobs_expirados(_ler_json(ARQ_ESTOICO_JOBS, {}))\n    jobs[job_id] = {"canal": "achados", "path": caminho, "preview_path": "",\n                    "titulo": titulo[:90], "descricao_ia": desc,\n                    "hashtags": ["publicidade", "achadosmagnum", "ofertas", "shorts"],\n                    "oferta": oferta, "aprovado": False, "ts": time.time(),\n                    "publicados": {}, "origem": "luke_sala"}\n    _salvar_json(ARQ_ESTOICO_JOBS, jobs)\n    _registrar_oferta_kit(oferta)\n    info = " · ".join([p for p in [preco_fmt, loja] if p])\n    cap = ("🎬 <b>Vídeo da oferta pronto — feito pelo Luke</b>\\n"\n           "📦 " + _esc(titulo[:90]) + "\\n"\n           + (("💰 <b>" + _esc(info) + "</b>\\n") if info else "")\n           + "Destino: <b>Stories</b> Instagram/TikTok/Facebook · YouTube <b>Achados Magnum</b> · sem LinkedIn.\\n"\n           "<i>Assista/baixe · Aprovou, vêm os kits 1-2-3 por rede. Não postei no canal.</i>")\n    bts = montar_botoes_achados_revisao(job_id)\n    res = enviar_video_telegram(str(ADMIN_CHAT_ID), caminho, caption=cap, reply_markup=bts)\n    if not res.get("ok"):\n        enviar_mensagem_privada(cap, reply_markup=bts, chat_id=str(ADMIN_CHAT_ID))\n    _enviar_cartao_kits_oferta_admin(oferta, origem="luke_sala")\n    with STATE_LOCK:\n        ESTADO["ultimo_short"] = agora_brt().strftime("%d/%m %H:%M") + " (luke_sala)"\n    return 200, {"ok": True, "job_id": job_id, "enviado_ceo": bool(res.get("ok")),\n                 "destino": "privado_ceo_kits_achados_sem_linkedin"}\n\n\n' + 'class MagnumHTTPHandler(BaseHTTPRequestHandler):',
+        "sala_video_funcoes",
+    )
+    src = _sub_unico(
+        src,
+        '        if parsed.path.lower() == "/sala":',
+        '        if parsed.path.lower() in ("/sala/video-oferta", "/sala/ultima-oferta"):\n'
+        '            if not _sala_autorizado(self):\n'
+        '                self._enviar(403, "text/plain; charset=utf-8", b"Acesso negado")\n'
+        '                return\n'
+        '            _corpo_sala = _sala_ler_json(self)\n'
+        '            if parsed.path.lower() == "/sala/video-oferta":\n'
+        '                _code_s, _obj_s = _sala_video_oferta(_corpo_sala)\n'
+        '            else:\n'
+        '                _code_s, _obj_s = _sala_ultima_oferta(_corpo_sala)\n'
+        '            _sala_responder(self, _code_s, _obj_s)\n'
+        '            return\n'
+        '        if parsed.path.lower() == "/sala":',
+        "sala_video_rotas",
+    )
     return src
 
 
@@ -1764,9 +1801,9 @@ def _main():
         f.write(final_src)
     compile(final_src, OUT_V16_8, "exec")
     n_lin = final_src.count("\n") + 1
-    print(f"[v16.32 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
+    print(f"[v16.33 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
     if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
-        print("[v16.32 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
+        print("[v16.33 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
         return
     ns = {"__name__": "__main__", "__file__": OUT_V16_8}
     exec(compile(final_src, OUT_V16_8, "exec"), ns)
