@@ -1,5 +1,5 @@
 # ==============================================================================
-# BOT MAGNUM — LAUNCHER 2026-12-29-v16.27 (kit Instagram: bloco Marcar perfis @dom.oliver7 @dom.oliver_7; resto intacto) (encadeado na base imutavel 3c8c20d)
+# BOT MAGNUM — LAUNCHER 2026-12-29-v16.28 (LinkedIn so estoico, sem propaganda; resto intacto) (encadeado na base imutavel 3c8c20d)
 # ==============================================================================
 # Diretrizes de trabalho (funil) aplicadas sem mexer no que ja funciona:
 #   1) Titulo/gancho nascem da DOR de quem busca (ansiedade, preguica, foco,
@@ -27,7 +27,7 @@ BASE_COMMIT = "3c8c20dde011985b75f66f1426ba88aba14225a2"
 BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE_COMMIT}/src/bot.py"
 BASE_V16_4_SHA256 = "12e67a3f4922c2abc024ebc6b5704419506fd52e0db281d3ba9f3be72020bbf1"
 BASE_FILE = "/tmp/_magnum_v16_4_launcher.py"
-OUT_V16_8 = "/tmp/bot_magnum_v16_27.py"
+OUT_V16_8 = "/tmp/bot_magnum_v16_28.py"
 
 
 def _sub_unico(src, antigo, novo, rotulo):
@@ -62,7 +62,7 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         'VERSAO = "2026-12-27-v16.4"',
-        'VERSAO = "2026-12-29-v16.27"',
+        'VERSAO = "2026-12-29-v16.28"',
         "VERSAO",
     )
 
@@ -1508,7 +1508,7 @@ def _negar_convidado_midia():
     src = _sub_unico(
         src,
         'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22"',
-        'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22 | voz_convidado=v16.23 | kits_destino=v16.24 | kits_fb=v16.25 | kits_fb_marcas=v16.26 | kits_ig_marcas=v16.27"',
+        'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22 | voz_convidado=v16.23 | kits_destino=v16.24 | kits_fb=v16.25 | kits_fb_marcas=v16.26 | kits_ig_marcas=v16.27 | li_sem_propaganda=v16.28"',
         "health_v1623",
     )
 
@@ -1554,6 +1554,49 @@ def _negar_convidado_midia():
         + '        linhas.append([{"text": "\U0001f4cb Copiar Marcar Perfis", "copy_text": {"text": _IG_MARCAR_TXT}}])\n'
         + _anc_ig,
     )
+    # ---- v16.28: LinkedIn sem propaganda (so video estoico) ----
+    src = _sub_unico(
+        src,
+        "    pendentes = [r for r in _REDES_ORDEM_PUB if r not in feitas]\n",
+        "    _ordem = tuple(r for r in _REDES_ORDEM_PUB if not (prefixo in (\"ach\", \"of\") and r == \"li\"))\n"
+        "    pendentes = [r for r in _ordem if r not in feitas]\n",
+        "li_sem_propaganda_kits",
+    )
+    src = _sub_unico(
+        src,
+        "def _texto_progresso_pub(titulo_item, publicadas, pendentes):\n"
+        "    total = len(_REDES_ORDEM_PUB)\n"
+        "    feitas = [r for r in _REDES_ORDEM_PUB if r in set(publicadas or [])]\n",
+        "def _texto_progresso_pub(titulo_item, publicadas, pendentes, prefixo=\"est\"):\n"
+        "    _ordem = tuple(r for r in _REDES_ORDEM_PUB if not (prefixo in (\"ach\", \"of\") and r == \"li\"))\n"
+        "    total = len(_ordem)\n"
+        "    feitas = [r for r in _ordem if r in set(publicadas or [])]\n",
+        "li_sem_propaganda_progresso",
+    )
+    src = _sub_unico(
+        src,
+        '_texto_progresso_pub(reg.get("titulo") or "Oferta", pubs, pendentes),',
+        '_texto_progresso_pub(reg.get("titulo") or "Oferta", pubs, pendentes, prefixo="of"),',
+        "li_sem_propaganda_progresso_of",
+    )
+    src = _sub_unico(
+        src,
+        '_texto_progresso_pub(job.get("titulo") or "Vídeo", pubs, pendentes),',
+        '_texto_progresso_pub(job.get("titulo") or "Vídeo", pubs, pendentes, prefixo=prefixo),',
+        "li_sem_propaganda_progresso_video",
+    )
+    src = _sub_unico(
+        src,
+        '    if acao in ("of_kit_yt", "of_kit_ig", "of_kit_fb", "of_kit_tt", "of_kit_li", "of_kit_wa"):\n',
+        '    if acao in ("of_kit_yt", "of_kit_ig", "of_kit_fb", "of_kit_tt", "of_kit_wa"):\n',
+        "li_sem_propaganda_of_cb",
+    )
+    src = _sub_unico(
+        src,
+        '    if acao in ("ach_kit_yt", "ach_kit_ig", "ach_kit_fb", "ach_kit_tt", "ach_kit_wa", "ach_kit_li"):\n',
+        '    if acao in ("ach_kit_yt", "ach_kit_ig", "ach_kit_fb", "ach_kit_tt", "ach_kit_wa"):\n',
+        "li_sem_propaganda_ach_cb",
+    )
     return src
 
 
@@ -1564,9 +1607,9 @@ def _main():
         f.write(final_src)
     compile(final_src, OUT_V16_8, "exec")
     n_lin = final_src.count("\n") + 1
-    print(f"[v16.27 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
+    print(f"[v16.28 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
     if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
-        print("[v16.27 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
+        print("[v16.28 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
         return
     ns = {"__name__": "__main__", "__file__": OUT_V16_8}
     exec(compile(final_src, OUT_V16_8, "exec"), ns)
