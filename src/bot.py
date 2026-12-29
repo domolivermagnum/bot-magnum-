@@ -1,5 +1,5 @@
 # ==============================================================================
-# BOT MAGNUM — LAUNCHER 2026-12-29-v16.11 (voz Telegram: ouve audio do CEO via Groq Whisper e responde em texto + voz edge-tts pt-BR) (encadeado na base imutavel 3c8c20d)
+# BOT MAGNUM — LAUNCHER 2026-12-29-v16.12 (voz masculina grave do Magnum, sem fallback feminino; personalidade parceira no privado) (encadeado na base imutavel 3c8c20d)
 # ==============================================================================
 # Diretrizes de trabalho (funil) aplicadas sem mexer no que ja funciona:
 #   1) Titulo/gancho nascem da DOR de quem busca (ansiedade, preguica, foco,
@@ -27,13 +27,13 @@ BASE_COMMIT = "3c8c20dde011985b75f66f1426ba88aba14225a2"
 BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE_COMMIT}/src/bot.py"
 BASE_V16_4_SHA256 = "12e67a3f4922c2abc024ebc6b5704419506fd52e0db281d3ba9f3be72020bbf1"
 BASE_FILE = "/tmp/_magnum_v16_4_launcher.py"
-OUT_V16_8 = "/tmp/bot_magnum_v16_11.py"
+OUT_V16_8 = "/tmp/bot_magnum_v16_12.py"
 
 
 def _sub_unico(src, antigo, novo, rotulo):
     qtd = src.count(antigo)
     if qtd != 1:
-        raise RuntimeError(f"[v16.11 patch] ancora '{rotulo}' encontrada {qtd}x (esperado 1)")
+        raise RuntimeError(f"[v16.12 patch] ancora '{rotulo}' encontrada {qtd}x (esperado 1)")
     return src.replace(antigo, novo, 1)
 
 
@@ -43,17 +43,17 @@ def _baixar_e_gerar_v16_4():
         raw = resp.read()
     sha = hashlib.sha256(raw).hexdigest()
     if sha != BASE_V16_4_SHA256:
-        raise RuntimeError(f"[v16.11 boot] SHA-256 divergente da base {BASE_COMMIT[:7]}: {sha}")
+        raise RuntimeError(f"[v16.12 boot] SHA-256 divergente da base {BASE_COMMIT[:7]}: {sha}")
     with open(BASE_FILE, "wb") as f:
         f.write(raw)
     env = dict(os.environ)
     env["MAGNUM_ONLY_BUILD"] = "1"
     proc = subprocess.run([sys.executable, BASE_FILE], env=env, capture_output=True, text=True)
     if proc.returncode != 0:
-        raise RuntimeError(f"[v16.11 boot] falha ao expandir base v16.4:\n{proc.stdout}\n{proc.stderr}")
+        raise RuntimeError(f"[v16.12 boot] falha ao expandir base v16.4:\n{proc.stdout}\n{proc.stderr}")
     v16_4_path = "/tmp/bot_magnum_v16_4.py"
     if not os.path.exists(v16_4_path):
-        raise RuntimeError("[v16.11 boot] arquivo expandido /tmp/bot_magnum_v16_4.py nao encontrado.")
+        raise RuntimeError("[v16.12 boot] arquivo expandido /tmp/bot_magnum_v16_4.py nao encontrado.")
     with open(v16_4_path, "r", encoding="utf-8") as f:
         return f.read()
 
@@ -62,7 +62,7 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         'VERSAO = "2026-12-27-v16.4"',
-        'VERSAO = "2026-12-29-v16.11"',
+        'VERSAO = "2026-12-29-v16.12"',
         "VERSAO",
     )
 
@@ -341,7 +341,7 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         "| fila_pub=v16.4\",",
-        "| fila_pub=v16.4 | funil=v16.5 | equipe=v16.6 | sala=v16.7 | audio=v16.8 | sala_paralela=v16.8 | yt_publico=v16.9 | retencao=v16.10 | relatorio_noite=v16.10 | voz=v16.11\",",
+        "| fila_pub=v16.4 | funil=v16.5 | equipe=v16.6 | sala=v16.7 | audio=v16.8 | sala_paralela=v16.8 | yt_publico=v16.9 | retencao=v16.10 | relatorio_noite=v16.10 | voz=v16.12 | personalidade=v16.12\",",
         "health_v16_7",
     )
 
@@ -359,27 +359,49 @@ def _aplicar_patches_v16_8(src):
         "    return t\n"
         "\n"
         "\n"
-        "def _enviar_voz_privada(texto):\n"
+        "def _enviar_voz_privada(texto, avisar_falha=True):\n"
         "    fala = _texto_para_fala(texto)\n"
         "    if not fala or not TELEGRAM_TOKEN or not ADMIN_CHAT_ID:\n"
         "        return False\n"
         "    mp3 = '/tmp/magnum_voz_' + secrets.token_hex(4) + '.mp3'\n"
         "    ogg = mp3[:-4] + '.ogg'\n"
         "    try:\n"
-        "        ok_tts, _info = _gerar_tts_edge(fala, mp3, voz='pt-BR-AntonioNeural')\n"
+        "        ok_tts, info_tts = False, ''\n"
+        "        for _tent in range(2):\n"
+        "            ok_tts, info_tts = _gerar_tts_edge(fala, mp3, voz='pt-BR-AntonioNeural', pitch='-12Hz', rate='-4%')\n"
+        "            if ok_tts:\n"
+        "                break\n"
         "        if not ok_tts:\n"
+        "            registrar_ultimo_erro('voz_tts_falhou: ' + _mascarar_segredo(info_tts)[:100])\n"
+        "            if avisar_falha:\n"
+        "                enviar_mensagem_privada('CEO, tentei responder em audio e a voz falhou aqui. Segue em texto; ja registrei o erro.')\n"
         "            return False\n"
-        "        caminho, metodo, campo, mime = mp3, 'sendAudio', 'audio', 'audio/mpeg'\n"
+        "        tentativas = [(mp3, 'sendAudio', 'audio', 'audio/mpeg')]\n"
         "        if _FFMPEG_EXE:\n"
         "            r = subprocess.run([_FFMPEG_EXE, '-y', '-loglevel', 'error', '-i', mp3, '-c:a', 'libopus', '-b:a', '32k', ogg], capture_output=True, timeout=60)\n"
         "            if r.returncode == 0 and os.path.exists(ogg) and os.path.getsize(ogg) > 800:\n"
-        "                caminho, metodo, campo, mime = ogg, 'sendVoice', 'voice', 'audio/ogg'\n"
-        "        url = 'https://api.telegram.org/bot' + TELEGRAM_TOKEN + '/' + metodo\n"
-        "        with open(caminho, 'rb') as f:\n"
-        "            r = requests.post(url, data={'chat_id': str(ADMIN_CHAT_ID)}, files={campo: (os.path.basename(caminho), f, mime)}, timeout=60)\n"
-        "        return bool(r.json().get('ok'))\n"
+        "                tentativas = [(ogg, 'sendVoice', 'voice', 'audio/ogg'), (mp3, 'sendAudio', 'audio', 'audio/mpeg')]\n"
+        "        ultimo = ''\n"
+        "        for caminho, metodo, campo, mime in tentativas:\n"
+        "            url = 'https://api.telegram.org/bot' + TELEGRAM_TOKEN + '/' + metodo\n"
+        "            with open(caminho, 'rb') as f:\n"
+        "                r = requests.post(url, data={'chat_id': str(ADMIN_CHAT_ID)}, files={campo: (os.path.basename(caminho), f, mime)}, timeout=60)\n"
+        "            try:\n"
+        "                resp = r.json()\n"
+        "            except Exception:\n"
+        "                resp = {}\n"
+        "            if resp.get('ok'):\n"
+        "                return True\n"
+        "            ultimo = metodo + ': ' + str(resp.get('description') or r.status_code)[:100]\n"
+        "        registrar_ultimo_erro('voz_envio_falhou: ' + _mascarar_segredo(ultimo)[:110])\n"
+        "        if avisar_falha:\n"
+        "            enviar_mensagem_privada('CEO, gerei o audio mas o Telegram recusou o envio. Segue em texto; ja registrei o erro.')\n"
+        "        return False\n"
         "    except Exception as exc:\n"
-        "        registrar_ultimo_erro('voz_tts: ' + _mascarar_segredo(exc)[:80])\n"
+        "        registrar_ultimo_erro('voz_tts: ' + _mascarar_segredo(exc)[:100])\n"
+        "        if avisar_falha:\n"
+        "            try: enviar_mensagem_privada('CEO, a voz falhou aqui. Segue em texto; ja registrei o erro.')\n"
+        "            except Exception: pass\n"
         "        return False\n"
         "    finally:\n"
         "        for p in (mp3, ogg):\n"
@@ -425,11 +447,13 @@ def _aplicar_patches_v16_8(src):
         "        enviar_mensagem_privada('🎙️ <b>Entendi:</b> ' + _esc(transcricao[:600]))\n"
         "        if transcricao.startswith('/'):\n"
         "            processar_comando_admin(transcricao)\n"
+        "            _enviar_voz_privada('Pronto, CEO. Executei e te respondi em texto aqui em cima.', avisar_falha=False)\n"
         "            return\n"
         "        with STATE_LOCK:\n"
         "            _tem_sug = bool(ESTADO.get('aguardando_sugestao_job'))\n"
         "        if _tem_sug:\n"
         "            processar_sugestao_estoico_texto(transcricao)\n"
+        "            _enviar_voz_privada('Recebido, CEO. Sua sugestao entrou e te respondi em texto aqui em cima.', avisar_falha=False)\n"
         "            return\n"
         "        resposta = executar_orquestrador(transcricao)\n"
         "        _enviar_privado_longo(resposta)\n"
@@ -463,6 +487,42 @@ def _aplicar_patches_v16_8(src):
         '"• <b>Mandar áudio</b> — eu ouço, transcrevo e respondo em texto + voz\\n"\n            "• <b>Enviar vídeo (&lt;= 20 MB)</b>',
         "voz_ajuda",
     )
+
+    # ---- v16.12: voz masculina grave garantida + personalidade parceira ----
+    # Causa da voz feminina v16.11: _gerar_tts_edge tinha fallback
+    # pt-BR-FranciscaNeural quando Antonio falhava. Removido: Magnum e homem.
+    src = _sub_unico(
+        src,
+        'def _gerar_tts_edge(texto, caminho_mp3, voz=None, return_marks=False):',
+        'def _gerar_tts_edge(texto, caminho_mp3, voz=None, return_marks=False, pitch="+0Hz", rate="+0%"):',
+        "tts_pitch_assinatura",
+    )
+    src = _sub_unico(
+        src,
+        '    vozes = [voz or TTS_VOZ_ACHADOS, "pt-BR-FranciscaNeural"]',
+        '    vozes = ["pt-BR-AntonioNeural"]  # Magnum: voz masculina sempre, sem fallback feminino',
+        "tts_sem_fallback_feminino",
+    )
+    src = _sub_unico(
+        src,
+        'comm = edge_tts.Communicate(texto, voice=v, rate="+0%", boundary="WordBoundary")',
+        'comm = edge_tts.Communicate(texto, voice=v, rate=rate, pitch=pitch, boundary="WordBoundary")',
+        "tts_pitch_comunicate",
+    )
+    src = _sub_unico(
+        src,
+        'comm = edge_tts.Communicate(texto, voice=v, rate="+0%")',
+        'comm = edge_tts.Communicate(texto, voice=v, rate=rate)',
+        "tts_pitch_fallback",
+    )
+    # Personalidade no privado: parceiro, nao so trabalho (overlay, sem mexer
+    # nos prompts de conteudo/ofertas/relatorios)
+    src = _sub_unico(
+        src,
+        '        system_txt=PROMPTS_MAGNUM[sub],\n        max_tokens=560,',
+        '        system_txt=PROMPTS_MAGNUM[sub] + " PERSONALIDADE NO PRIVADO: voce e o Magnum, parceiro proximo do CEO Dom Oliver, homem, voz grave. Conversa como parceiro: leve, humor discreto, papo normal sem puxar trabalho toda hora; se ele so cumprimentar ou puxar assunto leve, responda leve e curto, sem pauta de trabalho. Trabalho so quando o assunto for trabalho: ai sim direto, competente e executavel. Nunca soe como robo corporativo nem repita trabalho, trabalho, trabalho.",\n        max_tokens=560,',
+        "personalidade_parceiro",
+    )
     return src
 
 
@@ -473,9 +533,9 @@ def _main():
         f.write(final_src)
     compile(final_src, OUT_V16_8, "exec")
     n_lin = final_src.count("\n") + 1
-    print(f"[v16.11 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
+    print(f"[v16.12 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
     if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
-        print("[v16.11 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
+        print("[v16.12 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
         return
     ns = {"__name__": "__main__", "__file__": OUT_V16_8}
     exec(compile(final_src, OUT_V16_8, "exec"), ns)
