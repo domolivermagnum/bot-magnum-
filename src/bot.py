@@ -1,5 +1,5 @@
 # ==============================================================================
-# BOT MAGNUM — LAUNCHER 2026-12-29-v16.37 (frase 8h + livro 19h) (encadeado na base imutavel 3c8c20d)
+# BOT MAGNUM — LAUNCHER 2026-12-29-v16.38 (sala: registro pre-publicacao + mensagem/lote Luke->CEO) (encadeado na base imutavel 3c8c20d)
 # ==============================================================================
 # Diretrizes de trabalho (funil) aplicadas sem mexer no que ja funciona:
 #   1) Titulo/gancho nascem da DOR de quem busca (ansiedade, preguiça, foco,
@@ -27,7 +27,7 @@ BASE_COMMIT = "3c8c20dde011985b75f66f1426ba88aba14225a2"
 BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE_COMMIT}/src/bot.py"
 BASE_V16_4_SHA256 = "12e67a3f4922c2abc024ebc6b5704419506fd52e0db281d3ba9f3be72020bbf1"
 BASE_FILE = "/tmp/_magnum_v16_4_launcher.py"
-OUT_V16_8 = "/tmp/bot_magnum_v16.37.py"
+OUT_V16_8 = "/tmp/bot_magnum_v16.38.py"
 
 
 def _sub_unico(src, antigo, novo, rotulo):
@@ -62,7 +62,7 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         'VERSAO = "2026-12-27-v16.4"',
-        'VERSAO = "2026-12-29-v16.37"',
+        'VERSAO = "2026-12-29-v16.38"',
         "VERSAO",
     )
 
@@ -1508,7 +1508,7 @@ def _negar_convidado_midia():
     src = _sub_unico(
         src,
         'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22"',
-        'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22 | voz_convidado=v16.23 | kits_destino=v16.24 | kits_fb=v16.25 | kits_fb_marcas=v16.26 | kits_ig_marcas=v16.27 | li_sem_propaganda=v16.28 | oferta_teste=v16.29 | simples=v16.30 | oferta_sem_video=v16.31 | tts_oferta=v16.32 | video_oferta=v16.32 | sala_video=v16.33 | imagem_lojas=v16.34 | kits_copiar=v16.35 | sala_linkedin=v16.36 | frase_livro=v16.37"',
+        'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22 | voz_convidado=v16.23 | kits_destino=v16.24 | kits_fb=v16.25 | kits_fb_marcas=v16.26 | kits_ig_marcas=v16.27 | li_sem_propaganda=v16.28 | oferta_teste=v16.29 | simples=v16.30 | oferta_sem_video=v16.31 | tts_oferta=v16.32 | video_oferta=v16.32 | sala_video=v16.33 | imagem_lojas=v16.34 | kits_copiar=v16.35 | sala_linkedin=v16.36 | frase_livro=v16.37 | sala_publica=v16.38"',
         "health_v1623",
     )
 
@@ -2143,6 +2143,148 @@ def _negar_convidado_midia():
     )
 
 
+    # ---- v16.38: sala registra pre-publicacao + mensagem/lote Luke->CEO ----
+    # Regra do CEO 2026-12-29: toda publicacao do Magnum passa pela sala
+    # antes de postar (registro, sem bloquear esperando aprovacao).
+    # Registro dentro de telegram_api quando destino = CANAL_ID: cobre
+    # oferta, livro, frase, comunidade e enquete de uma vez.
+    # Luke le depois em POST /sala/publicacoes (mesmo segredo da sala).
+    # Luke fala com o CEO no privado via POST /sala/mensagem (texto) e
+    # POST /sala/lote (itens titulo+link, botoes URL + Aprovar tudo).
+    _helpers38 = (
+        "\n# ---- v16.38 sala: registro pre-publicacao + mensagem/lote ----\n"
+        "ARQ_PUBLICACOES_SALA = '/tmp/magnum_publicacoes_sala.json'\n"
+        "ARQ_LOTES_SALA = '/tmp/magnum_lotes_sala.json'\n"
+        "def _registrar_publicacao_sala(metodo, payload):\n"
+        "    try:\n"
+        "        if metodo not in ('sendMessage', 'sendPhoto', 'sendPoll', 'sendVideo'):\n"
+        "            return\n"
+        "        if not isinstance(payload, dict) or str(payload.get('chat_id') or '') != str(CANAL_ID):\n"
+        "            return\n"
+        "        texto = str(payload.get('text') or payload.get('caption') or payload.get('question') or '')\n"
+        "        limpo = re.sub(r'<[^>]+>', ' ', texto)\n"
+        "        limpo = re.sub(r'\\s+', ' ', limpo).strip()\n"
+        "        links = re.findall(r'https?://\\S+', limpo)\n"
+        "        precos = re.findall(r'R\\$\\s*[\\d.,]+', limpo)\n"
+        "        baixo = limpo.lower()\n"
+        "        tipo = ('enquete' if metodo == 'sendPoll' else\n"
+        "                'livro' if 'livro do dia' in baixo else\n"
+        "                'frase' if 'frase do dia' in baixo else\n"
+        "                'oferta' if (precos or 'publicidade' in baixo) else 'comunidade')\n"
+        "        regs = _ler_json(ARQ_PUBLICACOES_SALA, [])\n"
+        "        if not isinstance(regs, list):\n"
+        "            regs = []\n"
+        "        regs.append({'tipo': tipo, 'metodo': metodo, 'resumo': limpo[:300],\n"
+        "                     'link': links[0] if links else '', 'preco': precos[0] if precos else '',\n"
+        "                     'horario_brt': agora_brt().strftime('%d/%m/%Y %H:%M:%S BRT'), 'ts': int(time.time())})\n"
+        "        _salvar_json(ARQ_PUBLICACOES_SALA, regs[-100:])\n"
+        "    except Exception as _exc38:\n"
+        "        try:\n"
+        "            registrar_ultimo_erro('sala_publicacao registro: ' + _mascarar_segredo(_exc38)[:90])\n"
+        "        except Exception:\n"
+        "            pass\n"
+        "def _sala_publicacoes(corpo):\n"
+        "    regs = _ler_json(ARQ_PUBLICACOES_SALA, [])\n"
+        "    if not isinstance(regs, list):\n"
+        "        regs = []\n"
+        "    try:\n"
+        "        limite = max(1, min(100, int(corpo.get('limite') or 20)))\n"
+        "    except Exception:\n"
+        "        limite = 20\n"
+        "    return 200, {'ok': True, 'total': len(regs), 'publicacoes': regs[-limite:]}\n"
+        "def _sala_mensagem(corpo):\n"
+        "    texto = str(corpo.get('texto') or '').strip()[:3900]\n"
+        "    if not texto:\n"
+        "        return 400, {'ok': False, 'erro': 'texto_obrigatorio'}\n"
+        "    res = enviar_mensagem_privada(_esc(texto), parse_mode='HTML', chat_id=str(ADMIN_CHAT_ID))\n"
+        "    return 200, {'ok': bool(res.get('ok')), 'enviado_ceo': bool(res.get('ok')), 'destino': 'privado_ceo'}\n"
+        "def _sala_lote(corpo):\n"
+        "    itens = corpo.get('itens') if isinstance(corpo.get('itens'), list) else []\n"
+        "    limpos = []\n"
+        "    for _it in itens[:20]:\n"
+        "        if not isinstance(_it, dict):\n"
+        "            continue\n"
+        "        _tit = str(_it.get('titulo') or '').strip()[:90]\n"
+        "        _link = str(_it.get('link') or '').strip()\n"
+        "        if _tit and _link.lower().startswith(('https://', 'http://')):\n"
+        "            limpos.append({'titulo': _tit, 'link': _link})\n"
+        "    if not limpos:\n"
+        "        return 400, {'ok': False, 'erro': 'itens_titulo_link_obrigatorios'}\n"
+        "    titulo_lote = str(corpo.get('titulo') or 'Lote do dia').strip()[:120]\n"
+        "    lote_id = 'lote' + str(int(time.time()))\n"
+        "    lotes = _ler_json(ARQ_LOTES_SALA, {})\n"
+        "    if not isinstance(lotes, dict):\n"
+        "        lotes = {}\n"
+        "    lotes[lote_id] = {'titulo': titulo_lote, 'itens': limpos, 'aprovado': False, 'ts': int(time.time())}\n"
+        "    _salvar_json(ARQ_LOTES_SALA, lotes)\n"
+        "    linhas = [[{'text': '🔗 ' + _it['titulo'][:45], 'url': _it['link']}] for _it in limpos]\n"
+        "    linhas.append([{'text': '✅ Aprovar tudo', 'callback_data': 'lote_apr:' + lote_id}])\n"
+        "    txt = '📚 <b>' + _esc(titulo_lote) + '</b>' + chr(10) + chr(10) + chr(10).join(str(_i + 1) + '. ' + _esc(_it['titulo']) for _i, _it in enumerate(limpos)) + chr(10) + chr(10) + '<i>Clica nos botoes pra abrir e por na vitrine. Aprovou tudo, toca no botao verde.</i>'\n"
+        "    res = enviar_mensagem_privada(txt, reply_markup={'inline_keyboard': linhas}, chat_id=str(ADMIN_CHAT_ID))\n"
+        "    return 200, {'ok': bool(res.get('ok')), 'lote_id': lote_id, 'itens': len(limpos), 'enviado_ceo': bool(res.get('ok'))}\n"
+        "\n"
+    )
+    src = _sub_unico(
+        src,
+        'class MagnumHTTPHandler(BaseHTTPRequestHandler):',
+        _helpers38 + 'class MagnumHTTPHandler(BaseHTTPRequestHandler):',
+        "sala38_helpers",
+    )
+    # registro pre-publicacao dentro de telegram_api (destino canal)
+    src = _sub_unico(
+        src,
+        'def telegram_api(metodo, payload=None, timeout=20):\n',
+        'def telegram_api(metodo, payload=None, timeout=20):\n'
+        '    _registrar_publicacao_sala(metodo, payload)\n',
+        "sala38_registro",
+    )
+    # rotas novas na sala (mesmo segredo)
+    src = _sub_unico(
+        src,
+        '        if parsed.path.lower() in ("/sala/video-oferta", "/sala/ultima-oferta"):\n',
+        '        if parsed.path.lower() in ("/sala/video-oferta", "/sala/ultima-oferta", "/sala/publicacoes", "/sala/mensagem", "/sala/lote"):\n',
+        "sala38_rotas_lista",
+    )
+    src = _sub_unico(
+        src,
+        '            if parsed.path.lower() == "/sala/video-oferta":\n'
+        '                _code_s, _obj_s = _sala_video_oferta(_corpo_sala)\n'
+        '            else:\n'
+        '                _code_s, _obj_s = _sala_ultima_oferta(_corpo_sala)\n',
+        '            if parsed.path.lower() == "/sala/video-oferta":\n'
+        '                _code_s, _obj_s = _sala_video_oferta(_corpo_sala)\n'
+        '            elif parsed.path.lower() == "/sala/publicacoes":\n'
+        '                _code_s, _obj_s = _sala_publicacoes(_corpo_sala)\n'
+        '            elif parsed.path.lower() == "/sala/mensagem":\n'
+        '                _code_s, _obj_s = _sala_mensagem(_corpo_sala)\n'
+        '            elif parsed.path.lower() == "/sala/lote":\n'
+        '                _code_s, _obj_s = _sala_lote(_corpo_sala)\n'
+        '            else:\n'
+        '                _code_s, _obj_s = _sala_ultima_oferta(_corpo_sala)\n',
+        "sala38_rotas_dispatch",
+    )
+    # callback Aprovar tudo do lote
+    src = _sub_unico(
+        src,
+        '    if acao == "est_cancel_sug":\n',
+        '    if acao == "lote_apr":\n'
+        '        _lotes38 = _ler_json(ARQ_LOTES_SALA, {})\n'
+        '        _lote38 = _lotes38.get(job_id) if isinstance(_lotes38, dict) else None\n'
+        '        if _lote38:\n'
+        '            _lote38["aprovado"] = True\n'
+        '            _lote38["aprovado_brt"] = agora_brt().strftime("%d/%m/%Y %H:%M BRT")\n'
+        '            _lotes38[job_id] = _lote38\n'
+        '            _salvar_json(ARQ_LOTES_SALA, _lotes38)\n'
+        '            enviar_mensagem_privada("✅ <b>Lote aprovado tudo, CEO!</b> " + _esc(str(_lote38.get("titulo") or "Lote")) + " — " + str(len(_lote38.get("itens") or [])) + " itens registrados como aprovados.")\n'
+        '        else:\n'
+        '            enviar_mensagem_privada("⚠️ Lote nao encontrado (servidor reiniciou). Pede pro Luke reenviar.")\n'
+        '        return\n'
+        '\n'
+        '    if acao == "est_cancel_sug":\n',
+        "sala38_lote_callback",
+    )
+
+
     return src
 
 
@@ -2153,9 +2295,9 @@ def _main():
         f.write(final_src)
     compile(final_src, OUT_V16_8, "exec")
     n_lin = final_src.count("\n") + 1
-    print(f"[v16.37 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
+    print(f"[v16.38 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
     if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
-        print("[v16.37 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
+        print("[v16.38 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
         return
     ns = {"__name__": "__main__", "__file__": OUT_V16_8}
     exec(compile(final_src, OUT_V16_8, "exec"), ns)
