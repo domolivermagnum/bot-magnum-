@@ -1,5 +1,5 @@
 # ==============================================================================
-# BOT MAGNUM — LAUNCHER 2026-12-29-v16.14 (kit abre direto na tela de postar; voz v16.13 intacta) (encadeado na base imutavel 3c8c20d)
+# BOT MAGNUM — LAUNCHER 2026-12-29-v16.15 (cerebro: audio = mesmo orquestrador + autoconhecimento; kit/voz intactos) (encadeado na base imutavel 3c8c20d)
 # ==============================================================================
 # Diretrizes de trabalho (funil) aplicadas sem mexer no que ja funciona:
 #   1) Titulo/gancho nascem da DOR de quem busca (ansiedade, preguica, foco,
@@ -27,13 +27,13 @@ BASE_COMMIT = "3c8c20dde011985b75f66f1426ba88aba14225a2"
 BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE_COMMIT}/src/bot.py"
 BASE_V16_4_SHA256 = "12e67a3f4922c2abc024ebc6b5704419506fd52e0db281d3ba9f3be72020bbf1"
 BASE_FILE = "/tmp/_magnum_v16_4_launcher.py"
-OUT_V16_8 = "/tmp/bot_magnum_v16_14.py"
+OUT_V16_8 = "/tmp/bot_magnum_v16_15.py"
 
 
 def _sub_unico(src, antigo, novo, rotulo):
     qtd = src.count(antigo)
     if qtd != 1:
-        raise RuntimeError(f"[v16.14 patch] ancora '{rotulo}' encontrada {qtd}x (esperado 1)")
+        raise RuntimeError(f"[v16.15 patch] ancora '{rotulo}' encontrada {qtd}x (esperado 1)")
     return src.replace(antigo, novo, 1)
 
 
@@ -43,17 +43,17 @@ def _baixar_e_gerar_v16_4():
         raw = resp.read()
     sha = hashlib.sha256(raw).hexdigest()
     if sha != BASE_V16_4_SHA256:
-        raise RuntimeError(f"[v16.14 boot] SHA-256 divergente da base {BASE_COMMIT[:7]}: {sha}")
+        raise RuntimeError(f"[v16.15 boot] SHA-256 divergente da base {BASE_COMMIT[:7]}: {sha}")
     with open(BASE_FILE, "wb") as f:
         f.write(raw)
     env = dict(os.environ)
     env["MAGNUM_ONLY_BUILD"] = "1"
     proc = subprocess.run([sys.executable, BASE_FILE], env=env, capture_output=True, text=True)
     if proc.returncode != 0:
-        raise RuntimeError(f"[v16.14 boot] falha ao expandir base v16.4:\n{proc.stdout}\n{proc.stderr}")
+        raise RuntimeError(f"[v16.15 boot] falha ao expandir base v16.4:\n{proc.stdout}\n{proc.stderr}")
     v16_4_path = "/tmp/bot_magnum_v16_4.py"
     if not os.path.exists(v16_4_path):
-        raise RuntimeError("[v16.14 boot] arquivo expandido /tmp/bot_magnum_v16_4.py nao encontrado.")
+        raise RuntimeError("[v16.15 boot] arquivo expandido /tmp/bot_magnum_v16_4.py nao encontrado.")
     with open(v16_4_path, "r", encoding="utf-8") as f:
         return f.read()
 
@@ -62,7 +62,7 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         'VERSAO = "2026-12-27-v16.4"',
-        'VERSAO = "2026-12-29-v16.14"',
+        'VERSAO = "2026-12-29-v16.15"',
         "VERSAO",
     )
 
@@ -341,7 +341,7 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         "| fila_pub=v16.4\",",
-        "| fila_pub=v16.4 | funil=v16.5 | equipe=v16.6 | sala=v16.7 | audio=v16.8 | sala_paralela=v16.8 | yt_publico=v16.9 | retencao=v16.10 | relatorio_noite=v16.10 | voz=v16.13 | personalidade=v16.13 | kit=v16.14\",",
+        "| fila_pub=v16.4 | funil=v16.5 | equipe=v16.6 | sala=v16.7 | audio=v16.8 | sala_paralela=v16.8 | yt_publico=v16.9 | retencao=v16.10 | relatorio_noite=v16.10 | voz=v16.13 | personalidade=v16.13 | kit=v16.14 | cerebro=v16.15\",",
         "health_v16_7",
     )
 
@@ -562,7 +562,7 @@ def _aplicar_patches_v16_8(src):
     # Ordem numerada nos botoes: 2 copiar legenda (nos dois kits)
     _cop = 'linha_cop = [{"text": kit["copy_label"], "copy_text": {"text": kit["copy_val"]}}]'
     if src.count(_cop) != 2:
-        raise RuntimeError(f"[v16.14 patch] ancora 'kit_copiar2' encontrada {src.count(_cop)}x (esperado 2)")
+        raise RuntimeError(f"[v16.15 patch] ancora 'kit_copiar2' encontrada {src.count(_cop)}x (esperado 2)")
     src = src.replace(_cop, 'linha_cop = [{"text": "2\ufe0f\u20e3 " + kit["copy_label"], "copy_text": {"text": kit["copy_val"]}}]')
     # Botao principal: abrir direto pra postar + baixar numerado (kit video)
     src = _sub_unico(
@@ -591,6 +591,75 @@ def _aplicar_patches_v16_8(src):
         '        f"\u2705 <b>Kit de oferta pronto \u2014 {_esc(nome_rede)}</b>\\n<i>1) Baixe o MP4 acima \u00b7 2) Copie a legenda \u00b7 3) Abra a rede e cole.</i>\\n\U0001f4a1 {_esc(kit[\'dica\'])}",',
         "kit_passos_oferta",
     )
+
+    # ---- v16.15: cerebro no audio (mesmo orquestrador + autoconhecimento) ----
+    # Causa do "burrão no áudio": (1) contexto sem o que o Magnum faz (kits/
+    # botoes/YouTube direto) -> respondia sem saber de si; (2) roteamento:
+    # "botao" contem "bot" e caia em memoria_ops; (3) erro de transcricao
+    # (groq_http_...) era tratado como pergunta do CEO.
+    # Audio e texto ja chamam executar_orquestrador; aqui unifica de vez:
+    # provedor forte preferido, autoconhecimento e guarda de transcricao.
+    src = _sub_unico(
+        src,
+        '        f"CONTEXTO DO SISTEMA: Bot Magnum {VERSAO} | Pool IA: {_status_pool_resumo()} | Memoria: {modo_mem} | "',
+        '        f"CONTEXTO DO SISTEMA: Bot Magnum {VERSAO} | Pool IA: {_status_pool_resumo()} | Memoria: {modo_mem} | "\n        "O QUE VOCE (MAGNUM) FAZ, fato atual: recebe o video do CEO no Telegram, edita (corte, legenda, volume) e devolve pra aprovacao; "\n        "aprovado, entrega kits por rede numerados: 1 baixar MP4, 2 copiar legenda/titulo, 3 abrir a rede direto na tela de postar "\n        "(TikTok/Instagram/YouTube upload; Facebook abre a Pagina) pra ele escolher o video, colar e publicar em 2-3 toques; "\n        "YouTube Estoicismo posta direto por API e sai publico; TikTok/Instagram/Facebook NAO postam sozinhos (sem token, risco de bloqueio), e pelo kit; "\n        "cuida dos canais Achados Magnum Telegram/WhatsApp (ofertas, livros, reflexao), relatorio interno 20h no privado do CEO junto do Diario; "\n        "ouve audio no privado e responde direto em voz masculina grave. Pergunta sobre voce, script, versao, botoes ou postar: "\n        "responda DIRETO com esses fatos, sem inventar e sem enrolar. | "',
+        "cerebro_autoconhecimento",
+    )
+    src = _sub_unico(
+        src,
+        '        max_tokens=560,\n        temperature=0.45,\n        timeout=35,\n    )',
+        '        max_tokens=560,\n        temperature=0.45,\n        timeout=35,\n        preferir="gemini",\n    )',
+        "cerebro_provedor_forte",
+    )
+    # Roteamento: postar/kit/botao/aprovacao -> redes; script/versao -> memoria_ops
+    src = _sub_unico(
+        src,
+        '    low = str(texto or "").lower()\n    if any(k in low for k in ("estoic"',
+        '    low = str(texto or "").lower()\n'
+        '    if any(k in low for k in ("postar", "kit", "botao", "botão", "botoes", "botões", "aprovacao", "aprovação", "publicar direto", "tela de postar")):\n'
+        '        return "especialista_redes"\n'
+        '    if any(k in low for k in ("script", "versao", "versão", "mudanca no", "mudança no", "cerebro", "cérebro")):\n'
+        '        return "memoria_ops"\n'
+        '    if any(k in low for k in ("estoic"',
+        "cerebro_roteamento",
+    )
+    # Personalidade: trabalho = direto primeiro
+    src = _sub_unico(
+        src,
+        'Trabalho so quando o assunto for trabalho: ai sim direto, competente e executavel.',
+        'Trabalho so quando o assunto for trabalho: ai sim responda a pergunta DIRETO primeiro, correto e executavel, sem rodeio nem papo leve antes.',
+        "cerebro_trabalho_direto",
+    )
+    # Whisper com vocabulario do CEO/Magnum (transcricao menos torta)
+    src = _sub_unico(
+        src,
+        'data={"model": GROQ_WHISPER_MODEL, "language": "pt", "response_format": "verbose_json", "timestamp_granularities[]": "word"},',
+        'data={"model": GROQ_WHISPER_MODEL, "language": "pt", "response_format": "verbose_json", "timestamp_granularities[]": "word", "prompt": "Dom Oliver, Magnum, estoicismo, Marco Aurelio, Seneca, kit de postagem, botao, aprovar video, postar direto, TikTok, Instagram, YouTube, Facebook, Telegram, WhatsApp, Achados Magnum, roteiro, legenda."},',
+        "cerebro_whisper_vocab",
+    )
+    # Guarda: erro/curta/ambigua -> pede repetir em audio, nao inventa
+    src = _sub_unico(
+        src,
+        "        transcricao = (transcricao or '').strip()\n"
+        "        if len(transcricao) < 2:\n"
+        "            enviar_mensagem_privada('Ouvi, mas nao entendi o audio. Fala de novo, um pouco mais perto do celular.')\n"
+        "            return\n",
+        "        transcricao = (transcricao or '').strip()\n"
+        "        _low_tr = transcricao.lower()\n"
+        "        if _low_tr.startswith(('groq_', 'groq ', 'groq_api_key')):\n"
+        "            registrar_ultimo_erro('transcricao_falhou: ' + _mascarar_segredo(transcricao)[:90])\n"
+        "            if not _enviar_voz_privada('CEO, nao consegui transcrever seu audio aqui. Repete pra mim, por favor?', avisar_falha=False):\n"
+        "                enviar_mensagem_privada('Nao consegui transcrever seu audio. Repete pra mim, CEO.')\n"
+        "            return\n"
+        "        _palavras_tr = [w for w in re.split(r'[^0-9a-zà-ÿ]+', _low_tr) if w]\n"
+        "        _saudacoes = {'oi', 'ola', 'olá', 'beleza', 'fala', 'eai', 'opa', 'magnum', 'magno', 'bom', 'dia', 'tarde', 'noite', 'tudo', 'bem', 'certo', 'valeu', 'obrigado'}\n"
+        "        if len(transcricao) < 3 or (len(_palavras_tr) <= 1 and not set(_palavras_tr) & _saudacoes):\n"
+        "            registrar_ultimo_erro('transcricao_curta_ambigua: ' + _mascarar_segredo(transcricao)[:60])\n"
+        "            if not _enviar_voz_privada('Nao peguei direito, CEO. Repete pra mim?', avisar_falha=False):\n"
+        "                enviar_mensagem_privada('Nao peguei direito. Repete pra mim, CEO?')\n"
+        "            return\n",
+        "cerebro_guarda_transcricao",
+    )
     return src
 
 
@@ -601,9 +670,9 @@ def _main():
         f.write(final_src)
     compile(final_src, OUT_V16_8, "exec")
     n_lin = final_src.count("\n") + 1
-    print(f"[v16.14 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
+    print(f"[v16.15 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
     if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
-        print("[v16.14 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
+        print("[v16.15 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
         return
     ns = {"__name__": "__main__", "__file__": OUT_V16_8}
     exec(compile(final_src, OUT_V16_8, "exec"), ns)
