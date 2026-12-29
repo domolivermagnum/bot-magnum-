@@ -1,5 +1,5 @@
 # ==============================================================================
-# BOT MAGNUM — LAUNCHER 2026-12-29-v16.25 (kits destino certo: IG/TT/FB propaganda nos Stories; resto intacto) (encadeado na base imutavel 3c8c20d)
+# BOT MAGNUM — LAUNCHER 2026-12-29-v16.26 (kit Facebook: bloco Marcar perfis c/ 4 perfis do CEO; resto intacto) (encadeado na base imutavel 3c8c20d)
 # ==============================================================================
 # Diretrizes de trabalho (funil) aplicadas sem mexer no que ja funciona:
 #   1) Titulo/gancho nascem da DOR de quem busca (ansiedade, preguica, foco,
@@ -27,7 +27,7 @@ BASE_COMMIT = "3c8c20dde011985b75f66f1426ba88aba14225a2"
 BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE_COMMIT}/src/bot.py"
 BASE_V16_4_SHA256 = "12e67a3f4922c2abc024ebc6b5704419506fd52e0db281d3ba9f3be72020bbf1"
 BASE_FILE = "/tmp/_magnum_v16_4_launcher.py"
-OUT_V16_8 = "/tmp/bot_magnum_v16_25.py"
+OUT_V16_8 = "/tmp/bot_magnum_v16_26.py"
 
 
 def _sub_unico(src, antigo, novo, rotulo):
@@ -62,7 +62,7 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         'VERSAO = "2026-12-27-v16.4"',
-        'VERSAO = "2026-12-29-v16.25"',
+        'VERSAO = "2026-12-29-v16.26"',
         "VERSAO",
     )
 
@@ -1508,8 +1508,37 @@ def _negar_convidado_midia():
     src = _sub_unico(
         src,
         'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22"',
-        'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22 | voz_convidado=v16.23 | kits_destino=v16.24 | kits_fb=v16.25"',
+        'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22 | voz_convidado=v16.23 | kits_destino=v16.24 | kits_fb=v16.25 | kits_fb_marcas=v16.26"',
         "health_v1623",
+    )
+
+    # ---- v16.26: kit Facebook marca os outros perfis do CEO ----
+    # CEO 2026-12-29: marcar os outros perfis dele para o post aparecer no
+    # feed deles. Bloco pronto p/ copiar (mensagem <code> + botao copy_text)
+    # nos kits Facebook de video (estoico/Achados) e de oferta. Sem @ inventado:
+    # so os links share que ele mandou; principal por ultimo.
+    src = _sub_unico(
+        src,
+        'def _montar_kit_rede(job, rede, canal="estoico"):',
+        '_FB_MARCAR_TXT = (\n'
+        '    "Marcar perfis:\\n"\n'
+        '    "https://www.facebook.com/share/1RVXWzAymb/\\n"\n'
+        '    "https://www.facebook.com/share/19p4WbmxHF/\\n"\n'
+        '    "https://www.facebook.com/share/1AAhvk6Qsq/\\n"\n'
+        '    "https://www.facebook.com/share/1FkrAfXsng/"\n'
+        ')\n\n\n'
+        'def _montar_kit_rede(job, rede, canal="estoico"):',
+        "fb_marcar_const",
+    )
+    _anc = "    linhas.append(linha_cop)\n"
+    if src.count(_anc) != 2:
+        raise RuntimeError(f"[v16.26 patch] ancora 'fb_marcar_kits' encontrada {src.count(_anc)}x (esperado 2)")
+    src = src.replace(
+        _anc,
+        _anc
+        + '    if rede == "fb":\n'
+        + '        enviar_mensagem_privada(f"\U0001f3f7\ufe0f <b>Marcar perfis (toque no bloco para copiar):</b>\\n<code>{_esc(_FB_MARCAR_TXT)}</code>\\n<i>Marque/mencione esses perfis na legenda para o post aparecer no feed deles.</i>")\n'
+        + '        linhas.append([{"text": "\U0001f4cb Copiar Marcar Perfis", "copy_text": {"text": _FB_MARCAR_TXT}}])\n',
     )
     return src
 
@@ -1521,9 +1550,9 @@ def _main():
         f.write(final_src)
     compile(final_src, OUT_V16_8, "exec")
     n_lin = final_src.count("\n") + 1
-    print(f"[v16.25 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
+    print(f"[v16.26 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
     if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
-        print("[v16.25 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
+        print("[v16.26 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
         return
     ns = {"__name__": "__main__", "__file__": OUT_V16_8}
     exec(compile(final_src, OUT_V16_8, "exec"), ns)
