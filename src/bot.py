@@ -1,5 +1,5 @@
 # ==============================================================================
-# BOT MAGNUM — LAUNCHER 2026-12-29-v16.23 (voz do convidado: TTS resiliente; resto intacto) (encadeado na base imutavel 3c8c20d)
+# BOT MAGNUM — LAUNCHER 2026-12-29-v16.24 (kits destino certo: IG/TT propaganda nos Stories; resto intacto) (encadeado na base imutavel 3c8c20d)
 # ==============================================================================
 # Diretrizes de trabalho (funil) aplicadas sem mexer no que ja funciona:
 #   1) Titulo/gancho nascem da DOR de quem busca (ansiedade, preguica, foco,
@@ -27,7 +27,7 @@ BASE_COMMIT = "3c8c20dde011985b75f66f1426ba88aba14225a2"
 BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE_COMMIT}/src/bot.py"
 BASE_V16_4_SHA256 = "12e67a3f4922c2abc024ebc6b5704419506fd52e0db281d3ba9f3be72020bbf1"
 BASE_FILE = "/tmp/_magnum_v16_4_launcher.py"
-OUT_V16_8 = "/tmp/bot_magnum_v16_23.py"
+OUT_V16_8 = "/tmp/bot_magnum_v16_24.py"
 
 
 def _sub_unico(src, antigo, novo, rotulo):
@@ -62,7 +62,7 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         'VERSAO = "2026-12-27-v16.4"',
-        'VERSAO = "2026-12-29-v16.23"',
+        'VERSAO = "2026-12-29-v16.24"',
         "VERSAO",
     )
 
@@ -560,7 +560,34 @@ def _aplicar_patches_v16_8(src):
         '        return "3\ufe0f\u20e3 Abrir YouTube Magnum"\n'
         '    if rede == "yt":\n'
         '        return "3\ufe0f\u20e3 Abrir YouTube Estoicismo"\n'
+        '    if rede == "ig" and canal == "achados":\n'
+        '        return "3\ufe0f\u20e3 Abrir Instagram (Stories)"\n'
+        '    if rede == "ig":\n'
+        '        return "3\ufe0f\u20e3 Abrir Instagram (Reel)"\n'
+        '    if rede == "tt" and canal == "achados":\n'
+        '        return "3\ufe0f\u20e3 Abrir TikTok (Stories)"\n'
+        '    if rede == "tt":\n'
+        '        return "3\ufe0f\u20e3 Abrir TikTok (feed)"\n'
         '    return f"3\ufe0f\u20e3 Abrir p/ postar: {nome_rede.split(chr(32), 1)[1].split(chr(32)+chr(40))[0]}"\n\n\n'
+        '# v16.24 (CEO 2026-12-29): destino certo em tudo. Instagram e TikTok sao\n'
+        '# a MESMA conta pra estoicismo e Achados: propaganda mora nos Stories,\n'
+        '# feed/Reels quase so estoicismo. TikTok separa por pasta o que vai ao feed.\n'
+        'def _destino_kit(rede, canal="estoico"):\n'
+        '    if rede == "ig" and canal == "achados":\n'
+        '        return "Destino: Stories do Instagram (@dom_oliver_7), NAO Reel/feed. Propaganda mora nos Stories; feed/Reels quase so estoicismo (propaganda no feed ~1x/semana, como achado com criterio). Depois salve no destaque Achados."\n'
+        '    if rede == "ig":\n'
+        '        return "Destino: Reel do Instagram (@dom_oliver_7)."\n'
+        '    if rede == "tt" and canal == "achados":\n'
+        '        return "Destino: Stories do TikTok (mesma conta), NAO feed. Feed quase so estoicismo; o que um dia for pro feed, pasta Achados."\n'
+        '    if rede == "tt":\n'
+        '        return "Destino: feed/video do TikTok (mesma conta), pasta Estoicismo."\n'
+        '    if rede == "yt" and canal == "achados":\n'
+        '        return "Destino: YouTube Achados Magnum."\n'
+        '    if rede == "yt":\n'
+        '        return "Destino: YouTube Dom Oliver Estoicismo."\n'
+        '    if rede == "wa":\n'
+        '        return "Destino: canal Achados Magnum no WhatsApp."\n'
+        '    return "Destino: conta logada no aparelho."\n\n\n'
         'def _montar_kit_rede(job, rede, canal="estoico"):',
         "kit_url_postar",
     )
@@ -599,13 +626,14 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         '        f"<i>1) Copie a legenda acima \u00b7 2) Toque no bloco do 1\u00ba Coment\u00e1rio para copiar tudo junto.</i>"',
+        '        f"<b>{_esc(_destino_kit(rede, canal))}</b>\\n"'
         '        f"<i>1) Baixe o MP4 \u00b7 2) Copie a legenda \u00b7 3) Abra a rede, escolha o v\u00eddeo e cole. Depois fixe o 1\u00ba Coment\u00e1rio.</i>"',
         "kit_passos",
     )
     src = _sub_unico(
         src,
         '        f"\u2705 <b>Kit de oferta pronto \u2014 {_esc(nome_rede)}</b>\\n\U0001f4a1 {_esc(kit[\'dica\'])}",',
-        '        f"\u2705 <b>Kit de oferta pronto \u2014 {_esc(nome_rede)}</b>\\n<i>1) Baixe o MP4 acima \u00b7 2) Copie a legenda \u00b7 3) Abra a rede e cole.</i>\\n\U0001f4a1 {_esc(kit[\'dica\'])}",',
+        '        f"\u2705 <b>Kit de oferta pronto \u2014 {_esc(nome_rede)}</b>\\n<b>{_esc(_destino_kit(rede, \'achados\'))}</b>\\n<i>1) Baixe o MP4 acima \u00b7 2) Copie a legenda \u00b7 3) Abra a rede e cole.</i>\\n\U0001f4a1 {_esc(kit[\'dica\'])}",',
         "kit_passos_oferta",
     )
 
@@ -619,7 +647,7 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         '        f"CONTEXTO DO SISTEMA: Bot Magnum {VERSAO} | Pool IA: {_status_pool_resumo()} | Memoria: {modo_mem} | "',
-        '        f"CONTEXTO DO SISTEMA: Bot Magnum {VERSAO} | Pool IA: {_status_pool_resumo()} | Memoria: {modo_mem} | "\n        "O QUE VOCE (MAGNUM) FAZ, fato atual: recebe o video do CEO no Telegram, edita (corte, legenda, volume) e devolve pra aprovacao; "\n        "aprovado, entrega kits por rede numerados: 1 baixar MP4, 2 copiar legenda/titulo, 3 abrir a rede direto na tela de postar "\n        "(TikTok/Instagram/YouTube upload; Facebook abre a Pagina) pra ele escolher o video, colar e publicar em 2-3 toques; "\n        "YouTube Estoicismo posta direto por API e sai publico; TikTok/Instagram/Facebook NAO postam sozinhos (sem token, risco de bloqueio), e pelo kit; "\n        "cuida dos canais Achados Magnum Telegram/WhatsApp (ofertas, livros, reflexao), relatorio interno 20h no privado do CEO junto do Diario; "\n        "ouve audio no privado e responde direto em voz masculina grave. Pergunta sobre voce, script, versao, botoes ou postar: "\n        "responda DIRETO com esses fatos, sem inventar e sem enrolar. | "',
+        '        f"CONTEXTO DO SISTEMA: Bot Magnum {VERSAO} | Pool IA: {_status_pool_resumo()} | Memoria: {modo_mem} | "\n        "O QUE VOCE (MAGNUM) FAZ, fato atual: recebe o video do CEO no Telegram, edita (corte, legenda, volume) e devolve pra aprovacao; "\n        "aprovado, entrega kits por rede numerados: 1 baixar MP4, 2 copiar legenda/titulo, 3 abrir a rede direto na tela de postar "\n        "(TikTok/Instagram/YouTube upload; Facebook abre a Pagina) pra ele escolher o video, colar e publicar em 2-3 toques; "\n        "YouTube Estoicismo posta direto por API e sai publico; TikTok/Instagram/Facebook NAO postam sozinhos (sem token, risco de bloqueio), e pelo kit; "\n        "Instagram e TikTok sao a mesma conta pra estoicismo e Achados: propaganda mora nos Stories das duas, feed/Reels quase so estoicismo, TikTok separa por pasta o que vai ao feed, e os kits ja dizem o destino certo; "\n        "cuida dos canais Achados Magnum Telegram/WhatsApp (ofertas, livros, reflexao), relatorio interno 20h no privado do CEO junto do Diario; "\n        "ouve audio no privado e responde direto em voz masculina grave. Pergunta sobre voce, script, versao, botoes ou postar: "\n        "responda DIRETO com esses fatos, sem inventar e sem enrolar. | "',
         "cerebro_autoconhecimento",
     )
     src = _sub_unico(
@@ -1472,7 +1500,7 @@ def _negar_convidado_midia():
     src = _sub_unico(
         src,
         'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22"',
-        'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22 | voz_convidado=v16.23"',
+        'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22 | voz_convidado=v16.23 | kits_destino=v16.24"',
         "health_v1623",
     )
     return src
@@ -1485,9 +1513,9 @@ def _main():
         f.write(final_src)
     compile(final_src, OUT_V16_8, "exec")
     n_lin = final_src.count("\n") + 1
-    print(f"[v16.23 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
+    print(f"[v16.24 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
     if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
-        print("[v16.23 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
+        print("[v16.24 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
         return
     ns = {"__name__": "__main__", "__file__": OUT_V16_8}
     exec(compile(final_src, OUT_V16_8, "exec"), ns)
