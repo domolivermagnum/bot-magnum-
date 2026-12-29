@@ -1,5 +1,5 @@
 # ==============================================================================
-# BOT MAGNUM — LAUNCHER 2026-12-29-v16.28 (LinkedIn so estoico, sem propaganda; resto intacto) (encadeado na base imutavel 3c8c20d)
+# BOT MAGNUM — LAUNCHER 2026-12-29-v16.29 (oferta de teste real com kits, sem inventar produto) (encadeado na base imutavel 3c8c20d)
 # ==============================================================================
 # Diretrizes de trabalho (funil) aplicadas sem mexer no que ja funciona:
 #   1) Titulo/gancho nascem da DOR de quem busca (ansiedade, preguica, foco,
@@ -27,7 +27,7 @@ BASE_COMMIT = "3c8c20dde011985b75f66f1426ba88aba14225a2"
 BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE_COMMIT}/src/bot.py"
 BASE_V16_4_SHA256 = "12e67a3f4922c2abc024ebc6b5704419506fd52e0db281d3ba9f3be72020bbf1"
 BASE_FILE = "/tmp/_magnum_v16_4_launcher.py"
-OUT_V16_8 = "/tmp/bot_magnum_v16_28.py"
+OUT_V16_8 = "/tmp/bot_magnum_v16.29.py"
 
 
 def _sub_unico(src, antigo, novo, rotulo):
@@ -62,7 +62,7 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         'VERSAO = "2026-12-27-v16.4"',
-        'VERSAO = "2026-12-29-v16.28"',
+        'VERSAO = "2026-12-29-v16.29"',
         "VERSAO",
     )
 
@@ -1508,7 +1508,7 @@ def _negar_convidado_midia():
     src = _sub_unico(
         src,
         'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22"',
-        'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22 | voz_convidado=v16.23 | kits_destino=v16.24 | kits_fb=v16.25 | kits_fb_marcas=v16.26 | kits_ig_marcas=v16.27 | li_sem_propaganda=v16.28"',
+        'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22 | voz_convidado=v16.23 | kits_destino=v16.24 | kits_fb=v16.25 | kits_fb_marcas=v16.26 | kits_ig_marcas=v16.27 | li_sem_propaganda=v16.28 | oferta_teste=v16.29"',
         "health_v1623",
     )
 
@@ -1597,6 +1597,74 @@ def _negar_convidado_midia():
         '    if acao in ("ach_kit_yt", "ach_kit_ig", "ach_kit_fb", "ach_kit_tt", "ach_kit_wa"):\n',
         "li_sem_propaganda_ach_cb",
     )
+
+    # ---- v16.29: oferta de teste REAL (sem inventar produto/PDF) ----
+    # Pedido de oferta no privado do CEO nao cai mais na conversa: aciona a
+    # caca real (escolher_melhor_oferta_ciclo) e entrega card + cartao de
+    # kits com botoes no privado, sem postar no canal. Se a caca voltar
+    # vazia, responde honesto com proximo horario, sem inventar nada.
+    _funcs_v29 = (
+        "def _eh_pedido_oferta_teste(texto):\n"
+        "    _low = str(texto or '').strip().lower()\n"
+        "    if _low.startswith(('/oferta_teste', '/oferta', '/propaganda')):\n"
+        "        return True\n"
+        "    if ('oferta' in _low or 'propaganda' in _low) and any(_p in _low for _p in ('teste', 'gera', 'gerar', 'manda', 'cria', 'criar', 'quero', 'kit', 'agora')):\n"
+        "        return True\n"
+        "    return False\n"
+        "\n"
+        "\n"
+        "def _executar_oferta_teste():\n"
+        "    enviar_mensagem_privada('🔎 <b>Caçando oferta real agora</b> nas lojas (Amazon, Mercado Livre, Magalu, Loja do Mecânico)...')\n"
+        "    try:\n"
+        "        _oferta = escolher_melhor_oferta_ciclo()\n"
+        "    except Exception as _exc:\n"
+        "        registrar_ultimo_erro('oferta_teste: ' + _mascarar_segredo(_exc)[:90])\n"
+        "        _oferta = None\n"
+        "    if not _oferta:\n"
+        "        _dt = agora_brt()\n"
+        "        _prox = next((_h for _h in HORARIOS_OFERTA if _h > _dt.hour), HORARIOS_OFERTA[0])\n"
+        "        enviar_mensagem_privada(f'CEO, a caça voltou vazia agora — não vou inventar produto nem preço. Próxima caça automática: <b>{_prox:02d}:00 BRT</b> (horários {HORARIOS_OFERTA}). Tenta de novo com <code>/oferta_teste</code> daqui a pouco.')\n"
+        "        return\n"
+        "    _selo = registrar_e_comparar_preco(_oferta['id'], _oferta['preco'])\n"
+        "    _txt = gerar_copy_oferta(_oferta, selo_preco=_selo)\n"
+        "    _botoes = montar_botoes_oferta(_oferta['link'], _txt, oferta=_oferta)\n"
+        "    enviar_telegram_oferta(_chat_atual(), _txt, _oferta.get('imagem', ''), _botoes)\n"
+        "    _enviar_cartao_kits_oferta_admin(_oferta, origem='teste')\n"
+        "    enviar_mensagem_privada('Destino da propaganda: <b>Stories</b> no Instagram, TikTok e Facebook; YouTube no canal <b>Achados Magnum</b>; <b>sem LinkedIn</b>. Toque numa rede acima pra receber o kit com botões. Não postei nada no canal — é teste no seu privado.')\n"
+        "\n"
+        "\n"
+    )
+    src = _sub_unico(
+        src,
+        "def processar_comando_admin(texto):\n",
+        _funcs_v29 + "def processar_comando_admin(texto):\n",
+        "oferta_teste_funcs",
+    )
+    src = _sub_unico(
+        src,
+        "def processar_comando_admin(texto):\n    t = (texto or \"\").strip()\n    low = t.lower()\n",
+        "def processar_comando_admin(texto):\n    t = (texto or \"\").strip()\n    low = t.lower()\n\n    if _eh_pedido_oferta_teste(t):\n        _executar_oferta_teste()\n        return\n",
+        "oferta_teste_intercepta_texto",
+    )
+    src = _sub_unico(
+        src,
+        "        _ev = _aviso_demora(_chat_atual())\n        try:\n            resposta = executar_orquestrador(transcricao",
+        "        if _eh_admin(_chat_atual()) and _eh_pedido_oferta_teste(transcricao):\n            _executar_oferta_teste()\n            _enviar_voz_privada('Pronto, CEO. Cacei a oferta real e te mandei o card e os kits em texto aqui em cima.', avisar_falha=False)\n            return\n        _ev = _aviso_demora(_chat_atual())\n        try:\n            resposta = executar_orquestrador(transcricao",
+        "oferta_teste_intercepta_audio",
+    )
+    src = _sub_unico(
+        src,
+        '"• <code>/garimpo [termo]</code>',
+        '"\u2022 <code>/oferta_teste</code> \u2014 caca oferta real agora e manda card + kits no privado\\n"\n            "\u2022 <code>/garimpo [termo]</code>',
+        "oferta_teste_ajuda",
+    )
+    src = _sub_unico(
+        src,
+        '"Instagram e TikTok sao a mesma conta pra estoicismo e Achados: propaganda mora nos Stories das duas e do Facebook (mesmo perfil), feed/Reels quase so estoicismo, TikTok separa por pasta o que vai ao feed, e os kits ja dizem o destino certo; "',
+        '"Instagram e TikTok sao a mesma conta pra estoicismo e Achados: propaganda mora nos Stories das duas e do Facebook (mesmo perfil), feed/Reels quase so estoicismo, TikTok separa por pasta o que vai ao feed, e os kits ja dizem o destino certo; LinkedIn sem propaganda; YouTube Achados no canal Achados Magnum; "'
+        '"PROIBIDO inventar PDF, produto, preco ou oferta em texto: oferta so vem da caca real das lojas; pedido de oferta do CEO aciona /oferta_teste com kits e botoes, nunca kits inventados em texto; "',
+        "oferta_teste_prompt",
+    )
     return src
 
 
@@ -1607,9 +1675,9 @@ def _main():
         f.write(final_src)
     compile(final_src, OUT_V16_8, "exec")
     n_lin = final_src.count("\n") + 1
-    print(f"[v16.28 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
+    print(f"[v16.29 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
     if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
-        print("[v16.28 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
+        print("[v16.29 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
         return
     ns = {"__name__": "__main__", "__file__": OUT_V16_8}
     exec(compile(final_src, OUT_V16_8, "exec"), ns)
