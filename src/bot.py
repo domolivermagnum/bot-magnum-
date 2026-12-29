@@ -1,5 +1,5 @@
 # ==============================================================================
-# BOT MAGNUM — LAUNCHER 2026-12-29-v16.13 (voz masculina grave do Magnum, sem fallback feminino; personalidade parceira no privado) (encadeado na base imutavel 3c8c20d)
+# BOT MAGNUM — LAUNCHER 2026-12-29-v16.14 (kit abre direto na tela de postar; voz v16.13 intacta) (encadeado na base imutavel 3c8c20d)
 # ==============================================================================
 # Diretrizes de trabalho (funil) aplicadas sem mexer no que ja funciona:
 #   1) Titulo/gancho nascem da DOR de quem busca (ansiedade, preguica, foco,
@@ -27,13 +27,13 @@ BASE_COMMIT = "3c8c20dde011985b75f66f1426ba88aba14225a2"
 BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE_COMMIT}/src/bot.py"
 BASE_V16_4_SHA256 = "12e67a3f4922c2abc024ebc6b5704419506fd52e0db281d3ba9f3be72020bbf1"
 BASE_FILE = "/tmp/_magnum_v16_4_launcher.py"
-OUT_V16_8 = "/tmp/bot_magnum_v16_13.py"
+OUT_V16_8 = "/tmp/bot_magnum_v16_14.py"
 
 
 def _sub_unico(src, antigo, novo, rotulo):
     qtd = src.count(antigo)
     if qtd != 1:
-        raise RuntimeError(f"[v16.13 patch] ancora '{rotulo}' encontrada {qtd}x (esperado 1)")
+        raise RuntimeError(f"[v16.14 patch] ancora '{rotulo}' encontrada {qtd}x (esperado 1)")
     return src.replace(antigo, novo, 1)
 
 
@@ -43,17 +43,17 @@ def _baixar_e_gerar_v16_4():
         raw = resp.read()
     sha = hashlib.sha256(raw).hexdigest()
     if sha != BASE_V16_4_SHA256:
-        raise RuntimeError(f"[v16.13 boot] SHA-256 divergente da base {BASE_COMMIT[:7]}: {sha}")
+        raise RuntimeError(f"[v16.14 boot] SHA-256 divergente da base {BASE_COMMIT[:7]}: {sha}")
     with open(BASE_FILE, "wb") as f:
         f.write(raw)
     env = dict(os.environ)
     env["MAGNUM_ONLY_BUILD"] = "1"
     proc = subprocess.run([sys.executable, BASE_FILE], env=env, capture_output=True, text=True)
     if proc.returncode != 0:
-        raise RuntimeError(f"[v16.13 boot] falha ao expandir base v16.4:\n{proc.stdout}\n{proc.stderr}")
+        raise RuntimeError(f"[v16.14 boot] falha ao expandir base v16.4:\n{proc.stdout}\n{proc.stderr}")
     v16_4_path = "/tmp/bot_magnum_v16_4.py"
     if not os.path.exists(v16_4_path):
-        raise RuntimeError("[v16.13 boot] arquivo expandido /tmp/bot_magnum_v16_4.py nao encontrado.")
+        raise RuntimeError("[v16.14 boot] arquivo expandido /tmp/bot_magnum_v16_4.py nao encontrado.")
     with open(v16_4_path, "r", encoding="utf-8") as f:
         return f.read()
 
@@ -62,7 +62,7 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         'VERSAO = "2026-12-27-v16.4"',
-        'VERSAO = "2026-12-29-v16.13"',
+        'VERSAO = "2026-12-29-v16.14"',
         "VERSAO",
     )
 
@@ -341,7 +341,7 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         "| fila_pub=v16.4\",",
-        "| fila_pub=v16.4 | funil=v16.5 | equipe=v16.6 | sala=v16.7 | audio=v16.8 | sala_paralela=v16.8 | yt_publico=v16.9 | retencao=v16.10 | relatorio_noite=v16.10 | voz=v16.13 | personalidade=v16.13\",",
+        "| fila_pub=v16.4 | funil=v16.5 | equipe=v16.6 | sala=v16.7 | audio=v16.8 | sala_paralela=v16.8 | yt_publico=v16.9 | retencao=v16.10 | relatorio_noite=v16.10 | voz=v16.13 | personalidade=v16.13 | kit=v16.14\",",
         "health_v16_7",
     )
 
@@ -529,6 +529,68 @@ def _aplicar_patches_v16_8(src):
         '        system_txt=PROMPTS_MAGNUM[sub] + " PERSONALIDADE NO PRIVADO: voce e o Magnum, parceiro proximo do CEO Dom Oliver, homem, voz grave. Conversa como parceiro: leve, humor discreto, papo normal sem puxar trabalho toda hora; se ele so cumprimentar ou puxar assunto leve, responda leve e curto, sem pauta de trabalho. Trabalho so quando o assunto for trabalho: ai sim direto, competente e executavel. Nunca soe como robo corporativo nem repita trabalho, trabalho, trabalho.",\n        max_tokens=560,',
         "personalidade_parceiro",
     )
+
+    # ---- v16.14: kit abre direto na tela de postar (2 toques por rede) ----
+    # Telegram nao injeta video/legenda dentro das redes: botao abre a tela
+    # oficial de criar/upload, legenda vai copiada pelo botao 2.
+    src = _sub_unico(
+        src,
+        'def _montar_kit_rede(job, rede, canal="estoico"):',
+        '_URL_POSTAR_REDE = {\n'
+        '    "yt": "https://www.youtube.com/upload",\n'
+        '    "ig": "https://www.instagram.com/create/",\n'
+        '    "fb": FACEBOOK_ESTOICO_URL,\n'
+        '    "tt": "https://www.tiktok.com/upload",\n'
+        '    "li": "https://www.linkedin.com/feed/",\n'
+        '    "wa": CANAL_WHATSAPP_URL,\n'
+        '}\n\n\n'
+        'def _montar_kit_rede(job, rede, canal="estoico"):',
+        "kit_url_postar",
+    )
+    src = _sub_unico(
+        src,
+        'def _enviar_kit_1toque(job_id, job, rede, canal="estoico"):\n    nome_rede, url_app, kit = _montar_kit_rede(job, rede, canal=canal)',
+        'def _enviar_kit_1toque(job_id, job, rede, canal="estoico"):\n    nome_rede, url_app, kit = _montar_kit_rede(job, rede, canal=canal)\n    url_app = _URL_POSTAR_REDE.get(rede, url_app)',
+        "kit_url_postar_uso",
+    )
+    src = _sub_unico(
+        src,
+        '    }\n    nome_rede, url_app, kit = _montar_kit_rede(fake_job, rede, canal="achados")',
+        '    }\n    nome_rede, url_app, kit = _montar_kit_rede(fake_job, rede, canal="achados")\n    url_app = _URL_POSTAR_REDE.get(rede, url_app)',
+        "kit_url_postar_oferta",
+    )
+    # Ordem numerada nos botoes: 2 copiar legenda (nos dois kits)
+    _cop = 'linha_cop = [{"text": kit["copy_label"], "copy_text": {"text": kit["copy_val"]}}]'
+    if src.count(_cop) != 2:
+        raise RuntimeError(f"[v16.14 patch] ancora 'kit_copiar2' encontrada {src.count(_cop)}x (esperado 2)")
+    src = src.replace(_cop, 'linha_cop = [{"text": "2\ufe0f\u20e3 " + kit["copy_label"], "copy_text": {"text": kit["copy_val"]}}]')
+    # Botao principal: abrir direto pra postar + baixar numerado (kit video)
+    src = _sub_unico(
+        src,
+        '    linha_nav = [{"text": f"\u2197\ufe0f Abrir {nome_rede.split(\' \', 1)[1].split(\' (\')[0]}", "url": url_app}]\n    dl_url = _url_download_estoico(job_id)\n    if dl_url:\n        linha_nav.append({"text": "\u2b07\ufe0f Baixar MP4", "url": dl_url})',
+        '    linha_nav = [{"text": f"3\ufe0f\u20e3 Abrir p/ postar: {nome_rede.split(\' \', 1)[1].split(\' (\')[0]}", "url": url_app}]\n    dl_url = _url_download_estoico(job_id)\n    if dl_url:\n        linha_nav.insert(0, {"text": "1\ufe0f\u20e3 Baixar MP4", "url": dl_url})',
+        "kit_botao_postar",
+    )
+    # Kit de oferta: mesmo botao principal
+    src = _sub_unico(
+        src,
+        '    linhas.append([{"text": f"\u2197\ufe0f Abrir {nome_rede.split(\' \', 1)[1].split(\' (\')[0]}", "url": url_app}])',
+        '    linhas.append([{"text": f"3\ufe0f\u20e3 Abrir p/ postar: {nome_rede.split(\' \', 1)[1].split(\' (\')[0]}", "url": url_app}])',
+        "kit_botao_postar_oferta",
+    )
+    # Instrucao curta numerada, sem enrolacao
+    src = _sub_unico(
+        src,
+        '        f"<i>1) Copie a legenda acima \u00b7 2) Toque no bloco do 1\u00ba Coment\u00e1rio para copiar tudo junto.</i>"',
+        '        f"<i>1) Baixe o MP4 \u00b7 2) Copie a legenda \u00b7 3) Abra a rede, escolha o v\u00eddeo e cole. Depois fixe o 1\u00ba Coment\u00e1rio.</i>"',
+        "kit_passos",
+    )
+    src = _sub_unico(
+        src,
+        '        f"\u2705 <b>Kit de oferta pronto \u2014 {_esc(nome_rede)}</b>\\n\U0001f4a1 {_esc(kit[\'dica\'])}",',
+        '        f"\u2705 <b>Kit de oferta pronto \u2014 {_esc(nome_rede)}</b>\\n<i>1) Baixe o MP4 acima \u00b7 2) Copie a legenda \u00b7 3) Abra a rede e cole.</i>\\n\U0001f4a1 {_esc(kit[\'dica\'])}",',
+        "kit_passos_oferta",
+    )
     return src
 
 
@@ -539,9 +601,9 @@ def _main():
         f.write(final_src)
     compile(final_src, OUT_V16_8, "exec")
     n_lin = final_src.count("\n") + 1
-    print(f"[v16.13 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
+    print(f"[v16.14 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
     if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
-        print("[v16.13 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
+        print("[v16.14 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
         return
     ns = {"__name__": "__main__", "__file__": OUT_V16_8}
     exec(compile(final_src, OUT_V16_8, "exec"), ns)
