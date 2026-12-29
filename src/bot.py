@@ -1,5 +1,5 @@
 # ==============================================================================
-# BOT MAGNUM — LAUNCHER 2026-12-29-v16.8 (encadeado na base imutavel 3c8c20d)
+# BOT MAGNUM — LAUNCHER 2026-12-29-v16.9 (encadeado na base imutavel 3c8c20d)
 # ==============================================================================
 # Diretrizes de trabalho (funil) aplicadas sem mexer no que ja funciona:
 #   1) Titulo/gancho nascem da DOR de quem busca (ansiedade, preguica, foco,
@@ -27,13 +27,13 @@ BASE_COMMIT = "3c8c20dde011985b75f66f1426ba88aba14225a2"
 BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE_COMMIT}/src/bot.py"
 BASE_V16_4_SHA256 = "12e67a3f4922c2abc024ebc6b5704419506fd52e0db281d3ba9f3be72020bbf1"
 BASE_FILE = "/tmp/_magnum_v16_4_launcher.py"
-OUT_V16_8 = "/tmp/bot_magnum_v16_8.py"
+OUT_V16_8 = "/tmp/bot_magnum_v16_9.py"
 
 
 def _sub_unico(src, antigo, novo, rotulo):
     qtd = src.count(antigo)
     if qtd != 1:
-        raise RuntimeError(f"[v16.8 patch] ancora '{rotulo}' encontrada {qtd}x (esperado 1)")
+        raise RuntimeError(f"[v16.9 patch] ancora '{rotulo}' encontrada {qtd}x (esperado 1)")
     return src.replace(antigo, novo, 1)
 
 
@@ -43,17 +43,17 @@ def _baixar_e_gerar_v16_4():
         raw = resp.read()
     sha = hashlib.sha256(raw).hexdigest()
     if sha != BASE_V16_4_SHA256:
-        raise RuntimeError(f"[v16.8 boot] SHA-256 divergente da base {BASE_COMMIT[:7]}: {sha}")
+        raise RuntimeError(f"[v16.9 boot] SHA-256 divergente da base {BASE_COMMIT[:7]}: {sha}")
     with open(BASE_FILE, "wb") as f:
         f.write(raw)
     env = dict(os.environ)
     env["MAGNUM_ONLY_BUILD"] = "1"
     proc = subprocess.run([sys.executable, BASE_FILE], env=env, capture_output=True, text=True)
     if proc.returncode != 0:
-        raise RuntimeError(f"[v16.8 boot] falha ao expandir base v16.4:\n{proc.stdout}\n{proc.stderr}")
+        raise RuntimeError(f"[v16.9 boot] falha ao expandir base v16.4:\n{proc.stdout}\n{proc.stderr}")
     v16_4_path = "/tmp/bot_magnum_v16_4.py"
     if not os.path.exists(v16_4_path):
-        raise RuntimeError("[v16.8 boot] arquivo expandido /tmp/bot_magnum_v16_4.py nao encontrado.")
+        raise RuntimeError("[v16.9 boot] arquivo expandido /tmp/bot_magnum_v16_4.py nao encontrado.")
     with open(v16_4_path, "r", encoding="utf-8") as f:
         return f.read()
 
@@ -62,7 +62,7 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         'VERSAO = "2026-12-27-v16.4"',
-        'VERSAO = "2026-12-29-v16.8"',
+        'VERSAO = "2026-12-29-v16.9"',
         "VERSAO",
     )
 
@@ -222,10 +222,24 @@ def _aplicar_patches_v16_8(src):
         "audio_volume_v16_8",
     )
 
+    # 9) YouTube estoicismo: padrao publico direto (CEO 2026-12-29)
+    src = _sub_unico(
+        src,
+        'YT_ESTOICO_PRIVACY = _limpar_aspas(os.environ.get("YT_ESTOICO_PRIVACY", "unlisted")).lower() or "unlisted"',
+        'YT_ESTOICO_PRIVACY = _limpar_aspas(os.environ.get("YT_ESTOICO_PRIVACY", "public")).lower() or "public"',
+        "yt_estoico_publico",
+    )
+    src = _sub_unico(
+        src,
+        'if YT_ESTOICO_PRIVACY not in ("public", "unlisted", "private"):\n    YT_ESTOICO_PRIVACY = "unlisted"',
+        'if YT_ESTOICO_PRIVACY not in ("public", "unlisted", "private"):\n    YT_ESTOICO_PRIVACY = "public"',
+        "yt_estoico_publico_fallback",
+    )
+
     src = _sub_unico(
         src,
         "| fila_pub=v16.4\",",
-        "| fila_pub=v16.4 | funil=v16.5 | equipe=v16.6 | sala=v16.7 | audio=v16.8 | sala_paralela=v16.8\",",
+        "| fila_pub=v16.4 | funil=v16.5 | equipe=v16.6 | sala=v16.7 | audio=v16.8 | sala_paralela=v16.8 | yt_publico=v16.9\",",
         "health_v16_7",
     )
     return src
@@ -238,9 +252,9 @@ def _main():
         f.write(final_src)
     compile(final_src, OUT_V16_8, "exec")
     n_lin = final_src.count("\n") + 1
-    print(f"[v16.8 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
+    print(f"[v16.9 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
     if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
-        print("[v16.8 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
+        print("[v16.9 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
         return
     ns = {"__name__": "__main__", "__file__": OUT_V16_8}
     exec(compile(final_src, OUT_V16_8, "exec"), ns)
