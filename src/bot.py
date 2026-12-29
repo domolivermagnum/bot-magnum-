@@ -1,5 +1,5 @@
 # ==============================================================================
-# BOT MAGNUM — LAUNCHER 2026-12-29-v16.34 (imagem todas lojas) (encadeado na base imutavel 3c8c20d)
+# BOT MAGNUM — LAUNCHER 2026-12-29-v16.35 (kits copiar) (encadeado na base imutavel 3c8c20d)
 # ==============================================================================
 # Diretrizes de trabalho (funil) aplicadas sem mexer no que ja funciona:
 #   1) Titulo/gancho nascem da DOR de quem busca (ansiedade, preguica, foco,
@@ -27,7 +27,7 @@ BASE_COMMIT = "3c8c20dde011985b75f66f1426ba88aba14225a2"
 BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE_COMMIT}/src/bot.py"
 BASE_V16_4_SHA256 = "12e67a3f4922c2abc024ebc6b5704419506fd52e0db281d3ba9f3be72020bbf1"
 BASE_FILE = "/tmp/_magnum_v16_4_launcher.py"
-OUT_V16_8 = "/tmp/bot_magnum_v16.34.py"
+OUT_V16_8 = "/tmp/bot_magnum_v16.35.py"
 
 
 def _sub_unico(src, antigo, novo, rotulo):
@@ -62,7 +62,7 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         'VERSAO = "2026-12-27-v16.4"',
-        'VERSAO = "2026-12-29-v16.34"',
+        'VERSAO = "2026-12-29-v16.35"',
         "VERSAO",
     )
 
@@ -1508,7 +1508,7 @@ def _negar_convidado_midia():
     src = _sub_unico(
         src,
         'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22"',
-        'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22 | voz_convidado=v16.23 | kits_destino=v16.24 | kits_fb=v16.25 | kits_fb_marcas=v16.26 | kits_ig_marcas=v16.27 | li_sem_propaganda=v16.28 | oferta_teste=v16.29 | simples=v16.30 | oferta_sem_video=v16.31 | tts_oferta=v16.32 | video_oferta=v16.32 | sala_video=v16.33 | imagem_lojas=v16.34"',
+        'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22 | voz_convidado=v16.23 | kits_destino=v16.24 | kits_fb=v16.25 | kits_fb_marcas=v16.26 | kits_ig_marcas=v16.27 | li_sem_propaganda=v16.28 | oferta_teste=v16.29 | simples=v16.30 | oferta_sem_video=v16.31 | tts_oferta=v16.32 | video_oferta=v16.32 | sala_video=v16.33 | imagem_lojas=v16.34 | kits_copiar=v16.35"',
         "health_v1623",
     )
 
@@ -1830,6 +1830,93 @@ def _negar_convidado_midia():
         '    for termo in termos[:4]:',
         "imagem_caca_outra",
     )
+    # ---- v16.35: kits enxutos, so botoes de copiar ----
+    # Sem textao/dicas antes. Cada kit: baixar, copiar titulo/legenda,
+    # copiar marcacoes, copiar 1o comentario (sempre, curto <=250),
+    # abrir rede no destino certo, ja publiquei. Estoico, oferta e sala.
+    _kit35_helper = (
+        "def _comentario_botao(completo, link='', pergunta=''):\n"
+        "    s = _limpar_contas_isoladas_texto(completo or '')\n"
+        "    if s and len(s) <= 250:\n"
+        "        return s\n"
+        "    link = str(link or '').strip()\n"
+        "    if not link:\n"
+        "        m = re.search(r'https?://\\S+', s)\n"
+        "        link = m.group(0) if m else ''\n"
+        "    cab = _limpar_contas_isoladas_texto(pergunta or '')[:90].strip()\n"
+        "    if not cab:\n"
+        "        cab = 'Qual parte mais bateu em voce hoje?' if not link else 'Link da oferta:'\n"
+        "    partes = [cab]\n"
+        "    if link:\n"
+        "        partes.append(link)\n"
+        "    partes.append('Telegram: t.me/achadosmagnum')\n"
+        "    if link:\n"
+        "        partes.append('#publicidade')\n"
+        "    curto = chr(10).join(partes)\n"
+        "    if len(curto) > 250 and link:\n"
+        "        curto = link[:250]\n"
+        "    return curto[:250]\n\n\n"
+    )
+    src = _sub_unico(src, "def _montar_kit_rede(job, rede, canal=\"estoico\"):", _kit35_helper + "def _montar_kit_rede(job, rede, canal=\"estoico\"):", "kits35_helper")
+    src = _sub_unico(
+        src,
+        '        com_ach_copy = com_ach_raw if len(com_ach_raw) <= 250 else ""',
+        '        com_ach_copy = _comentario_botao(com_ach_raw, link=link_of)',
+        "kits35_comentario_oferta",
+    )
+    src = _sub_unico(
+        src,
+        '    # Nao corta URL de WhatsApp/redes: vazio no botao -> usuario toca no bloco <code> inteiro\n    return "", full',
+        '    return _comentario_botao(full, pergunta=pergunta), full',
+        "kits35_comentario_estoico",
+    )
+    _kit35_fn = (
+        "def _enviar_kit_1toque(job_id, job, rede, canal='estoico'):\n"
+        "    nome_rede, url_app, kit = _montar_kit_rede(job, rede, canal=canal)\n"
+        "    url_app = _url_postar_rede(rede, canal) or url_app\n"
+        "    titulo_leg = kit.get('titulo') or kit.get('texto') or nome_rede\n"
+        "    marcacoes = _IG_MARCAR_TXT if rede == 'ig' else (_FB_MARCAR_TXT if rede == 'fb' else (kit.get('copy_val') or ''))\n"
+        "    comentario = _comentario_botao(kit.get('comentario_unificado_copy') or kit.get('comentario_unificado') or kit.get('comentario') or '', link=kit.get('link_afiliado') or '')\n"
+        "    linhas = []\n"
+        "    dl_url = _url_download_estoico(job_id)\n"
+        "    if dl_url:\n"
+        "        linhas.append([{'text': '⬇️ Baixar vídeo', 'url': dl_url}])\n"
+        "    linhas.append([{'text': '📋 Copiar título/legenda', 'copy_text': {'text': _copy_seguro(titulo_leg)}}])\n"
+        "    linhas.append([{'text': '📋 Copiar marcações', 'copy_text': {'text': _copy_seguro(marcacoes)}}])\n"
+        "    linhas.append([{'text': '📋 Copiar 1º comentário', 'copy_text': {'text': comentario}}])\n"
+        "    linhas.append([{'text': _rotulo_abrir_postar(rede, canal, nome_rede), 'url': url_app}])\n"
+        "    pref_done = 'ach' if canal == 'achados' else 'est'\n"
+        "    linhas.append([{'text': '✅ Já publiquei', 'callback_data': f'{pref_done}_done_{rede}:{job_id}'}])\n"
+        "    voltar_cb = f'ach_apr:{job_id}' if canal == 'achados' else f'est_apr:{job_id}'\n"
+        "    linhas.append([{'text': '↩️ Voltar', 'callback_data': voltar_cb}])\n"
+        "    enviar_mensagem_privada(f'✅ <b>Kit — {_esc(nome_rede)}</b>', reply_markup={'inline_keyboard': linhas})\n"
+    )
+    _ini = src.index("def _enviar_kit_1toque(job_id, job, rede, canal=")
+    _fim = src.index("\n\n\n_REDES_ORDEM_PUB", _ini)
+    src = src[:_ini] + _kit35_fn + src[_fim:]
+    _kit35_of = (
+        "def _enviar_kit_oferta_1toque(oid, oferta, rede):\n"
+        "    preco_fmt = str(oferta.get('preco_fmt') or '').strip()\n"
+        "    loja = str(oferta.get('loja') or 'Loja oficial').strip()\n"
+        "    desc_pct = int(oferta.get('desconto_pct', 0) or 0)\n"
+        "    bloco_desc = f' ({desc_pct}% OFF)' if desc_pct >= 5 else ''\n"
+        "    fake_job = {'titulo': oferta.get('titulo') or 'Oferta Achados Magnum', 'descricao_ia': f'Achado selecionado na {loja}{bloco_desc}. Confira disponibilidade e frete para o seu CEP.', 'hashtags': ['publicidade', 'achadosmagnum', 'ofertas', 'promocao'], 'oferta': {'link': oferta.get('link') or '', 'preco_fmt': preco_fmt, 'loja': loja, 'desconto_pct': desc_pct}}\n"
+        "    nome_rede, url_app, kit = _montar_kit_rede(fake_job, rede, canal='achados')\n"
+        "    url_app = _url_postar_rede(rede, 'achados') or url_app\n"
+        "    titulo_leg = kit.get('titulo') or kit.get('texto') or nome_rede\n"
+        "    marcacoes = _IG_MARCAR_TXT if rede == 'ig' else (_FB_MARCAR_TXT if rede == 'fb' else (kit.get('copy_val') or ''))\n"
+        "    comentario = _comentario_botao(kit.get('comentario_unificado_copy') or kit.get('comentario_unificado') or '', link=kit.get('link_afiliado') or oferta.get('link') or '')\n"
+        "    linhas = [[{'text': '📋 Copiar título/legenda', 'copy_text': {'text': _copy_seguro(titulo_leg)}}], [{'text': '📋 Copiar marcações', 'copy_text': {'text': _copy_seguro(marcacoes)}}], [{'text': '📋 Copiar 1º comentário', 'copy_text': {'text': comentario}}], [{'text': _rotulo_abrir_postar(rede, 'achados', nome_rede), 'url': url_app}], [{'text': '✅ Já publiquei', 'callback_data': f'of_done_{rede}:{oid}'}], [{'text': '↩️ Voltar', 'callback_data': f'of_menu:{oid}'}]]\n"
+        "    enviar_mensagem_privada(f'✅ <b>Kit — {_esc(nome_rede)}</b>', reply_markup={'inline_keyboard': linhas})\n"
+    )
+    _ini2 = src.index("def _enviar_kit_oferta_1toque(oid, oferta, rede):")
+    _fim2 = src.index("\n\n\ndef montar_botoes_estoico_revisao", _ini2)
+    src = src[:_ini2] + _kit35_of + src[_fim2:]
+    src = src.replace(
+        "Toque na rede desejada para receber o texto pronto no formato certo (+ #publicidade e 1º comentário):",
+        "Toque na rede:",
+    )
+
     return src
 
 
@@ -1840,9 +1927,9 @@ def _main():
         f.write(final_src)
     compile(final_src, OUT_V16_8, "exec")
     n_lin = final_src.count("\n") + 1
-    print(f"[v16.34 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
+    print(f"[v16.35 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
     if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
-        print("[v16.34 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
+        print("[v16.35 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
         return
     ns = {"__name__": "__main__", "__file__": OUT_V16_8}
     exec(compile(final_src, OUT_V16_8, "exec"), ns)
