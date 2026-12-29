@@ -1,5 +1,5 @@
 # ==============================================================================
-# BOT MAGNUM — LAUNCHER 2026-12-29-v16.29 (oferta de teste real com kits, sem inventar produto) (encadeado na base imutavel 3c8c20d)
+# BOT MAGNUM — LAUNCHER 2026-12-29-v16.30 (simples: um comando so pra cada coisa) (encadeado na base imutavel 3c8c20d)
 # ==============================================================================
 # Diretrizes de trabalho (funil) aplicadas sem mexer no que ja funciona:
 #   1) Titulo/gancho nascem da DOR de quem busca (ansiedade, preguica, foco,
@@ -27,7 +27,7 @@ BASE_COMMIT = "3c8c20dde011985b75f66f1426ba88aba14225a2"
 BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE_COMMIT}/src/bot.py"
 BASE_V16_4_SHA256 = "12e67a3f4922c2abc024ebc6b5704419506fd52e0db281d3ba9f3be72020bbf1"
 BASE_FILE = "/tmp/_magnum_v16_4_launcher.py"
-OUT_V16_8 = "/tmp/bot_magnum_v16.29.py"
+OUT_V16_8 = "/tmp/bot_magnum_v16.30.py"
 
 
 def _sub_unico(src, antigo, novo, rotulo):
@@ -62,7 +62,7 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         'VERSAO = "2026-12-27-v16.4"',
-        'VERSAO = "2026-12-29-v16.29"',
+        'VERSAO = "2026-12-29-v16.30"',
         "VERSAO",
     )
 
@@ -1508,7 +1508,7 @@ def _negar_convidado_midia():
     src = _sub_unico(
         src,
         'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22"',
-        'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22 | voz_convidado=v16.23 | kits_destino=v16.24 | kits_fb=v16.25 | kits_fb_marcas=v16.26 | kits_ig_marcas=v16.27 | li_sem_propaganda=v16.28 | oferta_teste=v16.29"',
+        'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22 | voz_convidado=v16.23 | kits_destino=v16.24 | kits_fb=v16.25 | kits_fb_marcas=v16.26 | kits_ig_marcas=v16.27 | li_sem_propaganda=v16.28 | oferta_teste=v16.29 | simples=v16.30"',
         "health_v1623",
     )
 
@@ -1665,6 +1665,44 @@ def _negar_convidado_midia():
         '"PROIBIDO inventar PDF, produto, preco ou oferta em texto: oferta so vem da caca real das lojas; pedido de oferta do CEO aciona /oferta_teste com kits e botoes, nunca kits inventados em texto; "',
         "oferta_teste_prompt",
     )
+
+    # ---- v16.30: simples, um comando so pra cada coisa ----
+    # /oferta (alias ja existente) caca real + kits; /video instrucao curta;
+    # /relatorio dados reais agora; /ajuda enxuta; resposta curta por padrao.
+    _simples_cmds = (
+        "    if low.startswith(('/ajuda', '/start', '/comandos')):\n"
+        "        enviar_mensagem_privada(\n"
+        "            '🤖 <b>Magnum — simples assim:</b>\\n'\n"
+        "            '• <code>/oferta</code> — caça oferta real + kits\\n'\n"
+        "            '• <code>/video</code> — como mandar o vídeo do dia\\n'\n"
+        "            '• <code>/relatorio</code> — relatório de agora, dados reais\\n'\n"
+        "            '• <b>Mandar áudio</b> — eu respondo em voz\\n'\n"
+        "            '• <b>Mandar vídeo</b> — eu edito e devolvo pra aprovar\\n'\n"
+        "            '<i>Resto: /convidar · /parear2 · /status</i>'\n"
+        "        )\n"
+        "        return\n"
+        "\n"
+        "    if low in ('/video', '/vídeo'):\n"
+        "        enviar_mensagem_privada('🎬 <b>Vídeo do dia:</b> manda o vídeo aqui mesmo que eu edito e devolvo pra você aprovar. Aprovou, vêm os kits 1-2-3 por rede. Roteiro? <code>/video tema</code>')\n"
+        "        return\n"
+        "\n"
+        "    if low.startswith(('/relatorio', '/relatório')):\n"
+        "        enviar_mensagem_privada('<b>Relatório de agora (dados reais)</b>' + chr(10) + '<code>' + _esc(gerar_relatorio_noite()[:3400]) + '</code>')\n"
+        "        return\n"
+        "\n"
+    )
+    src = _sub_unico(
+        src,
+        "    if _eh_pedido_oferta_teste(t):\n        _executar_oferta_teste()\n        return\n",
+        _simples_cmds + "    if _eh_pedido_oferta_teste(t):\n        _executar_oferta_teste()\n        return\n",
+        "simples_comandos",
+    )
+    src = _sub_unico(
+        src,
+        "Se ele pedir opiniao, ai sim opine com honestidade e respeito.",
+        "Se ele pedir opiniao, ai sim opine com honestidade e respeito. RESPOSTA CURTA POR PADRAO (diretriz do CEO): no privado, responda em poucas linhas, direto ao ponto, sem textao nem lista longa; so detalhe se ele pedir detalhe, explicacao ou passo a passo. Comandos simples: /oferta caca real + kits, /video instrucao, /relatorio dados reais, /ajuda enxuta.",
+        "simples_resposta_curta",
+    )
     return src
 
 
@@ -1675,9 +1713,9 @@ def _main():
         f.write(final_src)
     compile(final_src, OUT_V16_8, "exec")
     n_lin = final_src.count("\n") + 1
-    print(f"[v16.29 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
+    print(f"[v16.30 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
     if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
-        print("[v16.29 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
+        print("[v16.30 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
         return
     ns = {"__name__": "__main__", "__file__": OUT_V16_8}
     exec(compile(final_src, OUT_V16_8, "exec"), ns)
