@@ -1,5 +1,5 @@
 # ==============================================================================
-# BOT MAGNUM — LAUNCHER 2026-12-29-v16.35 (kits copiar) (encadeado na base imutavel 3c8c20d)
+# BOT MAGNUM — LAUNCHER 2026-12-29-v16.36 (sala LinkedIn) (encadeado na base imutavel 3c8c20d)
 # ==============================================================================
 # Diretrizes de trabalho (funil) aplicadas sem mexer no que ja funciona:
 #   1) Titulo/gancho nascem da DOR de quem busca (ansiedade, preguica, foco,
@@ -27,7 +27,7 @@ BASE_COMMIT = "3c8c20dde011985b75f66f1426ba88aba14225a2"
 BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE_COMMIT}/src/bot.py"
 BASE_V16_4_SHA256 = "12e67a3f4922c2abc024ebc6b5704419506fd52e0db281d3ba9f3be72020bbf1"
 BASE_FILE = "/tmp/_magnum_v16_4_launcher.py"
-OUT_V16_8 = "/tmp/bot_magnum_v16.35.py"
+OUT_V16_8 = "/tmp/bot_magnum_v16.36.py"
 
 
 def _sub_unico(src, antigo, novo, rotulo):
@@ -62,7 +62,7 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         'VERSAO = "2026-12-27-v16.4"',
-        'VERSAO = "2026-12-29-v16.35"',
+        'VERSAO = "2026-12-29-v16.36"',
         "VERSAO",
     )
 
@@ -1508,7 +1508,7 @@ def _negar_convidado_midia():
     src = _sub_unico(
         src,
         'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22"',
-        'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22 | voz_convidado=v16.23 | kits_destino=v16.24 | kits_fb=v16.25 | kits_fb_marcas=v16.26 | kits_ig_marcas=v16.27 | li_sem_propaganda=v16.28 | oferta_teste=v16.29 | simples=v16.30 | oferta_sem_video=v16.31 | tts_oferta=v16.32 | video_oferta=v16.32 | sala_video=v16.33 | imagem_lojas=v16.34 | kits_copiar=v16.35"',
+        'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22 | voz_convidado=v16.23 | kits_destino=v16.24 | kits_fb=v16.25 | kits_fb_marcas=v16.26 | kits_ig_marcas=v16.27 | li_sem_propaganda=v16.28 | oferta_teste=v16.29 | simples=v16.30 | oferta_sem_video=v16.31 | tts_oferta=v16.32 | video_oferta=v16.32 | sala_video=v16.33 | imagem_lojas=v16.34 | kits_copiar=v16.35 | sala_linkedin=v16.36"',
         "health_v1623",
     )
 
@@ -1917,6 +1917,105 @@ def _negar_convidado_midia():
         "Toque na rede:",
     )
 
+    # ---- v16.36: sala aceita tipo estoicismo/oferta ----
+    # Estoicismo vindo pela sala: job estoico, kits completos COM LinkedIn.
+    # Oferta: fluxo Achados atual, sem LinkedIn. Default oferta (compat).
+    src = _sub_unico(
+        src,
+        '    video_url = str(corpo.get("video_url") or corpo.get("url") or "").strip()\n'
+        '    titulo = str(corpo.get("produto") or corpo.get("titulo") or "Oferta Achados Magnum").strip()[:180]\n',
+        '    tipo_sala = str(corpo.get("tipo") or "oferta").strip().lower()\n'
+        '    if tipo_sala not in ("estoicismo", "oferta"):\n'
+        '        return 400, {"ok": False, "erro": "tipo_invalido_use_estoicismo_ou_oferta"}\n'
+        '    eh_estoico = tipo_sala == "estoicismo"\n'
+        '    video_url = str(corpo.get("video_url") or corpo.get("url") or "").strip()\n'
+        '    titulo = str(corpo.get("produto") or corpo.get("titulo") or ("Reflexão Estoica — Dom Oliver" if eh_estoico else "Oferta Achados Magnum")).strip()[:180]\n',
+        "sala36_tipo",
+    )
+    src = _sub_unico(
+        src,
+        '    job_id = "ach" + str(int(time.time()))\n'
+        '    caminho = "/tmp/luke_oferta_" + job_id + ".mp4"\n',
+        '    job_id = ("est" if eh_estoico else "ach") + str(int(time.time()))\n'
+        '    caminho = "/tmp/luke_" + tipo_sala + "_" + job_id + ".mp4"\n',
+        "sala36_jobid",
+    )
+    src = _sub_unico(
+        src,
+        '                          headers={"User-Agent": "Magnum-Sala/16.33"}) as r:\n',
+        '                          headers={"User-Agent": "Magnum-Sala/16.36"}) as r:\n',
+        "sala36_ua",
+    )
+    src = _sub_unico(
+        src,
+        '    desc = legenda or ("Achado selecionado na " + loja +\n'
+        '                       ((" (" + str(desconto) + "% OFF)") if desconto >= 5 else "") +\n'
+        '                       ". Confira disponibilidade e frete para o seu CEP. #publicidade")\n'
+        '    jobs = _limpar_jobs_expirados(_ler_json(ARQ_ESTOICO_JOBS, {}))\n'
+        '    jobs[job_id] = {"canal": "achados", "path": caminho, "preview_path": "",\n'
+        '                    "titulo": titulo[:90], "descricao_ia": desc,\n'
+        '                    "hashtags": ["publicidade", "achadosmagnum", "ofertas", "shorts"],\n'
+        '                    "oferta": oferta, "aprovado": False, "ts": time.time(),\n'
+        '                    "publicados": {}, "origem": "luke_sala"}\n'
+        '    _salvar_json(ARQ_ESTOICO_JOBS, jobs)\n'
+        '    _registrar_oferta_kit(oferta)\n'
+        '    info = " · ".join([p for p in [preco_fmt, loja] if p])\n'
+        '    cap = ("🎬 <b>Vídeo da oferta pronto — feito pelo Luke</b>\\n"\n'
+        '           "📦 " + _esc(titulo[:90]) + "\\n"\n'
+        '           + (("💰 <b>" + _esc(info) + "</b>\\n") if info else "")\n'
+        '           + "Destino: <b>Stories</b> Instagram/TikTok/Facebook · YouTube <b>Achados Magnum</b> · sem LinkedIn.\\n"\n'
+        '           "<i>Assista/baixe · Aprovou, vêm os kits 1-2-3 por rede. Não postei no canal.</i>")\n'
+        '    bts = montar_botoes_achados_revisao(job_id)\n'
+        '    res = enviar_video_telegram(str(ADMIN_CHAT_ID), caminho, caption=cap, reply_markup=bts)\n'
+        '    if not res.get("ok"):\n'
+        '        enviar_mensagem_privada(cap, reply_markup=bts, chat_id=str(ADMIN_CHAT_ID))\n'
+        '    _enviar_cartao_kits_oferta_admin(oferta, origem="luke_sala")\n',
+        '    if eh_estoico:\n'
+        '        desc = legenda or "Reflexão estoica do dia. A reflexão de amanhã continua essa, e o guia de livros está nos canais, Telegram ou WhatsApp, link na bio."\n'
+        '    else:\n'
+        '        desc = legenda or ("Achado selecionado na " + loja +\n'
+        '                           ((" (" + str(desconto) + "% OFF)") if desconto >= 5 else "") +\n'
+        '                           ". Confira disponibilidade e frete para o seu CEP. #publicidade")\n'
+        '    jobs = _limpar_jobs_expirados(_ler_json(ARQ_ESTOICO_JOBS, {}))\n'
+        '    jobs[job_id] = {"canal": "estoico" if eh_estoico else "achados", "path": caminho, "preview_path": "",\n'
+        '                    "titulo": titulo[:90], "descricao_ia": desc, "caption": desc,\n'
+        '                    "hashtags": (["estoicismo", "filosofia", "disciplina", "shorts"] if eh_estoico else ["publicidade", "achadosmagnum", "ofertas", "shorts"]),\n'
+        '                    "oferta": oferta, "aprovado": False, "ts": time.time(),\n'
+        '                    "publicados": {}, "publicadas": [], "origem": "luke_sala", "tipo": tipo_sala}\n'
+        '    _salvar_json(ARQ_ESTOICO_JOBS, jobs)\n'
+        '    if not eh_estoico:\n'
+        '        _registrar_oferta_kit(oferta)\n'
+        '    info = " · ".join([p for p in [preco_fmt, loja] if p]) if not eh_estoico else ""\n'
+        '    if eh_estoico:\n'
+        '        cap = ("🎬 <b>Vídeo de estoicismo pronto — feito pelo Luke</b>\\n"\n'
+        '               "🏛️ " + _esc(titulo[:90]) + "\\n"\n'
+        '               "Destino: kits completos por rede, <b>incluindo LinkedIn</b>.\\n"\n'
+        '               "<i>Assista/baixe · Aprovou, vêm os kits por rede. Não postei no canal.</i>")\n'
+        '        bts = montar_botoes_estoico_revisao(job_id)\n'
+        '    else:\n'
+        '        cap = ("🎬 <b>Vídeo da oferta pronto — feito pelo Luke</b>\\n"\n'
+        '               "📦 " + _esc(titulo[:90]) + "\\n"\n'
+        '               + (("💰 <b>" + _esc(info) + "</b>\\n") if info else "")\n'
+        '               + "Destino: <b>Stories</b> Instagram/TikTok/Facebook · YouTube <b>Achados Magnum</b> · sem LinkedIn.\\n"\n'
+        '               "<i>Assista/baixe · Aprovou, vêm os kits 1-2-3 por rede. Não postei no canal.</i>")\n'
+        '        bts = montar_botoes_achados_revisao(job_id)\n'
+        '    res = enviar_video_telegram(str(ADMIN_CHAT_ID), caminho, caption=cap, reply_markup=bts)\n'
+        '    if not res.get("ok"):\n'
+        '        enviar_mensagem_privada(cap, reply_markup=bts, chat_id=str(ADMIN_CHAT_ID))\n'
+        '    if not eh_estoico:\n'
+        '        _enviar_cartao_kits_oferta_admin(oferta, origem="luke_sala")\n',
+        "sala36_fluxo",
+    )
+    src = _sub_unico(
+        src,
+        '    return 200, {"ok": True, "job_id": job_id, "enviado_ceo": bool(res.get("ok")),\n'
+        '                 "destino": "privado_ceo_kits_achados_sem_linkedin"}\n',
+        '    return 200, {"ok": True, "job_id": job_id, "tipo": tipo_sala, "enviado_ceo": bool(res.get("ok")),\n'
+        '                 "destino": "privado_ceo_kits_estoicismo_com_linkedin" if eh_estoico else "privado_ceo_kits_achados_sem_linkedin"}\n',
+        "sala36_retorno",
+    )
+
+
     return src
 
 
@@ -1927,9 +2026,9 @@ def _main():
         f.write(final_src)
     compile(final_src, OUT_V16_8, "exec")
     n_lin = final_src.count("\n") + 1
-    print(f"[v16.35 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
+    print(f"[v16.36 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
     if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
-        print("[v16.35 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
+        print("[v16.36 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
         return
     ns = {"__name__": "__main__", "__file__": OUT_V16_8}
     exec(compile(final_src, OUT_V16_8, "exec"), ns)
