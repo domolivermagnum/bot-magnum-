@@ -1,5 +1,5 @@
 # ==============================================================================
-# BOT MAGNUM — LAUNCHER 2026-12-29-v16.33 (sala video Luke) (encadeado na base imutavel 3c8c20d)
+# BOT MAGNUM — LAUNCHER 2026-12-29-v16.34 (imagem todas lojas) (encadeado na base imutavel 3c8c20d)
 # ==============================================================================
 # Diretrizes de trabalho (funil) aplicadas sem mexer no que ja funciona:
 #   1) Titulo/gancho nascem da DOR de quem busca (ansiedade, preguica, foco,
@@ -27,7 +27,7 @@ BASE_COMMIT = "3c8c20dde011985b75f66f1426ba88aba14225a2"
 BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE_COMMIT}/src/bot.py"
 BASE_V16_4_SHA256 = "12e67a3f4922c2abc024ebc6b5704419506fd52e0db281d3ba9f3be72020bbf1"
 BASE_FILE = "/tmp/_magnum_v16_4_launcher.py"
-OUT_V16_8 = "/tmp/bot_magnum_v16.33.py"
+OUT_V16_8 = "/tmp/bot_magnum_v16.34.py"
 
 
 def _sub_unico(src, antigo, novo, rotulo):
@@ -62,7 +62,7 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         'VERSAO = "2026-12-27-v16.4"',
-        'VERSAO = "2026-12-29-v16.33"',
+        'VERSAO = "2026-12-29-v16.34"',
         "VERSAO",
     )
 
@@ -1508,7 +1508,7 @@ def _negar_convidado_midia():
     src = _sub_unico(
         src,
         'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22"',
-        'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22 | voz_convidado=v16.23 | kits_destino=v16.24 | kits_fb=v16.25 | kits_fb_marcas=v16.26 | kits_ig_marcas=v16.27 | li_sem_propaganda=v16.28 | oferta_teste=v16.29 | simples=v16.30 | oferta_sem_video=v16.31 | tts_oferta=v16.32 | video_oferta=v16.32 | sala_video=v16.33"',
+        'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22 | voz_convidado=v16.23 | kits_destino=v16.24 | kits_fb=v16.25 | kits_fb_marcas=v16.26 | kits_ig_marcas=v16.27 | li_sem_propaganda=v16.28 | oferta_teste=v16.29 | simples=v16.30 | oferta_sem_video=v16.31 | tts_oferta=v16.32 | video_oferta=v16.32 | sala_video=v16.33 | imagem_lojas=v16.34"',
         "health_v1623",
     )
 
@@ -1791,6 +1791,45 @@ def _negar_convidado_midia():
         '        if parsed.path.lower() == "/sala":',
         "sala_video_rotas",
     )
+
+    # ---- v16.34: imagem de TODAS as lojas ----
+    # Amazon/ML/Shopee/Loja do Mecanico (+Magalu): oferta so sai com foto.
+    # Feed sem foto -> og:image/meta/JSON-LD/foto na pagina do produto.
+    # Sem imagem mesmo assim: pula e caca outra. Nunca "Sem imagem".
+    src = _sub_unico(
+        src,
+        '# SCRAPERS DAS LOJAS (PARSERS ROBUSTOS + FALLBACK JSON-LD)',
+        '# ---- v16.34: imagem do produto em TODAS as lojas ----\n# Oferta so sai com foto: feed -> pagina do produto (og:image/meta/JSON-LD/\n# foto principal). Sem imagem: pula a oferta e caca outra. Nunca "Sem imagem".\ndef _imagem_de_valor(valor):\n    if isinstance(valor, list):\n        for v in valor:\n            img = _imagem_de_valor(v)\n            if img:\n                return img\n        return ""\n    if isinstance(valor, dict):\n        for chave in ("url", "contentUrl", "src", "image", "thumbnailUrl"):\n            img = _imagem_de_valor(valor.get(chave))\n            if img:\n                return img\n        return ""\n    img = _extrair_imagem_valida(str(valor or ""))\n    if img and any(b in img.lower() for b in ("logo", "favicon", "icon-", "/icons/")):\n        return ""\n    return img\n\n\ndef _img_de_elemento(el):\n    if el is None:\n        return ""\n    for attr in ("data-old-hires", "data-src", "data-lazy-src", "data-original", "src"):\n        img = _imagem_de_valor(el.get(attr) or "")\n        if img:\n            return img\n    dinamica = el.get("data-a-dynamic-image") or ""\n    if dinamica:\n        try:\n            chaves = list(json.loads(dinamica).keys())\n            if chaves:\n                return _imagem_de_valor(chaves[-1])\n        except Exception:\n            pass\n    for attr in ("srcset", "data-srcset"):\n        bruto = el.get(attr) or ""\n        candidatos = []\n        for parte in bruto.split(","):\n            pedacos = parte.strip().split()\n            if pedacos:\n                candidatos.append(pedacos[0])\n        for cand in reversed(candidatos):\n            img = _imagem_de_valor(cand)\n            if img:\n                return img\n    return ""\n\n\ndef _buscar_imagem_pagina_produto(link, loja_nome=""):\n    url = str(link or "").strip()\n    if not url.lower().startswith(("https://", "http://")):\n        return ""\n    slug = {"amazon": "amazon", "mercado livre": "mercadolivre", "magalu": "magalu",\n            "loja do mecânico": "mecanico", "loja do mecanico": "mecanico",\n            "shopee": "shopee"}.get(str(loja_nome or "").strip().lower(), "")\n    if not slug:\n        host = urllib.parse.urlparse(url).netloc.lower()\n        slug = ("amazon" if "amazon." in host else\n                "mercadolivre" if "mercadolivre" in host or "meli.la" in host else\n                "magalu" if "magalu" in host or "magazine" in host else\n                "mecanico" if "lojadomecanico" in host else\n                "shopee" if "shopee" in host else "")\n    try:\n        html_txt, _via = baixar_html_inteligente(url, loja=slug, permitir_browser_js=False)\n    except Exception:\n        html_txt = None\n    if not html_txt:\n        return ""\n    try:\n        soup = BeautifulSoup(html_txt, "html.parser")\n    except Exception:\n        return ""\n    for seletor, attr in (\n        (\'meta[property="og:image:secure_url"]\', "content"),\n        (\'meta[property="og:image"]\', "content"),\n        (\'meta[name="twitter:image"]\', "content"),\n        (\'meta[itemprop="image"]\', "content"),\n        (\'link[rel="image_src"]\', "href"),\n    ):\n        el = soup.select_one(seletor)\n        img = _imagem_de_valor(el.get(attr) if el else "")\n        if img:\n            return urllib.parse.urljoin(url, img)\n    for sc in soup.select(\'script[type="application/ld+json"]\'):\n        if not sc.string:\n            continue\n        try:\n            dados = json.loads(sc.string)\n        except Exception:\n            continue\n        pilha = [dados]\n        while pilha:\n            atual = pilha.pop()\n            if isinstance(atual, list):\n                pilha.extend(atual)\n            elif isinstance(atual, dict):\n                if atual.get("image"):\n                    img = _imagem_de_valor(atual.get("image"))\n                    if img:\n                        return urllib.parse.urljoin(url, img)\n                pilha.extend(v for v in atual.values() if isinstance(v, (dict, list)))\n    for seletor in ("img#landingImage", "img[data-a-dynamic-image]",\n                    \'img[class*="ui-pdp-image"]\', \'img[data-testid="image"]\',\n                    "img.product-image", "img.main-image", "img"):\n        for el in soup.select(seletor)[:12]:\n            img = _img_de_elemento(el)\n            if img:\n                return urllib.parse.urljoin(url, img)\n    return ""\n\n\ndef _garantir_imagem_oferta(item):\n    if not isinstance(item, dict):\n        return False\n    for chave in ("imagem", "imagem_url", "foto", "thumbnail", "thumb", "image"):\n        img = _imagem_de_valor(item.get(chave))\n        if img:\n            item["imagem"] = img\n            return True\n    img = _buscar_imagem_pagina_produto(item.get("link") or item.get("link_afiliado"),\n                                        item.get("loja") or "")\n    if img:\n        item["imagem"] = img\n        return True\n    item["imagem"] = ""\n    return False\n\n\ndef _filtrar_com_imagem(elegiveis, max_buscas_pagina=8):\n    # Mantem ordem/score; busca foto na pagina so dos primeiros sem imagem.\n    com_foto, buscas = [], 0\n    for item in elegiveis:\n        if _imagem_de_valor(item.get("imagem")):\n            item["imagem"] = _imagem_de_valor(item.get("imagem"))\n            com_foto.append(item)\n        elif buscas < max_buscas_pagina:\n            buscas += 1\n            if _garantir_imagem_oferta(item):\n                com_foto.append(item)\n        if len(com_foto) >= 12:\n            break\n    return com_foto\n\n\n' + '# SCRAPERS DAS LOJAS (PARSERS ROBUSTOS + FALLBACK JSON-LD)',
+        "imagem_lojas_helpers",
+    )
+    src = src.replace(
+        'img = img_el.get("src", "") if img_el else ""',
+        'img = _img_de_elemento(img_el)',
+    )
+    src = src.replace(
+        'img = (img_el.get("data-src") or img_el.get("src") or "") if img_el else ""',
+        'img = _img_de_elemento(img_el)',
+    )
+    src = _sub_unico(
+        src,
+        '                            img = str(atual.get("image") or "")',
+        '                            img = _imagem_de_valor(atual.get("image") or atual.get("images") or atual.get("thumbnail") or "")',
+        "imagem_magalu_json",
+    )
+    src = _sub_unico(
+        src,
+        '    elegiveis.sort(key=lambda x: x["score"], reverse=True)\n    return elegiveis, diagnostico, len(brutos), menor_visto',
+        '    elegiveis.sort(key=lambda x: x["score"], reverse=True)\n'
+        '    elegiveis = _filtrar_com_imagem(elegiveis)\n'
+        '    return elegiveis, diagnostico, len(brutos), menor_visto',
+        "imagem_filtro_garimpo",
+    )
+    src = _sub_unico(
+        src,
+        '    for termo in termos[:2]:',
+        '    for termo in termos[:4]:',
+        "imagem_caca_outra",
+    )
     return src
 
 
@@ -1801,9 +1840,9 @@ def _main():
         f.write(final_src)
     compile(final_src, OUT_V16_8, "exec")
     n_lin = final_src.count("\n") + 1
-    print(f"[v16.33 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
+    print(f"[v16.34 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
     if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
-        print("[v16.33 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
+        print("[v16.34 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
         return
     ns = {"__name__": "__main__", "__file__": OUT_V16_8}
     exec(compile(final_src, OUT_V16_8, "exec"), ns)
