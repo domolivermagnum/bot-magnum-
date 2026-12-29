@@ -1,5 +1,5 @@
 # ==============================================================================
-# BOT MAGNUM — LAUNCHER 2026-12-29-v16.26 (kit Facebook: bloco Marcar perfis c/ 4 perfis do CEO; resto intacto) (encadeado na base imutavel 3c8c20d)
+# BOT MAGNUM — LAUNCHER 2026-12-29-v16.27 (kit Instagram: bloco Marcar perfis @dom.oliver7 @dom.oliver_7; resto intacto) (encadeado na base imutavel 3c8c20d)
 # ==============================================================================
 # Diretrizes de trabalho (funil) aplicadas sem mexer no que ja funciona:
 #   1) Titulo/gancho nascem da DOR de quem busca (ansiedade, preguica, foco,
@@ -27,7 +27,7 @@ BASE_COMMIT = "3c8c20dde011985b75f66f1426ba88aba14225a2"
 BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE_COMMIT}/src/bot.py"
 BASE_V16_4_SHA256 = "12e67a3f4922c2abc024ebc6b5704419506fd52e0db281d3ba9f3be72020bbf1"
 BASE_FILE = "/tmp/_magnum_v16_4_launcher.py"
-OUT_V16_8 = "/tmp/bot_magnum_v16_26.py"
+OUT_V16_8 = "/tmp/bot_magnum_v16_27.py"
 
 
 def _sub_unico(src, antigo, novo, rotulo):
@@ -62,7 +62,7 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         'VERSAO = "2026-12-27-v16.4"',
-        'VERSAO = "2026-12-29-v16.26"',
+        'VERSAO = "2026-12-29-v16.27"',
         "VERSAO",
     )
 
@@ -1508,7 +1508,7 @@ def _negar_convidado_midia():
     src = _sub_unico(
         src,
         'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22"',
-        'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22 | voz_convidado=v16.23 | kits_destino=v16.24 | kits_fb=v16.25 | kits_fb_marcas=v16.26"',
+        'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22 | voz_convidado=v16.23 | kits_destino=v16.24 | kits_fb=v16.25 | kits_fb_marcas=v16.26 | kits_ig_marcas=v16.27"',
         "health_v1623",
     )
 
@@ -1520,6 +1520,7 @@ def _negar_convidado_midia():
     src = _sub_unico(
         src,
         'def _montar_kit_rede(job, rede, canal="estoico"):',
+        '_IG_MARCAR_TXT = "Marcar perfis: @dom.oliver7 @dom.oliver_7"\n\n\n'
         '_FB_MARCAR_TXT = (\n'
         '    "Marcar perfis:\\n"\n'
         '    "https://www.facebook.com/share/1RVXWzAymb/\\n"\n'
@@ -1540,6 +1541,19 @@ def _negar_convidado_midia():
         + '        enviar_mensagem_privada(f"\U0001f3f7\ufe0f <b>Marcar perfis (toque no bloco para copiar):</b>\\n<code>{_esc(_FB_MARCAR_TXT)}</code>\\n<i>Marque/mencione esses perfis na legenda para o post aparecer no feed deles.</i>")\n'
         + '        linhas.append([{"text": "\U0001f4cb Copiar Marcar Perfis", "copy_text": {"text": _FB_MARCAR_TXT}}])\n',
     )
+    # ---- v16.27: kit Instagram marca as outras contas do CEO ----
+    # Principal @dom_oliver_7; marcar @dom.oliver7 e a maior @dom.oliver_7
+    # (estoico Reel e Achados Stories/oferta). Botao abrir = conta logada.
+    _anc_ig = '    if rede == "fb":\n        enviar_mensagem_privada(f"\U0001f3f7\ufe0f <b>Marcar perfis'
+    if src.count(_anc_ig) != 2:
+        raise RuntimeError(f"[v16.27 patch] ancora 'ig_marcar_kits' encontrada {src.count(_anc_ig)}x (esperado 2)")
+    src = src.replace(
+        _anc_ig,
+        '    if rede == "ig":\n'
+        + '        enviar_mensagem_privada(f"\U0001f3f7\ufe0f <b>Marcar perfis (toque no bloco para copiar):</b>\\n<code>{_esc(_IG_MARCAR_TXT)}</code>\\n<i>Marque essas contas na legenda/story para aparecer para elas. Postagem na principal @dom_oliver_7.</i>")\n'
+        + '        linhas.append([{"text": "\U0001f4cb Copiar Marcar Perfis", "copy_text": {"text": _IG_MARCAR_TXT}}])\n'
+        + _anc_ig,
+    )
     return src
 
 
@@ -1550,9 +1564,9 @@ def _main():
         f.write(final_src)
     compile(final_src, OUT_V16_8, "exec")
     n_lin = final_src.count("\n") + 1
-    print(f"[v16.26 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
+    print(f"[v16.27 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
     if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
-        print("[v16.26 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
+        print("[v16.27 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
         return
     ns = {"__name__": "__main__", "__file__": OUT_V16_8}
     exec(compile(final_src, OUT_V16_8, "exec"), ns)
