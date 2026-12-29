@@ -1,5 +1,5 @@
 # ==============================================================================
-# BOT MAGNUM — LAUNCHER 2026-12-29-v16.18 (convidados: ate 2, so papo; poder so do CEO; v16.17 intacta) (encadeado na base imutavel 3c8c20d)
+# BOT MAGNUM — LAUNCHER 2026-12-29-v16.19 (SambaNova/DeepSeek 6a IA opcional; convidados v16.18 intactos) (encadeado na base imutavel 3c8c20d)
 # ==============================================================================
 # Diretrizes de trabalho (funil) aplicadas sem mexer no que ja funciona:
 #   1) Titulo/gancho nascem da DOR de quem busca (ansiedade, preguica, foco,
@@ -27,7 +27,7 @@ BASE_COMMIT = "3c8c20dde011985b75f66f1426ba88aba14225a2"
 BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE_COMMIT}/src/bot.py"
 BASE_V16_4_SHA256 = "12e67a3f4922c2abc024ebc6b5704419506fd52e0db281d3ba9f3be72020bbf1"
 BASE_FILE = "/tmp/_magnum_v16_4_launcher.py"
-OUT_V16_8 = "/tmp/bot_magnum_v16_18.py"
+OUT_V16_8 = "/tmp/bot_magnum_v16_19.py"
 
 
 def _sub_unico(src, antigo, novo, rotulo):
@@ -62,7 +62,7 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         'VERSAO = "2026-12-27-v16.4"',
-        'VERSAO = "2026-12-29-v16.18"',
+        'VERSAO = "2026-12-29-v16.19"',
         "VERSAO",
     )
 
@@ -1288,6 +1288,90 @@ def _negar_convidado_midia():
         'cerebro=v16.17 | admin2=v16.17 | convidados=v16.18"',
         "health_v1618",
     )
+
+    # ---- v16.19: SambaNova (DeepSeek) como 6a IA opcional/reserva ----
+    # So entra no pool se SAMBANOVA_API_KEY existir no Render; sem chave,
+    # comportamento identico ao de hoje e health=aguardando_chave.
+    # Modelo confirmado na doc publica SambaNova: DeepSeek-V3.1
+    # (gratuito ~20 pedidos/dia), DeepSeek-V3.2 de reserva.
+    src = _sub_unico(
+        src,
+        'NVIDIA_API_KEY = _limpar_aspas(os.environ.get("NVIDIA_API_KEY", ""))',
+        'NVIDIA_API_KEY = _limpar_aspas(os.environ.get("NVIDIA_API_KEY", ""))\nSAMBANOVA_API_KEY = _limpar_aspas(os.environ.get("SAMBANOVA_API_KEY", ""))',
+        "sambanova_chave",
+    )
+    src = _sub_unico(
+        src,
+        'NVIDIA_MODEL = _limpar_aspas(os.environ.get("NVIDIA_MODEL", "")) or "meta/llama-3.3-70b-instruct"',
+        'NVIDIA_MODEL = _limpar_aspas(os.environ.get("NVIDIA_MODEL", "")) or "meta/llama-3.3-70b-instruct"\nSAMBANOVA_MODEL = _limpar_aspas(os.environ.get("SAMBANOVA_MODEL", "")) or "DeepSeek-V3.1"',
+        "sambanova_modelo_env",
+    )
+    src = _sub_unico(
+        src,
+        '_AI_POOL_ORDEM = ("gemini", "groq", "openrouter", "cloudflare", "nvidia")',
+        '_AI_POOL_ORDEM = ("gemini", "groq", "openrouter", "cloudflare", "nvidia", "sambanova")',
+        "sambanova_ordem_reserva",
+    )
+    src = _sub_unico(
+        src,
+        '    if nome == "nvidia":\n        return bool(NVIDIA_API_KEY)\n    return False',
+        '    if nome == "nvidia":\n        return bool(NVIDIA_API_KEY)\n    if nome == "sambanova":\n        return bool(SAMBANOVA_API_KEY)\n    return False',
+        "sambanova_configurado",
+    )
+    src = _sub_unico(
+        src,
+        '        NVIDIA_API_KEY,\n        TURSO_AUTH_TOKEN,',
+        '        NVIDIA_API_KEY,\n        SAMBANOVA_API_KEY,\n        TURSO_AUTH_TOKEN,',
+        "sambanova_mascarar_segredo",
+    )
+    src = _sub_unico(
+        src,
+        '    return score\n\n\ndef _descobrir_modelos_vivos(nome, forcar=False):',
+        '    elif nome == "sambanova":\n'
+        '        for i, p in enumerate(("deepseek-v3.1", "deepseek-v3.2", "deepseek", "gpt-oss", "llama", "gemma")):\n'
+        '            if p in low:\n'
+        '                score = 100 - i * 5\n'
+        '                break\n'
+        '    return score\n\n\ndef _descobrir_modelos_vivos(nome, forcar=False):',
+        "sambanova_pontuar_modelo",
+    )
+    src = _sub_unico(
+        src,
+        '    elif nome == "nvidia":\n        url = "https://integrate.api.nvidia.com/v1/models"\n        headers = {"Authorization": f"Bearer {NVIDIA_API_KEY}"} if NVIDIA_API_KEY else {}\n    else:\n        return []',
+        '    elif nome == "nvidia":\n        url = "https://integrate.api.nvidia.com/v1/models"\n        headers = {"Authorization": f"Bearer {NVIDIA_API_KEY}"} if NVIDIA_API_KEY else {}\n    elif nome == "sambanova":\n        url = "https://api.sambanova.ai/v1/models"\n        headers = {"Authorization": f"Bearer {SAMBANOVA_API_KEY}"} if SAMBANOVA_API_KEY else {}\n    else:\n        return []',
+        "sambanova_descobrir_modelos",
+    )
+    src = _sub_unico(
+        src,
+        '        return list(dict.fromkeys(x for x in base if x))[:5]\n    return []\n\n\n\ndef _provedor_endpoint(nome):',
+        '        return list(dict.fromkeys(x for x in base if x))[:5]\n'
+        '    if nome == "sambanova":\n'
+        '        env_m = _limpar_aspas(os.environ.get("SAMBANOVA_MODEL", ""))\n'
+        '        fixos = ["DeepSeek-V3.1", "DeepSeek-V3.2"]\n'
+        '        vivos = _descobrir_modelos_vivos("sambanova", forcar=forcar_descoberta)\n'
+        '        base = ([env_m] if env_m else []) + (vivos if forcar_descoberta and vivos else fixos + vivos)\n'
+        '        return list(dict.fromkeys(x for x in base if x))[:5]\n'
+        '    return []\n\n\n\ndef _provedor_endpoint(nome):',
+        "sambanova_modelos",
+    )
+    src = _sub_unico(
+        src,
+        '    if nome == "nvidia":\n        return "https://integrate.api.nvidia.com/v1/chat/completions", NVIDIA_API_KEY, {}\n    return "", "", {}',
+        '    if nome == "nvidia":\n        return "https://integrate.api.nvidia.com/v1/chat/completions", NVIDIA_API_KEY, {}\n    if nome == "sambanova":\n        return "https://api.sambanova.ai/v1/chat/completions", SAMBANOVA_API_KEY, {}\n    return "", "", {}',
+        "sambanova_endpoint",
+    )
+    src = _sub_unico(
+        src,
+        'nome in ("groq", "openrouter", "nvidia")',
+        'nome in ("groq", "openrouter", "nvidia", "sambanova")',
+        "sambanova_redescoberta_404",
+    )
+    src = _sub_unico(
+        src,
+        'cerebro=v16.17 | admin2=v16.17 | convidados=v16.18"',
+        'cerebro=v16.17 | admin2=v16.17 | convidados=v16.18 | sambanova={\'v16.19\' if SAMBANOVA_API_KEY else \'aguardando_chave\'}"',
+        "health_v1619",
+    )
     return src
 
 
@@ -1298,9 +1382,9 @@ def _main():
         f.write(final_src)
     compile(final_src, OUT_V16_8, "exec")
     n_lin = final_src.count("\n") + 1
-    print(f"[v16.18 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
+    print(f"[v16.19 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
     if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
-        print("[v16.18 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
+        print("[v16.19 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
         return
     ns = {"__name__": "__main__", "__file__": OUT_V16_8}
     exec(compile(final_src, OUT_V16_8, "exec"), ns)
