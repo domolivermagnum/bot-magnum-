@@ -1,5 +1,5 @@
 # ==============================================================================
-# BOT MAGNUM — LAUNCHER 2026-12-29-v16.7 (encadeado na base imutavel 3c8c20d)
+# BOT MAGNUM — LAUNCHER 2026-12-29-v16.8 (encadeado na base imutavel 3c8c20d)
 # ==============================================================================
 # Diretrizes de trabalho (funil) aplicadas sem mexer no que ja funciona:
 #   1) Titulo/gancho nascem da DOR de quem busca (ansiedade, preguica, foco,
@@ -13,6 +13,9 @@
 #      de leitura + ofertas gerais (eletrodomesticos continuam) e livros.
 #      Livro entra no garimpo (Amazon forte em livros), sem inventar preco.
 #   5) Tudo da v16.4 (fila_pub, tt_sem_arroba) e anteriores INTACTO.
+# v16.8: editor estoico normaliza volume da voz (dynaudnorm+limiter, ~-14 LUFS
+#   medido no video real; loudnorm single-pass entregava so ~-18 LUFS) e
+#   /sala responde as 4 vozes em paralelo (ThreadPool), auth intacta.
 # ==============================================================================
 import hashlib
 import os
@@ -24,13 +27,13 @@ BASE_COMMIT = "3c8c20dde011985b75f66f1426ba88aba14225a2"
 BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE_COMMIT}/src/bot.py"
 BASE_V16_4_SHA256 = "12e67a3f4922c2abc024ebc6b5704419506fd52e0db281d3ba9f3be72020bbf1"
 BASE_FILE = "/tmp/_magnum_v16_4_launcher.py"
-OUT_V16_7 = "/tmp/bot_magnum_v16_7.py"
+OUT_V16_8 = "/tmp/bot_magnum_v16_8.py"
 
 
 def _sub_unico(src, antigo, novo, rotulo):
     qtd = src.count(antigo)
     if qtd != 1:
-        raise RuntimeError(f"[v16.7 patch] ancora '{rotulo}' encontrada {qtd}x (esperado 1)")
+        raise RuntimeError(f"[v16.8 patch] ancora '{rotulo}' encontrada {qtd}x (esperado 1)")
     return src.replace(antigo, novo, 1)
 
 
@@ -40,26 +43,26 @@ def _baixar_e_gerar_v16_4():
         raw = resp.read()
     sha = hashlib.sha256(raw).hexdigest()
     if sha != BASE_V16_4_SHA256:
-        raise RuntimeError(f"[v16.7 boot] SHA-256 divergente da base {BASE_COMMIT[:7]}: {sha}")
+        raise RuntimeError(f"[v16.8 boot] SHA-256 divergente da base {BASE_COMMIT[:7]}: {sha}")
     with open(BASE_FILE, "wb") as f:
         f.write(raw)
     env = dict(os.environ)
     env["MAGNUM_ONLY_BUILD"] = "1"
     proc = subprocess.run([sys.executable, BASE_FILE], env=env, capture_output=True, text=True)
     if proc.returncode != 0:
-        raise RuntimeError(f"[v16.7 boot] falha ao expandir base v16.4:\n{proc.stdout}\n{proc.stderr}")
+        raise RuntimeError(f"[v16.8 boot] falha ao expandir base v16.4:\n{proc.stdout}\n{proc.stderr}")
     v16_4_path = "/tmp/bot_magnum_v16_4.py"
     if not os.path.exists(v16_4_path):
-        raise RuntimeError("[v16.7 boot] arquivo expandido /tmp/bot_magnum_v16_4.py nao encontrado.")
+        raise RuntimeError("[v16.8 boot] arquivo expandido /tmp/bot_magnum_v16_4.py nao encontrado.")
     with open(v16_4_path, "r", encoding="utf-8") as f:
         return f.read()
 
 
-def _aplicar_patches_v16_7(src):
+def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         'VERSAO = "2026-12-27-v16.4"',
-        'VERSAO = "2026-12-29-v16.7"',
+        'VERSAO = "2026-12-29-v16.8"',
         "VERSAO",
     )
 
@@ -191,19 +194,38 @@ def _aplicar_patches_v16_7(src):
         '                corpo = {}\n'
         '            pergunta = str(corpo.get("pergunta") or "")[:1500]\n'
         '            vozes = {}\n'
-        '            for nome in ("aurelio", "diretor_estoico", "especialista_redes", "analista_numeros"):\n'
-        '                resp, _p, _m, _d = rotear_ia_texto(pergunta, system_txt=PROMPTS_MAGNUM[nome], max_tokens=420, temperature=0.45, timeout=35)\n'
-        '                vozes[nome] = resp or "(sem resposta)"\n'
+        '            from concurrent.futures import ThreadPoolExecutor as _TPE\n'
+        '            def _voz_sala(nome):\n'
+        '                try:\n'
+        '                    resp, _p, _m, _d = rotear_ia_texto(pergunta, system_txt=PROMPTS_MAGNUM[nome], max_tokens=420, temperature=0.45, timeout=35, preferir={"aurelio": "gemini", "diretor_estoico": "groq", "especialista_redes": "openrouter", "analista_numeros": "cloudflare"}.get(nome))\n'
+        '                    return nome, resp or "(sem resposta)"\n'
+        '                except Exception:\n'
+        '                    return nome, "(sem resposta)"\n'
+        '            with _TPE(max_workers=4) as _pool:\n'
+        '                for nome, resp in _pool.map(_voz_sala, ("aurelio", "diretor_estoico", "especialista_redes", "analista_numeros")):\n'
+        '                    vozes[nome] = resp\n'
         '            self._enviar(200, "application/json; charset=utf-8", json.dumps({"vozes": vozes}, ensure_ascii=False).encode("utf-8"))\n'
         '            return\n'
         '        if parsed.path.lower() != "/upload":',
         "sala_endpoint",
     )
 
+    # 8) Editor estoico: volume da voz normalizado de verdade (~-14 LUFS)
+    # loudnorm single-pass entregava ~-18 LUFS em gravacao baixa com picos altos;
+    # dynaudnorm+volume+limiter medido a -13,6 LUFS no video real de 2026-12-29.
+    src = _sub_unico(
+        src,
+        '"acompressor=threshold=-20dB:ratio=3:attack=10:release=120:makeup=2,"\n'
+        '                    "loudnorm=I=-14:TP=-1.0:LRA=9",',
+        '"acompressor=threshold=-20dB:ratio=3:attack=10:release=120:makeup=2,"\n'
+        '                    "dynaudnorm=f=150:g=15:p=0.9,volume=1.8,alimiter=limit=0.95",',
+        "audio_volume_v16_8",
+    )
+
     src = _sub_unico(
         src,
         "| fila_pub=v16.4\",",
-        "| fila_pub=v16.4 | funil=v16.5 | equipe=v16.6 | sala=v16.7\",",
+        "| fila_pub=v16.4 | funil=v16.5 | equipe=v16.6 | sala=v16.7 | audio=v16.8 | sala_paralela=v16.8\",",
         "health_v16_7",
     )
     return src
@@ -211,17 +233,17 @@ def _aplicar_patches_v16_7(src):
 
 def _main():
     base_src = _baixar_e_gerar_v16_4()
-    final_src = _aplicar_patches_v16_7(base_src)
-    with open(OUT_V16_7, "w", encoding="utf-8") as f:
+    final_src = _aplicar_patches_v16_8(base_src)
+    with open(OUT_V16_8, "w", encoding="utf-8") as f:
         f.write(final_src)
-    compile(final_src, OUT_V16_7, "exec")
+    compile(final_src, OUT_V16_8, "exec")
     n_lin = final_src.count("\n") + 1
-    print(f"[v16.7 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
+    print(f"[v16.8 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
     if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
-        print("[v16.7 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
+        print("[v16.8 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
         return
-    ns = {"__name__": "__main__", "__file__": OUT_V16_7}
-    exec(compile(final_src, OUT_V16_7, "exec"), ns)
+    ns = {"__name__": "__main__", "__file__": OUT_V16_8}
+    exec(compile(final_src, OUT_V16_8, "exec"), ns)
 
 
 if __name__ == "__main__":
