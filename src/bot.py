@@ -1,5 +1,5 @@
 # ==============================================================================
-# BOT MAGNUM — LAUNCHER 2026-12-29-v16.12 (voz masculina grave do Magnum, sem fallback feminino; personalidade parceira no privado) (encadeado na base imutavel 3c8c20d)
+# BOT MAGNUM — LAUNCHER 2026-12-29-v16.13 (voz masculina grave do Magnum, sem fallback feminino; personalidade parceira no privado) (encadeado na base imutavel 3c8c20d)
 # ==============================================================================
 # Diretrizes de trabalho (funil) aplicadas sem mexer no que ja funciona:
 #   1) Titulo/gancho nascem da DOR de quem busca (ansiedade, preguica, foco,
@@ -27,13 +27,13 @@ BASE_COMMIT = "3c8c20dde011985b75f66f1426ba88aba14225a2"
 BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE_COMMIT}/src/bot.py"
 BASE_V16_4_SHA256 = "12e67a3f4922c2abc024ebc6b5704419506fd52e0db281d3ba9f3be72020bbf1"
 BASE_FILE = "/tmp/_magnum_v16_4_launcher.py"
-OUT_V16_8 = "/tmp/bot_magnum_v16_12.py"
+OUT_V16_8 = "/tmp/bot_magnum_v16_13.py"
 
 
 def _sub_unico(src, antigo, novo, rotulo):
     qtd = src.count(antigo)
     if qtd != 1:
-        raise RuntimeError(f"[v16.12 patch] ancora '{rotulo}' encontrada {qtd}x (esperado 1)")
+        raise RuntimeError(f"[v16.13 patch] ancora '{rotulo}' encontrada {qtd}x (esperado 1)")
     return src.replace(antigo, novo, 1)
 
 
@@ -43,17 +43,17 @@ def _baixar_e_gerar_v16_4():
         raw = resp.read()
     sha = hashlib.sha256(raw).hexdigest()
     if sha != BASE_V16_4_SHA256:
-        raise RuntimeError(f"[v16.12 boot] SHA-256 divergente da base {BASE_COMMIT[:7]}: {sha}")
+        raise RuntimeError(f"[v16.13 boot] SHA-256 divergente da base {BASE_COMMIT[:7]}: {sha}")
     with open(BASE_FILE, "wb") as f:
         f.write(raw)
     env = dict(os.environ)
     env["MAGNUM_ONLY_BUILD"] = "1"
     proc = subprocess.run([sys.executable, BASE_FILE], env=env, capture_output=True, text=True)
     if proc.returncode != 0:
-        raise RuntimeError(f"[v16.12 boot] falha ao expandir base v16.4:\n{proc.stdout}\n{proc.stderr}")
+        raise RuntimeError(f"[v16.13 boot] falha ao expandir base v16.4:\n{proc.stdout}\n{proc.stderr}")
     v16_4_path = "/tmp/bot_magnum_v16_4.py"
     if not os.path.exists(v16_4_path):
-        raise RuntimeError("[v16.12 boot] arquivo expandido /tmp/bot_magnum_v16_4.py nao encontrado.")
+        raise RuntimeError("[v16.13 boot] arquivo expandido /tmp/bot_magnum_v16_4.py nao encontrado.")
     with open(v16_4_path, "r", encoding="utf-8") as f:
         return f.read()
 
@@ -62,7 +62,7 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         'VERSAO = "2026-12-27-v16.4"',
-        'VERSAO = "2026-12-29-v16.12"',
+        'VERSAO = "2026-12-29-v16.13"',
         "VERSAO",
     )
 
@@ -341,7 +341,7 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         "| fila_pub=v16.4\",",
-        "| fila_pub=v16.4 | funil=v16.5 | equipe=v16.6 | sala=v16.7 | audio=v16.8 | sala_paralela=v16.8 | yt_publico=v16.9 | retencao=v16.10 | relatorio_noite=v16.10 | voz=v16.12 | personalidade=v16.12\",",
+        "| fila_pub=v16.4 | funil=v16.5 | equipe=v16.6 | sala=v16.7 | audio=v16.8 | sala_paralela=v16.8 | yt_publico=v16.9 | retencao=v16.10 | relatorio_noite=v16.10 | voz=v16.13 | personalidade=v16.13\",",
         "health_v16_7",
     )
 
@@ -355,7 +355,7 @@ def _aplicar_patches_v16_8(src):
         "    t = re.sub(r'\\s+', ' ', t).strip()\n"
         "    if len(t) > limite:\n"
         "        corte = t.rfind('. ', 0, limite)\n"
-        "        t = (t[:corte + 1] if corte > 200 else t[:limite].rstrip()) + ' O restante esta no texto acima.'\n"
+        "        t = (t[:corte + 1] if corte > 200 else t[:limite].rstrip()) + ' Te mandei o restante em texto aqui embaixo.'\n"
         "    return t\n"
         "\n"
         "\n"
@@ -368,7 +368,7 @@ def _aplicar_patches_v16_8(src):
         "    try:\n"
         "        ok_tts, info_tts = False, ''\n"
         "        for _tent in range(2):\n"
-        "            ok_tts, info_tts = _gerar_tts_edge(fala, mp3, voz='pt-BR-AntonioNeural', pitch='-12Hz', rate='-4%')\n"
+        "            ok_tts, info_tts = _gerar_tts_edge(fala, mp3, voz='pt-BR-AntonioNeural', pitch='-5Hz', rate='-1%')\n"
         "            if ok_tts:\n"
         "                break\n"
         "        if not ok_tts:\n"
@@ -444,7 +444,6 @@ def _aplicar_patches_v16_8(src):
         "        if len(transcricao) < 2:\n"
         "            enviar_mensagem_privada('Ouvi, mas nao entendi o audio. Fala de novo, um pouco mais perto do celular.')\n"
         "            return\n"
-        "        enviar_mensagem_privada('🎙️ <b>Entendi:</b> ' + _esc(transcricao[:600]))\n"
         "        if transcricao.startswith('/'):\n"
         "            processar_comando_admin(transcricao)\n"
         "            _enviar_voz_privada('Pronto, CEO. Executei e te respondi em texto aqui em cima.', avisar_falha=False)\n"
@@ -456,8 +455,15 @@ def _aplicar_patches_v16_8(src):
         "            _enviar_voz_privada('Recebido, CEO. Sua sugestao entrou e te respondi em texto aqui em cima.', avisar_falha=False)\n"
         "            return\n"
         "        resposta = executar_orquestrador(transcricao)\n"
-        "        _enviar_privado_longo(resposta)\n"
-        "        _enviar_voz_privada(resposta)\n"
+        "        if len(_texto_para_fala(resposta, limite=100000)) > 650:\n"
+        "            if _enviar_voz_privada(resposta, avisar_falha=False):\n"
+        "                _enviar_privado_longo(resposta)\n"
+        "            else:\n"
+        "                enviar_mensagem_privada('CEO, a voz falhou aqui. Segue em texto; ja registrei o erro.')\n"
+        "                _enviar_privado_longo(resposta)\n"
+        "        elif not _enviar_voz_privada(resposta, avisar_falha=False):\n"
+        "            enviar_mensagem_privada('CEO, a voz falhou aqui. Segue em texto; ja registrei o erro.')\n"
+        "            _enviar_privado_longo(resposta)\n"
         "    except Exception as exc:\n"
         "        registrar_ultimo_erro('audio_admin: ' + _mascarar_segredo(exc)[:100])\n"
         "        try:\n"
@@ -484,11 +490,11 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         '"• <b>Enviar vídeo (&lt;= 20 MB)</b>',
-        '"• <b>Mandar áudio</b> — eu ouço, transcrevo e respondo em texto + voz\\n"\n            "• <b>Enviar vídeo (&lt;= 20 MB)</b>',
+        '"• <b>Mandar áudio</b> — eu ouço e respondo direto em voz\\n"\n            "• <b>Enviar vídeo (&lt;= 20 MB)</b>',
         "voz_ajuda",
     )
 
-    # ---- v16.12: voz masculina grave garantida + personalidade parceira ----
+    # ---- v16.13: voz masculina grave garantida + personalidade parceira ----
     # Causa da voz feminina v16.11: _gerar_tts_edge tinha fallback
     # pt-BR-FranciscaNeural quando Antonio falhava. Removido: Magnum e homem.
     src = _sub_unico(
@@ -533,9 +539,9 @@ def _main():
         f.write(final_src)
     compile(final_src, OUT_V16_8, "exec")
     n_lin = final_src.count("\n") + 1
-    print(f"[v16.12 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
+    print(f"[v16.13 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
     if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
-        print("[v16.12 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
+        print("[v16.13 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
         return
     ns = {"__name__": "__main__", "__file__": OUT_V16_8}
     exec(compile(final_src, OUT_V16_8, "exec"), ns)
