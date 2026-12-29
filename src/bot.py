@@ -1,5 +1,5 @@
 # ==============================================================================
-# BOT MAGNUM — LAUNCHER 2026-12-29-v16.22 (livros: regras resumidas nos agentes; resto intacto) (encadeado na base imutavel 3c8c20d)
+# BOT MAGNUM — LAUNCHER 2026-12-29-v16.23 (voz do convidado: TTS resiliente; resto intacto) (encadeado na base imutavel 3c8c20d)
 # ==============================================================================
 # Diretrizes de trabalho (funil) aplicadas sem mexer no que ja funciona:
 #   1) Titulo/gancho nascem da DOR de quem busca (ansiedade, preguica, foco,
@@ -27,7 +27,7 @@ BASE_COMMIT = "3c8c20dde011985b75f66f1426ba88aba14225a2"
 BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE_COMMIT}/src/bot.py"
 BASE_V16_4_SHA256 = "12e67a3f4922c2abc024ebc6b5704419506fd52e0db281d3ba9f3be72020bbf1"
 BASE_FILE = "/tmp/_magnum_v16_4_launcher.py"
-OUT_V16_8 = "/tmp/bot_magnum_v16_22.py"
+OUT_V16_8 = "/tmp/bot_magnum_v16_23.py"
 
 
 def _sub_unico(src, antigo, novo, rotulo):
@@ -62,7 +62,7 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         'VERSAO = "2026-12-27-v16.4"',
-        'VERSAO = "2026-12-29-v16.22"',
+        'VERSAO = "2026-12-29-v16.23"',
         "VERSAO",
     )
 
@@ -1440,6 +1440,41 @@ def _negar_convidado_midia():
         'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22"',
         "health_v1622",
     )
+
+    # ---- v16.23: voz do convidado (e do CEO) resiliente ----
+    # Causa 29/12 14:08: edge-tts fechou a conexao (1006) nas 2 tentativas e a
+    # resposta do audio do convidado caiu pra texto. Agora: 4 tentativas com
+    # espera crescente, as 2 ultimas com fala curta (resumo), e fala do
+    # convidado limitada a 450 chars. Audio -> audio; texto completo so se longo.
+    src = _sub_unico(
+        src,
+        "    fala = _texto_para_fala(texto)\n",
+        "    fala = _texto_para_fala(texto, limite=450 if _eh_convidado(_chat_atual()) else 650)\n",
+        "voz_convidado_limite",
+    )
+    src = _sub_unico(
+        src,
+        "        ok_tts, info_tts = False, ''\n"
+        "        for _tent in range(2):\n"
+        "            ok_tts, info_tts = _gerar_tts_edge(fala, mp3, voz='pt-BR-AntonioNeural', pitch='-5Hz', rate='-1%')\n"
+        "            if ok_tts:\n"
+        "                break\n",
+        "        ok_tts, info_tts = False, ''\n"
+        "        _falas = [fala, fala, _texto_para_fala(texto, limite=280), _texto_para_fala(texto, limite=280)]\n"
+        "        for _tent, _fala_t in enumerate(_falas):\n"
+        "            if _tent:\n"
+        "                time.sleep(1.5 * _tent)\n"
+        "            ok_tts, info_tts = _gerar_tts_edge(_fala_t, mp3, voz='pt-BR-AntonioNeural', pitch='-5Hz', rate='-1%')\n"
+        "            if ok_tts:\n"
+        "                break\n",
+        "voz_tts_resiliente",
+    )
+    src = _sub_unico(
+        src,
+        'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22"',
+        'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22 | voz_convidado=v16.23"',
+        "health_v1623",
+    )
     return src
 
 
@@ -1450,9 +1485,9 @@ def _main():
         f.write(final_src)
     compile(final_src, OUT_V16_8, "exec")
     n_lin = final_src.count("\n") + 1
-    print(f"[v16.22 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
+    print(f"[v16.23 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
     if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
-        print("[v16.22 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
+        print("[v16.23 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
         return
     ns = {"__name__": "__main__", "__file__": OUT_V16_8}
     exec(compile(final_src, OUT_V16_8, "exec"), ns)
