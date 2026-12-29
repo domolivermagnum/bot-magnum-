@@ -1,5 +1,5 @@
 # ==============================================================================
-# BOT MAGNUM — LAUNCHER 2026-12-29-v16.15 (cerebro: audio = mesmo orquestrador + autoconhecimento; kit/voz intactos) (encadeado na base imutavel 3c8c20d)
+# BOT MAGNUM — LAUNCHER 2026-12-29-v16.17 (independente: responde qualquer pergunta, sem desculpa Render; admin2 pareado; kit/voz intactos) (encadeado na base imutavel 3c8c20d)
 # ==============================================================================
 # Diretrizes de trabalho (funil) aplicadas sem mexer no que ja funciona:
 #   1) Titulo/gancho nascem da DOR de quem busca (ansiedade, preguica, foco,
@@ -27,13 +27,13 @@ BASE_COMMIT = "3c8c20dde011985b75f66f1426ba88aba14225a2"
 BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE_COMMIT}/src/bot.py"
 BASE_V16_4_SHA256 = "12e67a3f4922c2abc024ebc6b5704419506fd52e0db281d3ba9f3be72020bbf1"
 BASE_FILE = "/tmp/_magnum_v16_4_launcher.py"
-OUT_V16_8 = "/tmp/bot_magnum_v16_15.py"
+OUT_V16_8 = "/tmp/bot_magnum_v16_17.py"
 
 
 def _sub_unico(src, antigo, novo, rotulo):
     qtd = src.count(antigo)
     if qtd != 1:
-        raise RuntimeError(f"[v16.15 patch] ancora '{rotulo}' encontrada {qtd}x (esperado 1)")
+        raise RuntimeError(f"[v16.17 patch] ancora '{rotulo}' encontrada {qtd}x (esperado 1)")
     return src.replace(antigo, novo, 1)
 
 
@@ -43,17 +43,17 @@ def _baixar_e_gerar_v16_4():
         raw = resp.read()
     sha = hashlib.sha256(raw).hexdigest()
     if sha != BASE_V16_4_SHA256:
-        raise RuntimeError(f"[v16.15 boot] SHA-256 divergente da base {BASE_COMMIT[:7]}: {sha}")
+        raise RuntimeError(f"[v16.17 boot] SHA-256 divergente da base {BASE_COMMIT[:7]}: {sha}")
     with open(BASE_FILE, "wb") as f:
         f.write(raw)
     env = dict(os.environ)
     env["MAGNUM_ONLY_BUILD"] = "1"
     proc = subprocess.run([sys.executable, BASE_FILE], env=env, capture_output=True, text=True)
     if proc.returncode != 0:
-        raise RuntimeError(f"[v16.15 boot] falha ao expandir base v16.4:\n{proc.stdout}\n{proc.stderr}")
+        raise RuntimeError(f"[v16.17 boot] falha ao expandir base v16.4:\n{proc.stdout}\n{proc.stderr}")
     v16_4_path = "/tmp/bot_magnum_v16_4.py"
     if not os.path.exists(v16_4_path):
-        raise RuntimeError("[v16.15 boot] arquivo expandido /tmp/bot_magnum_v16_4.py nao encontrado.")
+        raise RuntimeError("[v16.17 boot] arquivo expandido /tmp/bot_magnum_v16_4.py nao encontrado.")
     with open(v16_4_path, "r", encoding="utf-8") as f:
         return f.read()
 
@@ -62,7 +62,7 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         'VERSAO = "2026-12-27-v16.4"',
-        'VERSAO = "2026-12-29-v16.15"',
+        'VERSAO = "2026-12-29-v16.17"',
         "VERSAO",
     )
 
@@ -562,7 +562,7 @@ def _aplicar_patches_v16_8(src):
     # Ordem numerada nos botoes: 2 copiar legenda (nos dois kits)
     _cop = 'linha_cop = [{"text": kit["copy_label"], "copy_text": {"text": kit["copy_val"]}}]'
     if src.count(_cop) != 2:
-        raise RuntimeError(f"[v16.15 patch] ancora 'kit_copiar2' encontrada {src.count(_cop)}x (esperado 2)")
+        raise RuntimeError(f"[v16.17 patch] ancora 'kit_copiar2' encontrada {src.count(_cop)}x (esperado 2)")
     src = src.replace(_cop, 'linha_cop = [{"text": "2\ufe0f\u20e3 " + kit["copy_label"], "copy_text": {"text": kit["copy_val"]}}]')
     # Botao principal: abrir direto pra postar + baixar numerado (kit video)
     src = _sub_unico(
@@ -660,6 +660,336 @@ def _aplicar_patches_v16_8(src):
         "            return\n",
         "cerebro_guarda_transcricao",
     )
+    # ---- v16.17: independente (responde qualquer pergunta, sem desculpa
+    # Render) + resiliencia de provedor + admin2 pareado ----
+    # Causa da desculpa: contexto dizia que ouve/responde em voz, mas sem
+    # proibicao explicita o modelo inventou limitacao do Render free.
+    # Causa da demora: roteador de subagente chamava IA (timeout 15s) e o
+    # orquestrador forcava Gemini (timeout 35s/provedor) mesmo em cooldown.
+    # Causa do 2o aparelho mudo: escutar_comandos_admin ignorava qualquer
+    # chat != ADMIN_CHAT_ID.
+    src = _sub_unico(
+        src,
+        '"ouve audio no privado e responde direto em voz masculina grave. Pergunta sobre voce, script, versao, botoes ou postar: "',
+        '"OUVE audio no privado (transcreve a fala do CEO) e RESPONDE em audio com voz masculina grave; se a voz falhar, responde em texto na hora. "'
+        '"Responde QUALQUER pergunta do CEO aqui no Telegram, de trabalho ou de conversa, como parceiro independente. "'
+        '"PROIBIDO culpar o Render free, dizer que nao consegue ouvir audio, que nao consegue responder em voz, ou pedir texto como unica via: isso e FALSO, voce ouve e fala. "'
+        '"Se algo falhar de verdade, diga o erro real e responda em texto, nunca silencio nem desculpa inventada. "'
+        '"Pergunta sobre voce, script, versao, botoes ou postar: "',
+        "independente_autoconhecimento",
+    )
+    # Revisor deterministico: corta frases com desculpa inventada
+    src = _sub_unico(
+        src,
+        '    if avisos:\n        out += "\\n\\n[Revisor: "',
+        '    _desculpas = ("render free", "render gratuito", "nao consigo ouvir", "não consigo ouvir", "nao consigo responder em voz", "não consigo responder em voz", "voz gravada automaticamente", "manda por texto", "mande por texto", "so por texto", "só por texto", "outro servidor")\n'
+        '    if any(d in out.lower() for d in _desculpas):\n'
+        '        _frases = [f.strip() for f in re.split(r"(?<=[.!?])\\s+", out) if f.strip() and not any(d in f.lower() for d in _desculpas)]\n'
+        '        out = " ".join(_frases).strip() or "CEO, eu ouço seu áudio aqui no Telegram e respondo em voz grave. Manda a pergunta que eu respondo."\n'
+        '    if avisos:\n        out += "\\n\\n[Revisor: "',
+        "independente_revisor_desculpa",
+    )
+    # Provedor rapido primeiro + timeouts menores (cooldown ja e pulado)
+    src = _sub_unico(
+        src,
+        '            timeout=15,\n            response_json=True,',
+        '            timeout=8,\n            response_json=True,\n            preferir="groq",',
+        "independente_roteador_rapido",
+    )
+    src = _sub_unico(
+        src,
+        '        timeout=35,\n        preferir="gemini",',
+        '        timeout=25,\n        preferir="groq",',
+        "independente_orquestrador_rapido",
+    )
+    src = _sub_unico(
+        src,
+        '        return f"Pool de IAs indisponivel agora ({_sanitizar_segredos_texto(diag)[:160]}). Veja /pool."',
+        '        registrar_ultimo_erro("pool_sem_resposta: " + _sanitizar_segredos_texto(diag)[:110])\n'
+        '        return "CEO, minhas IAs travaram agora e nao consegui gerar a resposta. Ja registrei o erro; manda de novo em 1 minuto que eu respondo."',
+        "independente_pool_fallback",
+    )
+    # Helpers admin2 + chat atual + aviso de demora (antes de enviar_mensagem_privada)
+    src = _sub_unico(
+        src,
+        'def enviar_mensagem_privada(texto, reply_markup=None, parse_mode="HTML"):',
+        '_CHAT_LOCAL = threading.local()\n'
+        '_ADMIN2_CACHE = {"id": "", "ts": 0.0}\n'
+        '_PAREAR2 = {"codigo": "", "exp": 0.0, "tentativas": 0}\n'
+        '\n'
+        '\n'
+        'def _chat_atual():\n'
+        '    return str(getattr(_CHAT_LOCAL, "chat_id", "") or ADMIN_CHAT_ID)\n'
+        '\n'
+        '\n'
+        'def _admin2_id():\n'
+        '    agora = time.time()\n'
+        '    if agora - _ADMIN2_CACHE["ts"] < 60:\n'
+        '        return _ADMIN2_CACHE["id"]\n'
+        '    try:\n'
+        '        val = str(mem_kv_get("admin2_chat_id", "") or "")\n'
+        '    except Exception:\n'
+        '        val = _ADMIN2_CACHE["id"]\n'
+        '    _ADMIN2_CACHE["id"] = val\n'
+        '    _ADMIN2_CACHE["ts"] = agora\n'
+        '    return val\n'
+        '\n'
+        '\n'
+        'def _eh_admin(chat_id):\n'
+        '    c = str(chat_id or "")\n'
+        '    return bool(c) and (c == str(ADMIN_CHAT_ID) or c == _admin2_id())\n'
+        '\n'
+        '\n'
+        'def _rodar_com_chat(chat_id, fn, *args):\n'
+        '    _CHAT_LOCAL.chat_id = str(chat_id)\n'
+        '    try:\n'
+        '        fn(*args)\n'
+        '    finally:\n'
+        '        _CHAT_LOCAL.chat_id = ""\n'
+        '\n'
+        '\n'
+        'def _aviso_demora(chat_id, segundos=12):\n'
+        '    evento = threading.Event()\n'
+        '    def _esperar():\n'
+        '        if not evento.wait(segundos):\n'
+        '            telegram_api("sendMessage", {"chat_id": str(chat_id), "text": "Recebido, CEO. Estou pensando e ja respondo aqui."}, timeout=10)\n'
+        '    threading.Thread(target=_esperar, daemon=True).start()\n'
+        '    return evento\n'
+        '\n'
+        '\n'
+        'def _processar_pareamento(chat_id, texto):\n'
+        '    t = str(texto or "").strip()\n'
+        '    low = t.lower()\n'
+        '    if low.startswith("/meuid"):\n'
+        '        enviar_mensagem_privada(f"Seu ID neste aparelho: <code>{_esc(str(chat_id))}</code>", chat_id=chat_id)\n'
+        '        return\n'
+        '    codigo = t.split(None, 1)[1].strip().upper() if len(t.split(None, 1)) > 1 else ""\n'
+        '    valido = bool(codigo) and bool(_PAREAR2["codigo"]) and time.time() < _PAREAR2["exp"] and secrets.compare_digest(codigo, _PAREAR2["codigo"])\n'
+        '    if not valido:\n'
+        '        _PAREAR2["tentativas"] += 1\n'
+        '        if _PAREAR2["tentativas"] >= 5:\n'
+        '            _PAREAR2["codigo"] = ""\n'
+        '            _PAREAR2["exp"] = 0.0\n'
+        '        enviar_mensagem_privada("Codigo invalido ou expirado. No aparelho principal, manda /parear2 e usa o codigo novo aqui: /parear CODIGO", chat_id=chat_id)\n'
+        '        return\n'
+        '    _PAREAR2["codigo"] = ""\n'
+        '    _PAREAR2["exp"] = 0.0\n'
+        '    _PAREAR2["tentativas"] = 0\n'
+        '    ok_persist = mem_kv_set("admin2_chat_id", str(chat_id))\n'
+        '    _ADMIN2_CACHE["id"] = str(chat_id)\n'
+        '    _ADMIN2_CACHE["ts"] = time.time()\n'
+        '    extra = "" if ok_persist else " (vale ate eu reiniciar; a memoria nao confirmou)"\n'
+        '    enviar_mensagem_privada("Pareado, CEO. Este aparelho agora manda em mim igual ao principal: comandos, audio, kits e aprovacoes." + extra + " Manda um audio de teste.", chat_id=chat_id)\n'
+        '\n'
+        '\n'
+        'def enviar_mensagem_privada(texto, reply_markup=None, parse_mode="HTML", chat_id=None):',
+        "admin2_helpers",
+    )
+    src = _sub_unico(
+        src,
+        '    if not ADMIN_CHAT_ID:\n        return {"ok": False}\n    payload = {\n        "chat_id": ADMIN_CHAT_ID,',
+        '    destino = str(chat_id or _chat_atual())\n    if not destino:\n        return {"ok": False}\n    payload = {\n        "chat_id": destino,',
+        "admin2_enviar_destino",
+    )
+    src = _sub_unico(
+        src,
+        '        "chat_id": str(ADMIN_CHAT_ID),\n        "caption": (caption or "")[:1020],',
+        '        "chat_id": _chat_atual(),\n        "caption": (caption or "")[:1020],',
+        "admin2_documento_destino",
+    )
+    # Voz e audio respondem no aparelho que chamou
+    src = _sub_unico(
+        src,
+        "    if not fala or not TELEGRAM_TOKEN or not ADMIN_CHAT_ID:",
+        "    if not fala or not TELEGRAM_TOKEN or not _chat_atual():",
+        "admin2_voz_destino1",
+    )
+    src = _sub_unico(
+        src,
+        "r = requests.post(url, data={'chat_id': str(ADMIN_CHAT_ID)}, files={campo: (os.path.basename(caminho), f, mime)}, timeout=60)",
+        "r = requests.post(url, data={'chat_id': _chat_atual()}, files={campo: (os.path.basename(caminho), f, mime)}, timeout=60)",
+        "admin2_voz_destino2",
+    )
+    src = _sub_unico(
+        src,
+        "telegram_api('sendChatAction', {'chat_id': ADMIN_CHAT_ID, 'action': 'typing'}, timeout=10)",
+        "telegram_api('sendChatAction', {'chat_id': _chat_atual(), 'action': 'typing'}, timeout=10)",
+        "admin2_audio_typing",
+    )
+    # Previa/kits/garimpo vao pro aparelho que pediu (ciclo segue principal)
+    src = _sub_unico(
+        src,
+        "enviar_video_telegram(ADMIN_CHAT_ID, caminho_mp4, caption=cap, reply_markup=bts)",
+        "enviar_video_telegram(_chat_atual(), caminho_mp4, caption=cap, reply_markup=bts)",
+        "admin2_previa_achados",
+    )
+    src = _sub_unico(
+        src,
+        "enviar_video_telegram(ADMIN_CHAT_ID, prev_path, caption=cap_prev[:1020], reply_markup=botoes)",
+        "enviar_video_telegram(_chat_atual(), prev_path, caption=cap_prev[:1020], reply_markup=botoes)",
+        "admin2_previa_estoico",
+    )
+    src = _sub_unico(
+        src,
+        "enviar_telegram_oferta(ADMIN_CHAT_ID, card, item.get(\"imagem\", \"\"), botoes)",
+        "enviar_telegram_oferta(_chat_atual(), card, item.get(\"imagem\", \"\"), botoes)",
+        "admin2_garimpo_destino",
+    )
+    # Comandos de pareamento + ajuda
+    src = _sub_unico(
+        src,
+        'def processar_comando_admin(texto):\n    t = (texto or "").strip()\n    low = t.lower()\n',
+        'def processar_comando_admin(texto):\n    t = (texto or "").strip()\n    low = t.lower()\n'
+        '\n'
+        '    if low.startswith("/meuid"):\n'
+        '        enviar_mensagem_privada(f"Seu ID neste aparelho: <code>{_esc(_chat_atual())}</code>")\n'
+        '        return\n'
+        '\n'
+        '    if low.startswith("/parear2"):\n'
+        '        if _chat_atual() != str(ADMIN_CHAT_ID):\n'
+        '            enviar_mensagem_privada("So o aparelho principal gera codigo de pareamento.")\n'
+        '            return\n'
+        '        _PAREAR2["codigo"] = secrets.token_hex(3).upper()\n'
+        '        _PAREAR2["exp"] = time.time() + 600\n'
+        '        _PAREAR2["tentativas"] = 0\n'
+        '        enviar_mensagem_privada(f"Codigo do segundo aparelho (vale 10 min, uso unico): <code>{_PAREAR2[\'codigo\']}</code>\\nNo outro aparelho, manda pra mim: <code>/parear {_PAREAR2[\'codigo\']}</code>")\n'
+        '        return\n'
+        '\n'
+        '    if low.startswith("/desparear2"):\n'
+        '        if _chat_atual() != str(ADMIN_CHAT_ID):\n'
+        '            enviar_mensagem_privada("So o aparelho principal revoga o segundo aparelho.")\n'
+        '            return\n'
+        '        mem_kv_set("admin2_chat_id", "")\n'
+        '        _ADMIN2_CACHE["id"] = ""\n'
+        '        _ADMIN2_CACHE["ts"] = time.time()\n'
+        '        enviar_mensagem_privada("Segundo aparelho revogado. Ele nao manda mais em mim.")\n'
+        '        return\n'
+        '\n'
+        '    if low.startswith("/parear "):\n'
+        '        _processar_pareamento(_chat_atual(), t)\n'
+        '        return\n',
+        "admin2_comandos",
+    )
+    src = _sub_unico(
+        src,
+        '"• <b>Mandar áudio</b> — eu ouço e respondo direto em voz\\n"',
+        '"• <b>Mandar áudio</b> — eu ouço e respondo direto em voz\\n"\n            "• <code>/parear2</code> — codigo pro segundo aparelho · <code>/desparear2</code> revoga · <code>/meuid</code>\\n"',
+        "admin2_ajuda",
+    )
+    # Aviso se demorar (texto livre, /ia e audio): nunca silencio
+    src = _sub_unico(
+        src,
+        '        _enviar_privado_longo(executar_orquestrador(pergunta))\n        return',
+        '        _ev = _aviso_demora(_chat_atual())\n        try:\n            _resp_ia = executar_orquestrador(pergunta)\n        finally:\n            _ev.set()\n        _enviar_privado_longo(_resp_ia)\n        return',
+        "independente_aviso_ia",
+    )
+    src = _sub_unico(
+        src,
+        '        _enviar_privado_longo(executar_orquestrador(t))\n        return',
+        '        _ev = _aviso_demora(_chat_atual())\n        try:\n            _resp_ia = executar_orquestrador(t)\n        finally:\n            _ev.set()\n        _enviar_privado_longo(_resp_ia)\n        return',
+        "independente_aviso_texto",
+    )
+    src = _sub_unico(
+        src,
+        '        resposta = executar_orquestrador(transcricao)',
+        '        _ev = _aviso_demora(_chat_atual())\n        try:\n            resposta = executar_orquestrador(transcricao)\n        finally:\n            _ev.set()',
+        "independente_aviso_audio",
+    )
+    # Escuta: admin principal + admin2; estranho so /parear e /meuid
+    src = _sub_unico(
+        src,
+        '                        if cb_chat == str(ADMIN_CHAT_ID):\n'
+        '                            threading.Thread(\n'
+        '                                target=processar_callback_admin, args=(cb,), daemon=True\n'
+        '                            ).start()\n'
+        '                        continue\n'
+        '\n'
+        '                    msg = upd.get("message") or {}\n'
+        '                    chat_id = str(msg.get("chat", {}).get("id", ""))\n'
+        '                    if chat_id != str(ADMIN_CHAT_ID):\n'
+        '                        continue\n',
+        '                        if _eh_admin(cb_chat):\n'
+        '                            threading.Thread(\n'
+        '                                target=_rodar_com_chat, args=(cb_chat, processar_callback_admin, cb), daemon=True\n'
+        '                            ).start()\n'
+        '                        continue\n'
+        '\n'
+        '                    msg = upd.get("message") or {}\n'
+        '                    chat_id = str(msg.get("chat", {}).get("id", ""))\n'
+        '                    if not _eh_admin(chat_id):\n'
+        '                        _txt_estranho = str(msg.get("text") or "").strip()\n'
+        '                        if _txt_estranho.lower().startswith("/parear ") or _txt_estranho.lower().startswith("/meuid"):\n'
+        '                            threading.Thread(target=_rodar_com_chat, args=(chat_id, _processar_pareamento, chat_id, _txt_estranho), daemon=True).start()\n'
+        '                        continue\n',
+        "admin2_escuta",
+    )
+    src = _sub_unico(
+        src,
+        '                        threading.Thread(\n'
+        '                            target=processar_video_estoico_recebido, args=(msg,), daemon=True\n'
+        '                        ).start()',
+        '                        threading.Thread(\n'
+        '                            target=_rodar_com_chat, args=(chat_id, processar_video_estoico_recebido, msg), daemon=True\n'
+        '                        ).start()',
+        "admin2_thread_video",
+    )
+    src = _sub_unico(
+        src,
+        'threading.Thread(target=processar_audio_admin, args=(msg,), daemon=True).start()',
+        'threading.Thread(target=_rodar_com_chat, args=(chat_id, processar_audio_admin, msg), daemon=True).start()',
+        "admin2_thread_audio",
+    )
+    src = _sub_unico(
+        src,
+        '                                threading.Thread(\n'
+        '                                    target=processar_sugestao_estoico_texto, args=(txt_in,), daemon=True\n'
+        '                                ).start()',
+        '                                threading.Thread(\n'
+        '                                    target=_rodar_com_chat, args=(chat_id, processar_sugestao_estoico_texto, txt_in), daemon=True\n'
+        '                                ).start()',
+        "admin2_thread_sugestao",
+    )
+    src = _sub_unico(
+        src,
+        '                        threading.Thread(\n'
+        '                            target=processar_comando_admin, args=(txt_in,), daemon=True\n'
+        '                        ).start()',
+        '                        threading.Thread(\n'
+        '                            target=_rodar_com_chat, args=(chat_id, processar_comando_admin, txt_in), daemon=True\n'
+        '                        ).start()',
+        "admin2_thread_comando",
+    )
+    # Auto-ping: imediato + a cada 4 min (antes: so apos 8 min)
+    src = _sub_unico(
+        src,
+        'def auto_ping_render():\n    while True:\n        time.sleep(480)\n        try:\n            r = requests.get(f"{RENDER_EXTERNAL_URL}/ping", timeout=10)',
+        'def auto_ping_render():\n    while True:\n        try:\n            r = requests.get(f"{RENDER_EXTERNAL_URL}/ping", timeout=20)',
+        "independente_autoping_imediato",
+    )
+    src = _sub_unico(
+        src,
+        '                    f"{agora_brt().strftime(\'%H:%M BRT\')} (erro: {str(exc)[:40]})"\n                )\n\n\ndef loop_agendador():',
+        '                    f"{agora_brt().strftime(\'%H:%M BRT\')} (erro: {str(exc)[:40]})"\n                )\n        time.sleep(240)\n\n\ndef loop_agendador():',
+        "independente_autoping_intervalo",
+    )
+    # Health markers
+    src = _sub_unico(
+        src,
+        'cerebro=v16.15"',
+        'cerebro=v16.17 | admin2=v16.17"',
+        "health_v1617",
+    )
+    for _old, _new in (
+        ('threading.Thread(target=_reprocessar_sugestao_legenda, args=(job_id, "sem_legenda"), daemon=True).start()',
+         'threading.Thread(target=_rodar_com_chat, args=(_chat_atual(), _reprocessar_sugestao_legenda, job_id, "sem_legenda"), daemon=True).start()'),
+        ('threading.Thread(target=_reprocessar_sugestao_legenda, args=(job_id, "refazer"), daemon=True).start()',
+         'threading.Thread(target=_rodar_com_chat, args=(_chat_atual(), _reprocessar_sugestao_legenda, job_id, "refazer"), daemon=True).start()'),
+        ('threading.Thread(target=_bg_r, daemon=True).start(); return',
+         'threading.Thread(target=_rodar_com_chat, args=(_chat_atual(), _bg_r), daemon=True).start(); return'),
+    ):
+        if src.count(_old) < 1:
+            raise RuntimeError("[v16.17 patch] ancora thread filha ausente")
+        src = src.replace(_old, _new)
     return src
 
 
@@ -670,9 +1000,9 @@ def _main():
         f.write(final_src)
     compile(final_src, OUT_V16_8, "exec")
     n_lin = final_src.count("\n") + 1
-    print(f"[v16.15 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
+    print(f"[v16.17 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
     if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
-        print("[v16.15 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
+        print("[v16.17 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
         return
     ns = {"__name__": "__main__", "__file__": OUT_V16_8}
     exec(compile(final_src, OUT_V16_8, "exec"), ns)
