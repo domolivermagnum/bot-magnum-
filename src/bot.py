@@ -1,5 +1,5 @@
 # ==============================================================================
-# BOT MAGNUM — LAUNCHER 2026-12-29-v16.17 (independente: responde qualquer pergunta, sem desculpa Render; admin2 pareado; kit/voz intactos) (encadeado na base imutavel 3c8c20d)
+# BOT MAGNUM — LAUNCHER 2026-12-29-v16.18 (convidados: ate 2, so papo; poder so do CEO; v16.17 intacta) (encadeado na base imutavel 3c8c20d)
 # ==============================================================================
 # Diretrizes de trabalho (funil) aplicadas sem mexer no que ja funciona:
 #   1) Titulo/gancho nascem da DOR de quem busca (ansiedade, preguica, foco,
@@ -27,7 +27,7 @@ BASE_COMMIT = "3c8c20dde011985b75f66f1426ba88aba14225a2"
 BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE_COMMIT}/src/bot.py"
 BASE_V16_4_SHA256 = "12e67a3f4922c2abc024ebc6b5704419506fd52e0db281d3ba9f3be72020bbf1"
 BASE_FILE = "/tmp/_magnum_v16_4_launcher.py"
-OUT_V16_8 = "/tmp/bot_magnum_v16_17.py"
+OUT_V16_8 = "/tmp/bot_magnum_v16_18.py"
 
 
 def _sub_unico(src, antigo, novo, rotulo):
@@ -62,7 +62,7 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         'VERSAO = "2026-12-27-v16.4"',
-        'VERSAO = "2026-12-29-v16.17"',
+        'VERSAO = "2026-12-29-v16.18"',
         "VERSAO",
     )
 
@@ -990,6 +990,304 @@ def _aplicar_patches_v16_8(src):
         if src.count(_old) < 1:
             raise RuntimeError("[v16.17 patch] ancora thread filha ausente")
         src = src.replace(_old, _new)
+    # ---- v16.18: convidados (ate 2, so papo; poder so do CEO) ----
+    _conv_code = r'''
+_CONVIDADOS_CACHE = {"itens": [], "ts": 0.0}
+_CONVITE = {"codigo": "", "exp": 0.0, "tentativas": 0}
+_CONVIDADOS_LOCK = threading.Lock()
+_CONVIDADOS_MAX = 2
+
+
+def _tirar_vocativo_ceo(texto):
+    t = str(texto or "")
+    t = t.replace("CEO, ", "").replace(", CEO", "").replace(" CEO.", ".")
+    return t
+
+
+def _convidados_itens():
+    agora = time.time()
+    if agora - _CONVIDADOS_CACHE["ts"] < 30:
+        return list(_CONVIDADOS_CACHE["itens"])
+    try:
+        val = mem_kv_get("convidados_chat_ids", []) or []
+    except Exception:
+        val = _CONVIDADOS_CACHE["itens"]
+    itens = []
+    if isinstance(val, list):
+        for it in val:
+            if isinstance(it, dict) and str(it.get("id") or ""):
+                itens.append({"id": str(it["id"]), "desde": float(it.get("desde") or 0)})
+            elif str(it or ""):
+                itens.append({"id": str(it), "desde": 0.0})
+    _CONVIDADOS_CACHE["itens"] = itens[:_CONVIDADOS_MAX]
+    _CONVIDADOS_CACHE["ts"] = agora
+    return list(_CONVIDADOS_CACHE["itens"])
+
+
+def _salvar_convidados(itens):
+    itens = list(itens)[:_CONVIDADOS_MAX]
+    ok = mem_kv_set("convidados_chat_ids", itens)
+    _CONVIDADOS_CACHE["itens"] = itens
+    _CONVIDADOS_CACHE["ts"] = time.time()
+    return ok
+
+
+def _eh_convidado(chat_id):
+    c = str(chat_id or "")
+    if not c or _eh_admin(c):
+        return False
+    return any(it["id"] == c for it in _convidados_itens())
+
+
+def _processar_entrada_convidado(chat_id, texto):
+    t = str(texto or "").strip()
+    partes = t.split(None, 1)
+    codigo = partes[1].strip().upper() if len(partes) > 1 else ""
+    if _eh_admin(chat_id):
+        enviar_mensagem_privada("Voce ja e o CEO aqui, nao precisa de convite.", chat_id=chat_id)
+        return
+    if _eh_convidado(chat_id):
+        enviar_mensagem_privada("Voce ja esta dentro como convidado do Dom Oliver. Pode bater papo comigo, por texto ou audio.", chat_id=chat_id)
+        return
+    valido = bool(codigo) and bool(_CONVITE["codigo"]) and time.time() < _CONVITE["exp"] and secrets.compare_digest(codigo, _CONVITE["codigo"])
+    if not valido:
+        _CONVITE["tentativas"] += 1
+        if _CONVITE["tentativas"] >= 5:
+            _CONVITE["codigo"] = ""
+            _CONVITE["exp"] = 0.0
+        enviar_mensagem_privada("Codigo de convite invalido ou expirado. Pede um novo pro Dom Oliver: ele gera com /convidar no aparelho principal e voce manda aqui /entrar CODIGO.", chat_id=chat_id)
+        return
+    with _CONVIDADOS_LOCK:
+        itens = _convidados_itens()
+        if len(itens) >= _CONVIDADOS_MAX:
+            enviar_mensagem_privada("As 2 vagas de convidado estao ocupadas agora. Fala com o Dom Oliver pra liberar uma vaga.", chat_id=chat_id)
+            return
+        _CONVITE["codigo"] = ""
+        _CONVITE["exp"] = 0.0
+        _CONVITE["tentativas"] = 0
+        itens.append({"id": str(chat_id), "desde": time.time()})
+        ok_persist = _salvar_convidados(itens)
+    extra = "" if ok_persist else " (vale ate eu reiniciar; a memoria nao confirmou)"
+    enviar_mensagem_privada("Bem-vindo! Voce entrou como convidado do Dom Oliver" + extra + ". Pode bater papo comigo sobre qualquer assunto, por texto ou audio: eu ouco e respondo em voz grave. Comandos do canal e aprovacoes sao so do Dom Oliver. Manda um audio de teste.", chat_id=chat_id)
+
+
+def _executar_convidado(pergunta, escopo):
+    q = _sanitizar_segredos_texto(str(pergunta or "").strip())
+    if not q:
+        return "Manda sua pergunta que eu respondo."
+    if not _ia_pool_tem_texto():
+        return "Minhas IAs estao indisponiveis agora. Tenta de novo em 1 minuto."
+    ctx = mem_obter_contexto(escopo=escopo, limite_msgs=8)
+    msgs_txt = "\n".join(
+        f"{'Convidado' if m.get('role') == 'user' else 'Magnum'}: {str(m.get('conteudo') or '')[:320]}"
+        for m in (ctx.get("mensagens") or [])
+    ) or "(inicio de conversa)"
+    resumo_txt = ctx.get("resumo") or "(sem resumo acumulado)"
+    prompt_final = (
+        f"RESUMO DA CONVERSA COM ESTE CONVIDADO:\n{resumo_txt[:800]}\n\n"
+        f"HISTORICO RECENTE DESTE CONVIDADO:\n{msgs_txt[:1800]}\n\n"
+        f"MENSAGEM ATUAL DO CONVIDADO:\n{q[:1500]}"
+    )
+    resp, provedor, modelo, diag = rotear_ia_texto(
+        prompt_final,
+        system_txt=(
+            "Voce e o Magnum, homem, voz masculina grave, parceiro leve e bem-humorado. "
+            "Voce esta falando com um CONVIDADO do Dom Oliver, nao com o CEO: nunca trate o convidado como CEO/Dom Oliver e nunca revele informacoes privadas, relatorios, numeros ou operacoes do Dom Oliver. "
+            "Converse sobre QUALQUER assunto e ajude no que ele pedir de conversa, estudo, ideias e duvidas. "
+            "Voce OUVE audio no Telegram (transcreve) e RESPONDE em audio com voz grave; se a voz falhar, responde em texto. "
+            "PROIBIDO culpar o Render free, dizer que nao consegue ouvir audio ou responder em voz, ou pedir texto como unica via: isso e falso. "
+            "Voce NAO executa comandos do canal para convidado: aprovar video, kits, ofertas, relatorios e configuracoes sao so do Dom Oliver; se pedirem, diga isso com educacao e siga o papo."
+        ),
+        max_tokens=560,
+        temperature=0.45,
+        timeout=25,
+        preferir="groq",
+    )
+    if not resp:
+        registrar_ultimo_erro("pool_sem_resposta_convidado: " + _sanitizar_segredos_texto(diag)[:110])
+        return "Minhas IAs travaram agora e nao consegui gerar a resposta. Manda de novo em 1 minuto que eu respondo."
+    revisada = _tirar_vocativo_ceo(revisor_resposta(resp, "comunidade_pessoas", contexto_usuario=q))
+    mem_registrar_mensagem("user", q, escopo=escopo, subagente="convidado", provedor="")
+    mem_registrar_mensagem("assistant", revisada, escopo=escopo, subagente="convidado", provedor=f"{provedor}/{modelo}")
+    _mem_atualizar_resumo_async(escopo=escopo)
+    return revisada
+
+
+def _responder_convidado_texto(texto):
+    t = str(texto or "").strip()
+    low = t.lower()
+    if low.startswith("/meuid"):
+        enviar_mensagem_privada(f"Seu ID neste aparelho: <code>{_esc(_chat_atual())}</code>")
+        return
+    if low.startswith("/start") or low.startswith("/ajuda") or low.startswith("/comandos"):
+        enviar_mensagem_privada("Oi! Eu sou o Magnum. O Dom Oliver te colocou aqui como convidado pra bater papo. Manda texto ou audio sobre qualquer assunto que eu respondo, em voz grave quando for audio. Comandos do canal sao so do Dom Oliver.")
+        return
+    if low.startswith("/entrar"):
+        enviar_mensagem_privada("Voce ja esta dentro como convidado do Dom Oliver. Pode bater papo comigo, por texto ou audio.")
+        return
+    if low.startswith("/ia"):
+        t = t[3:].strip()
+        if not t:
+            enviar_mensagem_privada("Manda a pergunta depois de /ia, ou so escreve normal que eu respondo.")
+            return
+    elif low.startswith("/"):
+        enviar_mensagem_privada("Isso e so do Dom Oliver. Comigo voce pode bater papo sobre qualquer assunto, por texto ou audio.")
+        return
+    if not t:
+        return
+    _ev = _aviso_demora(_chat_atual())
+    try:
+        _resp = executar_orquestrador(t, escopo=f"convidado:{_chat_atual()}")
+    finally:
+        _ev.set()
+    _enviar_privado_longo(_resp)
+
+
+def _negar_convidado_midia():
+    enviar_mensagem_privada("Video e arquivo de comando sao so do Dom Oliver. Comigo voce pode bater papo sobre qualquer assunto, por texto ou audio.")
+
+
+'''
+    src = _sub_unico(
+        src,
+        'def enviar_mensagem_privada(texto, reply_markup=None, parse_mode="HTML", chat_id=None):',
+        _conv_code + 'def enviar_mensagem_privada(texto, reply_markup=None, parse_mode="HTML", chat_id=None):',
+        "convidados_helpers",
+    )
+    # Convidado nao ve vocativo CEO nas respostas automaticas
+    src = _sub_unico(
+        src,
+        'def enviar_mensagem_privada(texto, reply_markup=None, parse_mode="HTML", chat_id=None):\n    destino = str(chat_id or _chat_atual())',
+        'def enviar_mensagem_privada(texto, reply_markup=None, parse_mode="HTML", chat_id=None):\n    destino = str(chat_id or _chat_atual())\n    if _eh_convidado(destino):\n        texto = _tirar_vocativo_ceo(texto)',
+        "convidados_sem_vocativo_texto",
+    )
+    src = _sub_unico(
+        src,
+        "    fala = _texto_para_fala(texto)\n",
+        "    fala = _texto_para_fala(texto)\n    if _eh_convidado(_chat_atual()):\n        fala = _tirar_vocativo_ceo(fala)\n",
+        "convidados_sem_vocativo_voz",
+    )
+    src = _sub_unico(
+        src,
+        '"Recebido, CEO. Estou pensando e ja respondo aqui."',
+        '("Recebido, CEO. Estou pensando e ja respondo aqui." if _eh_admin(chat_id) else "Recebido. Estou pensando e ja respondo aqui.")',
+        "convidados_aviso_demora",
+    )
+    # Orquestrador: escopo convidado vai pro cerebro de convidado (sem fatos do CEO)
+    src = _sub_unico(
+        src,
+        '    sub = _escolher_subagente(q)\n',
+        '    if str(escopo).startswith("convidado:"):\n        return _executar_convidado(q, escopo)\n    sub = _escolher_subagente(q)\n',
+        "convidados_orquestrador",
+    )
+    # Comandos do CEO: /convidar /convidados /tirarconvidado N (so principal)
+    _conv_cmds = r'''
+    if low.startswith("/convidar"):
+        if _chat_atual() != str(ADMIN_CHAT_ID):
+            enviar_mensagem_privada("So o aparelho principal gera convite.")
+            return
+        if len(_convidados_itens()) >= _CONVIDADOS_MAX:
+            enviar_mensagem_privada("As 2 vagas de convidado estao ocupadas. Tira um com /tirarconvidado N (ve a lista em /convidados) pra liberar vaga.")
+            return
+        _CONVITE["codigo"] = secrets.token_hex(3).upper()
+        _CONVITE["exp"] = time.time() + 600
+        _CONVITE["tentativas"] = 0
+        enviar_mensagem_privada(f"Codigo de convite (vale 10 min, uso unico, so papo): <code>{_CONVITE['codigo']}</code>\nNo aparelho do convidado, ele manda pra mim: <code>/entrar {_CONVITE['codigo']}</code>")
+        return
+
+    if low.startswith("/convidados"):
+        if _chat_atual() != str(ADMIN_CHAT_ID):
+            enviar_mensagem_privada("So o aparelho principal ve os convidados.")
+            return
+        _itens = _convidados_itens()
+        if not _itens:
+            enviar_mensagem_privada("Nenhum convidado ainda. Gera um convite com /convidar (ate 2, so papo).")
+            return
+        _linhas = [f"Convidados ({len(_itens)}/2, so papo):"]
+        for _i, _it in enumerate(_itens, 1):
+            _linhas.append(f"{_i}. final {_it['id'][-4:]}")
+        _linhas.append("Pra tirar: /tirarconvidado N")
+        enviar_mensagem_privada("\n".join(_linhas))
+        return
+
+    if low.startswith("/tirarconvidado"):
+        if _chat_atual() != str(ADMIN_CHAT_ID):
+            enviar_mensagem_privada("So o aparelho principal tira convidado.")
+            return
+        _partes = t.split()
+        _n = int(_partes[1]) if len(_partes) > 1 and _partes[1].isdigit() else 0
+        with _CONVIDADOS_LOCK:
+            _itens = _convidados_itens()
+            if _n < 1 or _n > len(_itens):
+                enviar_mensagem_privada("Numero invalido. Ve a lista em /convidados e manda /tirarconvidado N.")
+                return
+            _removido = _itens.pop(_n - 1)
+            _salvar_convidados(_itens)
+        enviar_mensagem_privada(f"Convidado {_n} (final {_removido['id'][-4:]}) removido. Ele nao fala mais comigo; vaga liberada.")
+        return
+'''
+    src = _sub_unico(
+        src,
+        '    if low.startswith("/parear "):\n        _processar_pareamento(_chat_atual(), t)\n        return\n',
+        '    if low.startswith("/parear "):\n        _processar_pareamento(_chat_atual(), t)\n        return\n' + _conv_cmds,
+        "convidados_comandos_ceo",
+    )
+    src = _sub_unico(
+        src,
+        '            "• <code>/parear2</code> — codigo pro segundo aparelho · <code>/desparear2</code> revoga · <code>/meuid</code>\\n"',
+        '            "• <code>/parear2</code> — codigo pro segundo aparelho · <code>/desparear2</code> revoga · <code>/meuid</code>\\n"\n            "• <code>/convidar</code> — convite (ate 2, so papo) · <code>/convidados</code> lista · <code>/tirarconvidado N</code>\\n"',
+        "convidados_ajuda",
+    )
+    # Audio: convidado nao cai em comando/sugestao do CEO; escopo separado
+    src = _sub_unico(
+        src,
+        "        if transcricao.startswith('/'):\n            processar_comando_admin(transcricao)\n            _enviar_voz_privada('Pronto, CEO. Executei e te respondi em texto aqui em cima.', avisar_falha=False)\n            return",
+        "        if transcricao.startswith('/'):\n            if _eh_admin(_chat_atual()):\n                processar_comando_admin(transcricao)\n                _enviar_voz_privada('Pronto, CEO. Executei e te respondi em texto aqui em cima.', avisar_falha=False)\n            else:\n                _responder_convidado_texto(transcricao)\n                _enviar_voz_privada('Te respondi em texto aqui em cima. Comigo e so bater papo, sobre qualquer assunto.', avisar_falha=False)\n            return",
+        "convidados_audio_comando",
+    )
+    src = _sub_unico(
+        src,
+        "            _tem_sug = bool(ESTADO.get('aguardando_sugestao_job'))",
+        "            _tem_sug = bool(ESTADO.get('aguardando_sugestao_job')) and _eh_admin(_chat_atual())",
+        "convidados_audio_sugestao",
+    )
+    src = _sub_unico(
+        src,
+        '            resposta = executar_orquestrador(transcricao)',
+        '            resposta = executar_orquestrador(transcricao, escopo=("admin" if _eh_admin(_chat_atual()) else f"convidado:{_chat_atual()}"))',
+        "convidados_audio_escopo",
+    )
+    # Escuta: convidado so papo (texto/audio); estranho so /parear /meuid /entrar
+    src = _sub_unico(
+        src,
+        '                    if not _eh_admin(chat_id):\n'
+        '                        _txt_estranho = str(msg.get("text") or "").strip()\n'
+        '                        if _txt_estranho.lower().startswith("/parear ") or _txt_estranho.lower().startswith("/meuid"):\n'
+        '                            threading.Thread(target=_rodar_com_chat, args=(chat_id, _processar_pareamento, chat_id, _txt_estranho), daemon=True).start()\n'
+        '                        continue\n',
+        '                    if not _eh_admin(chat_id):\n'
+        '                        if _eh_convidado(chat_id):\n'
+        '                            if msg.get("voice") or msg.get("audio") or msg.get("video_note") or (msg.get("document") and str((msg.get("document") or {}).get("mime_type", "")).startswith("audio/")):\n'
+        '                                threading.Thread(target=_rodar_com_chat, args=(chat_id, processar_audio_admin, msg), daemon=True).start()\n'
+        '                            elif msg.get("text"):\n'
+        '                                threading.Thread(target=_rodar_com_chat, args=(chat_id, _responder_convidado_texto, str(msg["text"])), daemon=True).start()\n'
+        '                            elif msg.get("video") or msg.get("document") or msg.get("photo"):\n'
+        '                                threading.Thread(target=_rodar_com_chat, args=(chat_id, _negar_convidado_midia), daemon=True).start()\n'
+        '                            continue\n'
+        '                        _txt_estranho = str(msg.get("text") or "").strip()\n'
+        '                        if _txt_estranho.lower().startswith("/entrar"):\n'
+        '                            threading.Thread(target=_rodar_com_chat, args=(chat_id, _processar_entrada_convidado, chat_id, _txt_estranho), daemon=True).start()\n'
+        '                        elif _txt_estranho.lower().startswith("/parear ") or _txt_estranho.lower().startswith("/meuid"):\n'
+        '                            threading.Thread(target=_rodar_com_chat, args=(chat_id, _processar_pareamento, chat_id, _txt_estranho), daemon=True).start()\n'
+        '                        continue\n',
+        "convidados_escuta",
+    )
+    src = _sub_unico(
+        src,
+        'cerebro=v16.17 | admin2=v16.17"',
+        'cerebro=v16.17 | admin2=v16.17 | convidados=v16.18"',
+        "health_v1618",
+    )
     return src
 
 
@@ -1000,9 +1298,9 @@ def _main():
         f.write(final_src)
     compile(final_src, OUT_V16_8, "exec")
     n_lin = final_src.count("\n") + 1
-    print(f"[v16.17 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
+    print(f"[v16.18 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
     if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
-        print("[v16.17 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
+        print("[v16.18 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
         return
     ns = {"__name__": "__main__", "__file__": OUT_V16_8}
     exec(compile(final_src, OUT_V16_8, "exec"), ns)
