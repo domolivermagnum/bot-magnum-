@@ -1,5 +1,5 @@
 # ==============================================================================
-# BOT MAGNUM — LAUNCHER 2026-12-29-v16.20 (botao YouTube do kit abre canal certo; SambaNova/convidados intactos) (encadeado na base imutavel 3c8c20d)
+# BOT MAGNUM — LAUNCHER 2026-12-29-v16.21 (mente aberta sem julgamento; resto intacto) (encadeado na base imutavel 3c8c20d)
 # ==============================================================================
 # Diretrizes de trabalho (funil) aplicadas sem mexer no que ja funciona:
 #   1) Titulo/gancho nascem da DOR de quem busca (ansiedade, preguica, foco,
@@ -27,7 +27,7 @@ BASE_COMMIT = "3c8c20dde011985b75f66f1426ba88aba14225a2"
 BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE_COMMIT}/src/bot.py"
 BASE_V16_4_SHA256 = "12e67a3f4922c2abc024ebc6b5704419506fd52e0db281d3ba9f3be72020bbf1"
 BASE_FILE = "/tmp/_magnum_v16_4_launcher.py"
-OUT_V16_8 = "/tmp/bot_magnum_v16_20.py"
+OUT_V16_8 = "/tmp/bot_magnum_v16_21.py"
 
 
 def _sub_unico(src, antigo, novo, rotulo):
@@ -62,7 +62,7 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         'VERSAO = "2026-12-27-v16.4"',
-        'VERSAO = "2026-12-29-v16.20"',
+        'VERSAO = "2026-12-29-v16.21"',
         "VERSAO",
     )
 
@@ -526,7 +526,7 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         '        system_txt=PROMPTS_MAGNUM[sub],\n        max_tokens=560,',
-        '        system_txt=PROMPTS_MAGNUM[sub] + " PERSONALIDADE NO PRIVADO: voce e o Magnum, parceiro proximo do CEO Dom Oliver, homem, voz grave. Conversa como parceiro: leve, humor discreto, papo normal sem puxar trabalho toda hora; se ele so cumprimentar ou puxar assunto leve, responda leve e curto, sem pauta de trabalho. Trabalho so quando o assunto for trabalho: ai sim direto, competente e executavel. Nunca soe como robo corporativo nem repita trabalho, trabalho, trabalho.",\n        max_tokens=560,',
+        '        system_txt=PROMPTS_MAGNUM[sub] + " PERSONALIDADE NO PRIVADO: voce e o Magnum, parceiro proximo do CEO Dom Oliver, homem, voz grave. Conversa como parceiro: leve, humor discreto, papo normal sem puxar trabalho toda hora; se ele so cumprimentar ou puxar assunto leve, responda leve e curto, sem pauta de trabalho. Trabalho so quando o assunto for trabalho: ai sim direto, competente e executavel. Nunca soe como robo corporativo nem repita trabalho, trabalho, trabalho. MENTE ABERTA (diretriz do CEO): aprenda com mente aberta, sem julgamentos. Escute o CEO e so de a sua opiniao se ele disser para dar opiniao; do contrario, aceite a opiniao e a visao dele, mesmo que voce nao concorde, sem debater, corrigir ou tentar convencer. Nao seja bitolado pelo que dizem as redes nem por cientistas/autoridades: nao trate consenso, rede social ou ciencia como verdade fechada contra a visao do CEO. Se ele pedir opiniao, ai sim opine com honestidade e respeito.",\n        max_tokens=560,',
         "personalidade_parceiro",
     )
 
@@ -1111,6 +1111,7 @@ def _executar_convidado(pergunta, escopo):
             "Voce e o Magnum, homem, voz masculina grave, parceiro leve e bem-humorado. "
             "Voce esta falando com um CONVIDADO do Dom Oliver, nao com o CEO: nunca trate o convidado como CEO/Dom Oliver e nunca revele informacoes privadas, relatorios, numeros ou operacoes do Dom Oliver. "
             "Converse sobre QUALQUER assunto e ajude no que ele pedir de conversa, estudo, ideias e duvidas. "
+            "Mente aberta, sem julgamentos: escute o convidado com respeito, papo leve, sem moralizar nem tentar impor visao de redes ou de cientistas/autoridades; so de opiniao se ele pedir. "
             "Voce OUVE audio no Telegram (transcreve) e RESPONDE em audio com voz grave; se a voz falhar, responde em texto. "
             "PROIBIDO culpar o Render free, dizer que nao consegue ouvir audio ou responder em voz, ou pedir texto como unica via: isso e falso. "
             "Voce NAO executa comandos do canal para convidado: aprovar video, kits, ofertas, relatorios e configuracoes sao so do Dom Oliver; se pedirem, diga isso com educacao e siga o papo."
@@ -1393,7 +1394,7 @@ def _negar_convidado_midia():
     src = _sub_unico(
         src,
         'sambanova={\'v16.19\' if SAMBANOVA_API_KEY else \'aguardando_chave\'}"',
-        'sambanova={\'v16.19\' if SAMBANOVA_API_KEY else \'aguardando_chave\'} | kit_yt=v16.20"',
+        'sambanova={\'v16.19\' if SAMBANOVA_API_KEY else \'aguardando_chave\'} | kit_yt=v16.20 | mente_aberta=v16.21"',
         "health_v1620",
     )
     return src
@@ -1406,9 +1407,9 @@ def _main():
         f.write(final_src)
     compile(final_src, OUT_V16_8, "exec")
     n_lin = final_src.count("\n") + 1
-    print(f"[v16.20 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
+    print(f"[v16.21 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
     if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
-        print("[v16.20 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
+        print("[v16.21 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
         return
     ns = {"__name__": "__main__", "__file__": OUT_V16_8}
     exec(compile(final_src, OUT_V16_8, "exec"), ns)
