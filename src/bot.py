@@ -1,5 +1,5 @@
 # ==============================================================================
-# BOT MAGNUM — LAUNCHER 2026-12-29-v16.19 (SambaNova/DeepSeek 6a IA opcional; convidados v16.18 intactos) (encadeado na base imutavel 3c8c20d)
+# BOT MAGNUM — LAUNCHER 2026-12-29-v16.20 (botao YouTube do kit abre canal certo; SambaNova/convidados intactos) (encadeado na base imutavel 3c8c20d)
 # ==============================================================================
 # Diretrizes de trabalho (funil) aplicadas sem mexer no que ja funciona:
 #   1) Titulo/gancho nascem da DOR de quem busca (ansiedade, preguica, foco,
@@ -27,7 +27,7 @@ BASE_COMMIT = "3c8c20dde011985b75f66f1426ba88aba14225a2"
 BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE_COMMIT}/src/bot.py"
 BASE_V16_4_SHA256 = "12e67a3f4922c2abc024ebc6b5704419506fd52e0db281d3ba9f3be72020bbf1"
 BASE_FILE = "/tmp/_magnum_v16_4_launcher.py"
-OUT_V16_8 = "/tmp/bot_magnum_v16_19.py"
+OUT_V16_8 = "/tmp/bot_magnum_v16_20.py"
 
 
 def _sub_unico(src, antigo, novo, rotulo):
@@ -62,7 +62,7 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         'VERSAO = "2026-12-27-v16.4"',
-        'VERSAO = "2026-12-29-v16.19"',
+        'VERSAO = "2026-12-29-v16.20"',
         "VERSAO",
     )
 
@@ -543,20 +543,37 @@ def _aplicar_patches_v16_8(src):
         '    "tt": "https://www.tiktok.com/upload",\n'
         '    "li": "https://www.linkedin.com/feed/",\n'
         '    "wa": CANAL_WHATSAPP_URL,\n'
+        '}\n'
+        '# v16.20: YouTube abre direto o canal certo (handle publico verificado;\n'
+        '# ID UC nao confirmado em fonte publica, nao inventar). Estoicismo ->\n'
+        '# @DomOliverEstoicismo; propaganda/ofertas -> @AchadosMagnum.\n'
+        '_URL_YOUTUBE_CANAL = {\n'
+        '    "estoico": "https://www.youtube.com/@DomOliverEstoicismo",\n'
+        '    "achados": "https://www.youtube.com/@AchadosMagnum",\n'
         '}\n\n\n'
+        'def _url_postar_rede(rede, canal="estoico"):\n'
+        '    if rede == "yt":\n'
+        '        return _URL_YOUTUBE_CANAL.get(canal, _URL_POSTAR_REDE["yt"])\n'
+        '    return _URL_POSTAR_REDE.get(rede, "")\n\n\n'
+        'def _rotulo_abrir_postar(rede, canal, nome_rede):\n'
+        '    if rede == "yt" and canal == "achados":\n'
+        '        return "3\ufe0f\u20e3 Abrir YouTube Magnum"\n'
+        '    if rede == "yt":\n'
+        '        return "3\ufe0f\u20e3 Abrir YouTube Estoicismo"\n'
+        '    return f"3\ufe0f\u20e3 Abrir p/ postar: {nome_rede.split(chr(32), 1)[1].split(chr(32)+chr(40))[0]}"\n\n\n'
         'def _montar_kit_rede(job, rede, canal="estoico"):',
         "kit_url_postar",
     )
     src = _sub_unico(
         src,
         'def _enviar_kit_1toque(job_id, job, rede, canal="estoico"):\n    nome_rede, url_app, kit = _montar_kit_rede(job, rede, canal=canal)',
-        'def _enviar_kit_1toque(job_id, job, rede, canal="estoico"):\n    nome_rede, url_app, kit = _montar_kit_rede(job, rede, canal=canal)\n    url_app = _URL_POSTAR_REDE.get(rede, url_app)',
+        'def _enviar_kit_1toque(job_id, job, rede, canal="estoico"):\n    nome_rede, url_app, kit = _montar_kit_rede(job, rede, canal=canal)\n    url_app = _url_postar_rede(rede, canal) or url_app',
         "kit_url_postar_uso",
     )
     src = _sub_unico(
         src,
         '    }\n    nome_rede, url_app, kit = _montar_kit_rede(fake_job, rede, canal="achados")',
-        '    }\n    nome_rede, url_app, kit = _montar_kit_rede(fake_job, rede, canal="achados")\n    url_app = _URL_POSTAR_REDE.get(rede, url_app)',
+        '    }\n    nome_rede, url_app, kit = _montar_kit_rede(fake_job, rede, canal="achados")\n    url_app = _url_postar_rede(rede, "achados") or url_app',
         "kit_url_postar_oferta",
     )
     # Ordem numerada nos botoes: 2 copiar legenda (nos dois kits)
@@ -568,14 +585,14 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         '    linha_nav = [{"text": f"\u2197\ufe0f Abrir {nome_rede.split(\' \', 1)[1].split(\' (\')[0]}", "url": url_app}]\n    dl_url = _url_download_estoico(job_id)\n    if dl_url:\n        linha_nav.append({"text": "\u2b07\ufe0f Baixar MP4", "url": dl_url})',
-        '    linha_nav = [{"text": f"3\ufe0f\u20e3 Abrir p/ postar: {nome_rede.split(\' \', 1)[1].split(\' (\')[0]}", "url": url_app}]\n    dl_url = _url_download_estoico(job_id)\n    if dl_url:\n        linha_nav.insert(0, {"text": "1\ufe0f\u20e3 Baixar MP4", "url": dl_url})',
+        '    linha_nav = [{"text": _rotulo_abrir_postar(rede, canal, nome_rede), "url": url_app}]\n    dl_url = _url_download_estoico(job_id)\n    if dl_url:\n        linha_nav.insert(0, {"text": "1\ufe0f\u20e3 Baixar MP4", "url": dl_url})',
         "kit_botao_postar",
     )
     # Kit de oferta: mesmo botao principal
     src = _sub_unico(
         src,
         '    linhas.append([{"text": f"\u2197\ufe0f Abrir {nome_rede.split(\' \', 1)[1].split(\' (\')[0]}", "url": url_app}])',
-        '    linhas.append([{"text": f"3\ufe0f\u20e3 Abrir p/ postar: {nome_rede.split(\' \', 1)[1].split(\' (\')[0]}", "url": url_app}])',
+        '    linhas.append([{"text": _rotulo_abrir_postar(rede, "achados", nome_rede), "url": url_app}])',
         "kit_botao_postar_oferta",
     )
     # Instrucao curta numerada, sem enrolacao
@@ -1372,6 +1389,13 @@ def _negar_convidado_midia():
         'cerebro=v16.17 | admin2=v16.17 | convidados=v16.18 | sambanova={\'v16.19\' if SAMBANOVA_API_KEY else \'aguardando_chave\'}"',
         "health_v1619",
     )
+    # ---- v16.20: botao YouTube do kit abre o canal certo ----
+    src = _sub_unico(
+        src,
+        'sambanova={\'v16.19\' if SAMBANOVA_API_KEY else \'aguardando_chave\'}"',
+        'sambanova={\'v16.19\' if SAMBANOVA_API_KEY else \'aguardando_chave\'} | kit_yt=v16.20"',
+        "health_v1620",
+    )
     return src
 
 
@@ -1382,9 +1406,9 @@ def _main():
         f.write(final_src)
     compile(final_src, OUT_V16_8, "exec")
     n_lin = final_src.count("\n") + 1
-    print(f"[v16.19 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
+    print(f"[v16.20 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
     if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
-        print("[v16.19 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
+        print("[v16.20 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
         return
     ns = {"__name__": "__main__", "__file__": OUT_V16_8}
     exec(compile(final_src, OUT_V16_8, "exec"), ns)
