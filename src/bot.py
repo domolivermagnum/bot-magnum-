@@ -1,5 +1,5 @@
 # ==============================================================================
-# BOT MAGNUM — LAUNCHER 2026-12-29-v16.21 (mente aberta sem julgamento; resto intacto) (encadeado na base imutavel 3c8c20d)
+# BOT MAGNUM — LAUNCHER 2026-12-29-v16.22 (livros: regras resumidas nos agentes; resto intacto) (encadeado na base imutavel 3c8c20d)
 # ==============================================================================
 # Diretrizes de trabalho (funil) aplicadas sem mexer no que ja funciona:
 #   1) Titulo/gancho nascem da DOR de quem busca (ansiedade, preguica, foco,
@@ -27,7 +27,7 @@ BASE_COMMIT = "3c8c20dde011985b75f66f1426ba88aba14225a2"
 BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE_COMMIT}/src/bot.py"
 BASE_V16_4_SHA256 = "12e67a3f4922c2abc024ebc6b5704419506fd52e0db281d3ba9f3be72020bbf1"
 BASE_FILE = "/tmp/_magnum_v16_4_launcher.py"
-OUT_V16_8 = "/tmp/bot_magnum_v16_21.py"
+OUT_V16_8 = "/tmp/bot_magnum_v16_22.py"
 
 
 def _sub_unico(src, antigo, novo, rotulo):
@@ -62,7 +62,7 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         'VERSAO = "2026-12-27-v16.4"',
-        'VERSAO = "2026-12-29-v16.21"',
+        'VERSAO = "2026-12-29-v16.22"',
         "VERSAO",
     )
 
@@ -1397,6 +1397,49 @@ def _negar_convidado_midia():
         'sambanova={\'v16.19\' if SAMBANOVA_API_KEY else \'aguardando_chave\'} | kit_yt=v16.20 | mente_aberta=v16.21"',
         "health_v1620",
     )
+
+    # ---- v16.22: aprendizado dos livros (regras resumidas, sem texto dos livros) ----
+    src = _sub_unico(
+        src,
+        '"Responda em Portugues-BR com no maximo 3 proximas acoes concretas."',
+        '"LIVROS: nicho pequeno e fiel vale mais que massa generica; diferenciacao e o rosto/historia do Dom Oliver, nao copia. "'
+        '"Funil e jornada com um unico proximo passo por etapa e friccao minima; valor antes de pedir; arquivo/canal proprio e reputacao > viral isolado; metrica manda. "'
+        '"Responda em Portugues-BR com no maximo 3 proximas acoes concretas."',
+        "livros_estrategista",
+    )
+    src = _sub_unico(
+        src,
+        '"ganchos para visual (texto na tela), audio (primeira frase) e leitura (legenda). 100% organico, sem impulsionar. "',
+        '"ganchos para visual (texto na tela), audio (primeira frase) e leitura (legenda). 100% organico, sem impulsionar. "'
+        '"LIVROS: conteudo nativo por rede, nao republicar igual; compartilha-se identidade e pertencimento; consistencia diaria testando uma variavel por vez. "',
+        "livros_redes",
+    )
+    src = _sub_unico(
+        src,
+        '"reflexao original sem copiar o livro. Quem decide e o CEO Dom Oliver; Luke coordena. "',
+        '"reflexao original sem copiar o livro. LIVROS: dor concreta nos primeiros segundos; frase que a pessoa manda dizendo isso sou eu; "'
+        '"repeticao diaria de ideia simples e ritual/simbolo criam memoria, sem promessa de cura/riqueza. Quem decide e o CEO Dom Oliver; Luke coordena. "',
+        "livros_retencao",
+    )
+    src = _sub_unico(
+        src,
+        '"Diferencie fato medido de estimativa. Responda em Portugues-BR direto, pratico e conciso "',
+        '"LIVROS: curadoria e o produto, poucos itens com criterio > vitrine cheia; recomendacao ligada ao tema/dor do dia; livro como trilha de leitura. "'
+        '"Diferencie fato medido de estimativa. Responda em Portugues-BR direto, pratico e conciso "',
+        "livros_curador",
+    )
+    src = _sub_unico(
+        src,
+        '"estoque acabando ou desconto falso. Separe totalmente de Dom Oliver | Estoicismo. "',
+        '"estoque acabando ou desconto falso. LIVROS: valor antes de pedir, confianca e a marca, sem urgencia falsa. Separe totalmente de Dom Oliver | Estoicismo. "',
+        "livros_copywriter",
+    )
+    src = _sub_unico(
+        src,
+        'kit_yt=v16.20 | mente_aberta=v16.21"',
+        'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22"',
+        "health_v1622",
+    )
     return src
 
 
@@ -1407,9 +1450,9 @@ def _main():
         f.write(final_src)
     compile(final_src, OUT_V16_8, "exec")
     n_lin = final_src.count("\n") + 1
-    print(f"[v16.21 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
+    print(f"[v16.22 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
     if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
-        print("[v16.21 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
+        print("[v16.22 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
         return
     ns = {"__name__": "__main__", "__file__": OUT_V16_8}
     exec(compile(final_src, OUT_V16_8, "exec"), ns)
