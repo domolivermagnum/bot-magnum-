@@ -1,5 +1,5 @@
 # ==============================================================================
-# BOT MAGNUM — LAUNCHER 2026-12-29-v16.9 (encadeado na base imutavel 3c8c20d)
+# BOT MAGNUM — LAUNCHER 2026-12-29-v16.10 (encadeado na base imutavel 3c8c20d)
 # ==============================================================================
 # Diretrizes de trabalho (funil) aplicadas sem mexer no que ja funciona:
 #   1) Titulo/gancho nascem da DOR de quem busca (ansiedade, preguica, foco,
@@ -27,13 +27,13 @@ BASE_COMMIT = "3c8c20dde011985b75f66f1426ba88aba14225a2"
 BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE_COMMIT}/src/bot.py"
 BASE_V16_4_SHA256 = "12e67a3f4922c2abc024ebc6b5704419506fd52e0db281d3ba9f3be72020bbf1"
 BASE_FILE = "/tmp/_magnum_v16_4_launcher.py"
-OUT_V16_8 = "/tmp/bot_magnum_v16_9.py"
+OUT_V16_8 = "/tmp/bot_magnum_v16_10.py"
 
 
 def _sub_unico(src, antigo, novo, rotulo):
     qtd = src.count(antigo)
     if qtd != 1:
-        raise RuntimeError(f"[v16.9 patch] ancora '{rotulo}' encontrada {qtd}x (esperado 1)")
+        raise RuntimeError(f"[v16.10 patch] ancora '{rotulo}' encontrada {qtd}x (esperado 1)")
     return src.replace(antigo, novo, 1)
 
 
@@ -43,17 +43,17 @@ def _baixar_e_gerar_v16_4():
         raw = resp.read()
     sha = hashlib.sha256(raw).hexdigest()
     if sha != BASE_V16_4_SHA256:
-        raise RuntimeError(f"[v16.9 boot] SHA-256 divergente da base {BASE_COMMIT[:7]}: {sha}")
+        raise RuntimeError(f"[v16.10 boot] SHA-256 divergente da base {BASE_COMMIT[:7]}: {sha}")
     with open(BASE_FILE, "wb") as f:
         f.write(raw)
     env = dict(os.environ)
     env["MAGNUM_ONLY_BUILD"] = "1"
     proc = subprocess.run([sys.executable, BASE_FILE], env=env, capture_output=True, text=True)
     if proc.returncode != 0:
-        raise RuntimeError(f"[v16.9 boot] falha ao expandir base v16.4:\n{proc.stdout}\n{proc.stderr}")
+        raise RuntimeError(f"[v16.10 boot] falha ao expandir base v16.4:\n{proc.stdout}\n{proc.stderr}")
     v16_4_path = "/tmp/bot_magnum_v16_4.py"
     if not os.path.exists(v16_4_path):
-        raise RuntimeError("[v16.9 boot] arquivo expandido /tmp/bot_magnum_v16_4.py nao encontrado.")
+        raise RuntimeError("[v16.10 boot] arquivo expandido /tmp/bot_magnum_v16_4.py nao encontrado.")
     with open(v16_4_path, "r", encoding="utf-8") as f:
         return f.read()
 
@@ -62,7 +62,7 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         'VERSAO = "2026-12-27-v16.4"',
-        'VERSAO = "2026-12-29-v16.9"',
+        'VERSAO = "2026-12-29-v16.10"',
         "VERSAO",
     )
 
@@ -128,7 +128,8 @@ def _aplicar_patches_v16_8(src):
         '"- memoria_ops: saude do bot, codigo, Render, GitHub, memoria, fatos, erros tecnicos e organizacao.\\n"\n'
         '        "- especialista_redes: TikTok/YouTube/Facebook/Instagram, formato, horario e gancho por rede.\\n"\n'
         '        "- analista_numeros: detecta o que alcancou, o que o publico rejeitou e o que mudar/melhorar.\\n"\n'
-        '        "- comunidade_pessoas: comentarios, linguagem, empatia, vontade de compartilhar e voltar.\\n"',
+        '        "- comunidade_pessoas: comentarios, linguagem, empatia, vontade de compartilhar e voltar.\\n"\n'
+        '        "- especialista_retencao_expansao: dono do gargalo retencao/expansao; gancho 0-3s, retencao, compartilhamento e correcao do proximo video.\\n"',
         "orquestrador_equipe",
     )
     src = _sub_unico(
@@ -159,7 +160,7 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         '    "memoria_ops",\n)',
-        '    "memoria_ops",\n    "especialista_redes",\n    "analista_numeros",\n    "comunidade_pessoas",\n)',
+        '    "memoria_ops",\n    "especialista_redes",\n    "analista_numeros",\n    "comunidade_pessoas",\n    "especialista_retencao_expansao",\n)',
         "validos_equipe",
     )
 
@@ -236,10 +237,111 @@ def _aplicar_patches_v16_8(src):
         "yt_estoico_publico_fallback",
     )
 
+    # 10) Especialista de retencao e expansao (gargalo, CEO 2026-12-29)
+    src = _sub_unico(
+        src,
+        '    "revisor": (',
+        '    "especialista_retencao_expansao": (\n'
+        '        "Voce e o Especialista de Retencao e Expansao do Dom Oliver, dono do gargalo principal. "\n'
+        '        "Cuida do gancho de DOR 0-3s falado e na tela, da retencao ate o fim, do compartilhamento e do final aberto "\n'
+        '        "(quero mais um pouquinho), sempre com chamado pros canais Telegram E WhatsApp. Testa titulo, capa e legenda; "\n'
+        '        "le os numeros de cada video e diz o que mudar no proximo com base em evidencia, sem inventar metrica: "\n'
+        '        "se faltar dado, diga qual falta e quem coleta. 100% organico, sem impulsionar, sem promessa de viralizar ou de renda, "\n'
+        '        "reflexao original sem copiar o livro. Quem decide e o CEO Dom Oliver; Luke coordena. "\n'
+        '        "Responda em Portugues-BR direto, com no maximo 3 correcoes concretas para o proximo video."\n'
+        '    ),\n'
+        '    "revisor": (',
+        "prompt_retencao",
+    )
+
+    # 11) Sala: 5a voz = especialista de retencao (provedor restante: nvidia)
+    src = _sub_unico(
+        src,
+        '"analista_numeros": "cloudflare"}.get(nome))',
+        '"analista_numeros": "cloudflare", "especialista_retencao_expansao": "nvidia"}.get(nome))',
+        "sala_retencao_provedor",
+    )
+    src = _sub_unico(
+        src,
+        'with _TPE(max_workers=4) as _pool:',
+        'with _TPE(max_workers=5) as _pool:',
+        "sala_retencao_workers",
+    )
+    src = _sub_unico(
+        src,
+        '("aurelio", "diretor_estoico", "especialista_redes", "analista_numeros")',
+        '("aurelio", "diretor_estoico", "especialista_redes", "analista_numeros", "especialista_retencao_expansao")',
+        "sala_retencao_voz",
+    )
+
+    # 12) Relatorio interno noturno junto do Diario 20h (chat privado do CEO)
+    _rel = (
+        'def gerar_relatorio_noite(dt=None):\n'
+        '    dt = dt or agora_brt()\n'
+        '    slots = obter_slots_hoje()\n'
+        '    with STATE_LOCK:\n'
+        '        ult_est = ESTADO.get("ultimo_estoico", "-")\n'
+        '        ult_short = ESTADO.get("ultimo_short", "-")\n'
+        '        ult_erro = ESTADO.get("ultimo_erro", "nenhum")\n'
+        '    ofertas_h = slots.get("ofertas") or []\n'
+        '    comun_h = slots.get("comunidade") or []\n'
+        '    enq = "sim" if slots.get("enquete") else "nao"\n'
+        '    linhas = [\n'
+        '        "RELATORIO DA NOITE - " + dt.strftime("%d/%m/%Y") + " - " + VERSAO,\n'
+        '        "",\n'
+        '        "A) RETENCAO E EXPANSAO (dados reais do bot)",\n'
+        '        f"- Ultimo video Estoicismo registrado: {ult_est}",\n'
+        '        f"- Ultimo Short Achados registrado: {ult_short}",\n'
+        '        f"- Ofertas no canal hoje: {len(ofertas_h)} {ofertas_h or chr(45)} | comunidade: {len(comun_h)} {comun_h or chr(45)} | enquete 12h: {enq}",\n'
+        '        f"- Ultimo erro: {ult_erro}",\n'
+        '        "- FALTA metrica de plataforma (views, retencao, compartilhamentos por rede): o bot nao tem esse dado.",\n'
+        '        "  Quem coleta: CEO/Luke conferem TikTok/YouTube/Instagram e passam ao analista; sem isso, sem inventar numero.",\n'
+        '        "",\n'
+        '        "B) ESPECIALISTA DE RETENCAO - fazer amanha",\n'
+        '        "- Gancho de dor 0-3s falado + na tela; sem pausa longa no meio; final aberto (amanha continua).",\n'
+        '        "- Testar titulo pela dor e capa/legenda; chamado final Telegram E WhatsApp.",\n'
+        '        "- Com os numeros do video de hoje, apontar 1 correcao para o proximo video.",\n'
+        '        "",\n'
+        '        "C) DEMAIS AGENTES - fazer amanha",\n'
+        '        "- Aurelio: roteiro do dia na ordem do Diario, gancho de dor e chamado aos canais.",\n'
+        '        "- Diretor estoico/editor: cortar respirada e pausas, legenda e volume da voz.",\n'
+        '        "- Especialista de redes: kits por rede e horario; analista: comparar com ontem.",\n'
+        '        "- Curador/copywriter: livro do guia + oferta geral com criterio, sem inventar preco.",\n'
+        '        "- Comunidade: responder comentarios e puxar compartilhamento.",\n'
+        '        "",\n'
+        '        "D) GARGALO E CORRECAO",\n'
+        '        "- Gargalo: retencao/expansao sem metrica voltando pra equipe.",\n'
+        '        "- Correcao: coletar views/retencao/compartilhamentos do video de hoje e corrigir o gancho de amanha.",\n'
+        '    ]\n'
+        '    return chr(10).join(linhas)\n'
+        '\n'
+        '\n'
+    )
+    src = _sub_unico(
+        src,
+        'def enviar_diario_noturno(forcar=False):',
+        _rel + 'def enviar_diario_noturno(forcar=False):',
+        "relatorio_noite_funcao",
+    )
+    src = _sub_unico(
+        src,
+        '    conteudo = gerar_diario_txt(dt)',
+        '    conteudo = gerar_diario_txt(dt) + chr(10) + chr(10) + gerar_relatorio_noite(dt)',
+        "relatorio_no_diario_txt",
+    )
+    src = _sub_unico(
+        src,
+        '    ok_txt = bool(res_msg.get("ok"))',
+        '    ok_txt = bool(res_msg.get("ok"))\n'
+        '    res_rel = enviar_mensagem_privada("<b>Relatorio da noite (interno)</b>" + chr(10) + "<code>" + _esc(gerar_relatorio_noite(dt)[:3400]) + "</code>")\n'
+        '    ok_txt = ok_txt or bool(res_rel.get("ok"))',
+        "relatorio_noite_msg_privada",
+    )
+
     src = _sub_unico(
         src,
         "| fila_pub=v16.4\",",
-        "| fila_pub=v16.4 | funil=v16.5 | equipe=v16.6 | sala=v16.7 | audio=v16.8 | sala_paralela=v16.8 | yt_publico=v16.9\",",
+        "| fila_pub=v16.4 | funil=v16.5 | equipe=v16.6 | sala=v16.7 | audio=v16.8 | sala_paralela=v16.8 | yt_publico=v16.9 | retencao=v16.10 | relatorio_noite=v16.10\",",
         "health_v16_7",
     )
     return src
@@ -252,9 +354,9 @@ def _main():
         f.write(final_src)
     compile(final_src, OUT_V16_8, "exec")
     n_lin = final_src.count("\n") + 1
-    print(f"[v16.9 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
+    print(f"[v16.10 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
     if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
-        print("[v16.9 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
+        print("[v16.10 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
         return
     ns = {"__name__": "__main__", "__file__": OUT_V16_8}
     exec(compile(final_src, OUT_V16_8, "exec"), ns)
