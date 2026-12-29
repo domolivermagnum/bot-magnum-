@@ -1,8 +1,8 @@
 # ==============================================================================
-# BOT MAGNUM — LAUNCHER 2026-12-29-v16.36 (sala LinkedIn) (encadeado na base imutavel 3c8c20d)
+# BOT MAGNUM — LAUNCHER 2026-12-29-v16.37 (frase 8h + livro 19h) (encadeado na base imutavel 3c8c20d)
 # ==============================================================================
 # Diretrizes de trabalho (funil) aplicadas sem mexer no que ja funciona:
-#   1) Titulo/gancho nascem da DOR de quem busca (ansiedade, preguica, foco,
+#   1) Titulo/gancho nascem da DOR de quem busca (ansiedade, preguiça, foco,
 #      raiva, autocontrole). Titulo pode mudar por completo: filosofia fica no
 #      conteudo, titulo e pra descoberta/clique, adaptado a cada rede.
 #   2) Video ~40s: gancho de dor 0-3s, reflexao no meio, chamado final curto
@@ -27,7 +27,7 @@ BASE_COMMIT = "3c8c20dde011985b75f66f1426ba88aba14225a2"
 BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE_COMMIT}/src/bot.py"
 BASE_V16_4_SHA256 = "12e67a3f4922c2abc024ebc6b5704419506fd52e0db281d3ba9f3be72020bbf1"
 BASE_FILE = "/tmp/_magnum_v16_4_launcher.py"
-OUT_V16_8 = "/tmp/bot_magnum_v16.36.py"
+OUT_V16_8 = "/tmp/bot_magnum_v16.37.py"
 
 
 def _sub_unico(src, antigo, novo, rotulo):
@@ -62,7 +62,7 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         'VERSAO = "2026-12-27-v16.4"',
-        'VERSAO = "2026-12-29-v16.36"',
+        'VERSAO = "2026-12-29-v16.37"',
         "VERSAO",
     )
 
@@ -73,7 +73,7 @@ def _aplicar_patches_v16_8(src):
         '"Priorize retencao nos 3 primeiros segundos e compartilhamentos. "\n'
         '        "FUNIL: TikTok descobre gente nova; YouTube/Facebook guardam a serie; Instagram segura a comunidade; "\n'
         '        "Telegram e WhatsApp (Achados Magnum) vendem. Proporcao 80% filosofia / 20% propaganda. "\n'
-        '        "Video ~40s: gancho de DOR 0-3s (ansiedade, preguica, foco, raiva, autocontrole), reflexao no meio, "\n'
+        '        "Video ~40s: gancho de DOR 0-3s (ansiedade, preguiça, foco, raiva, autocontrole), reflexao no meio, "\n'
         '        "chamado final curto pros canais Telegram E WhatsApp. PROIBIDO encerrar com bom dia/boa tarde/boa noite. "\n'
         '        "Titulo pode mudar por completo se ajudar a descoberta: filosofia fica no conteudo, titulo e clique/busca, "\n'
         '        "com palavra-chave adaptada a cada rede. Reflexao escrita e curta e ORIGINAL, nunca copiar o livro: "\n'
@@ -96,7 +96,7 @@ def _aplicar_patches_v16_8(src):
         src,
         '"Com base nesta fala exata em Portugues-BR (canal estoico masculino sobrio), responda APENAS JSON valido:\\n"',
         '"Com base nesta fala exata em Portugues-BR (canal estoico masculino sobrio), responda APENAS JSON valido. "\n'
-        '        "REGRAS: titulo nasce da DOR de quem busca (ansiedade, sofrer por antecipacao, preguica, falta de foco, "\n'
+        '        "REGRAS: titulo nasce da DOR de quem busca (ansiedade, sofrer por antecipacao, preguiça, falta de foco, "\n'
         '        "raiva, autocontrole) e pode mudar por completo em relacao a fala; gancho_topo e pergunta de dor curta; "\n'
         '        "descricao comeca pela dor, traz reflexao curta ORIGINAL (nunca copiar livro) e termina chamando pros "\n'
         '        "canais Telegram e WhatsApp (link na bio); PROIBIDO bom dia/boa tarde/boa noite; hashtags especificas "\n'
@@ -170,8 +170,8 @@ def _aplicar_patches_v16_8(src):
         src,
         '    "revisor": (',
         '    "aurelio": (\n'
-        '        "Voce e Aurelio, filosofo e diretor de filosofia e conteudo do Dom Oliver. Base: Diario Estoico "\n'
-        '        "(Holiday/Hanselman), Marco Aurelio, Seneca e Epicteto. Roteiro do dia na ordem do livro, gancho de DOR 0-3s, "\n'
+        '        "Voce e Aurelio, filosofo e diretor de filosofia e conteudo do Dom Oliver. Base: Diário Estoico "\n'
+        '        "(Holiday/Hanselman), Marco Aurélio, Sêneca e Epicteto. Roteiro do dia na ordem do livro, gancho de DOR 0-3s, "\n'
         '        "reflexao original sem copiar o livro, chamado final obrigatorio pros canais Telegram e WhatsApp. "\n'
         '        "Na sala dos quatro voce opina; quem decide e o CEO Dom Oliver. Responda em Portugues-BR sobrio e direto."\n'
         '    ),\n'
@@ -687,7 +687,7 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         'data={"model": GROQ_WHISPER_MODEL, "language": "pt", "response_format": "verbose_json", "timestamp_granularities[]": "word"},',
-        'data={"model": GROQ_WHISPER_MODEL, "language": "pt", "response_format": "verbose_json", "timestamp_granularities[]": "word", "prompt": "Dom Oliver, Magnum, estoicismo, Marco Aurelio, Seneca, kit de postagem, botao, aprovar video, postar direto, TikTok, Instagram, YouTube, Facebook, Telegram, WhatsApp, Achados Magnum, roteiro, legenda."},',
+        'data={"model": GROQ_WHISPER_MODEL, "language": "pt", "response_format": "verbose_json", "timestamp_granularities[]": "word", "prompt": "Dom Oliver, Magnum, estoicismo, Marco Aurélio, Sêneca, kit de postagem, botao, aprovar video, postar direto, TikTok, Instagram, YouTube, Facebook, Telegram, WhatsApp, Achados Magnum, roteiro, legenda."},',
         "cerebro_whisper_vocab",
     )
     # Guarda: erro/curta/ambigua -> pede repetir em audio, nao inventa
@@ -727,7 +727,7 @@ def _aplicar_patches_v16_8(src):
         '"OUVE audio no privado (transcreve a fala do CEO) e RESPONDE em audio com voz masculina grave; se a voz falhar, responde em texto na hora. "'
         '"Responde QUALQUER pergunta do CEO aqui no Telegram, de trabalho ou de conversa, como parceiro independente. "'
         '"PROIBIDO culpar o Render free, dizer que nao consegue ouvir audio, que nao consegue responder em voz, ou pedir texto como unica via: isso e FALSO, voce ouve e fala. "'
-        '"Se algo falhar de verdade, diga o erro real e responda em texto, nunca silencio nem desculpa inventada. "'
+        '"Se algo falhar de verdade, diga o erro real e responda em texto, nunca silêncio nem desculpa inventada. "'
         '"Pergunta sobre voce, script, versao, botoes ou postar: "',
         "independente_autoconhecimento",
     )
@@ -929,7 +929,7 @@ def _aplicar_patches_v16_8(src):
         '"• <b>Mandar áudio</b> — eu ouço e respondo direto em voz\\n"\n            "• <code>/parear2</code> — codigo pro segundo aparelho · <code>/desparear2</code> revoga · <code>/meuid</code>\\n"',
         "admin2_ajuda",
     )
-    # Aviso se demorar (texto livre, /ia e audio): nunca silencio
+    # Aviso se demorar (texto livre, /ia e audio): nunca silêncio
     src = _sub_unico(
         src,
         '        _enviar_privado_longo(executar_orquestrador(pergunta))\n        return',
@@ -1508,7 +1508,7 @@ def _negar_convidado_midia():
     src = _sub_unico(
         src,
         'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22"',
-        'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22 | voz_convidado=v16.23 | kits_destino=v16.24 | kits_fb=v16.25 | kits_fb_marcas=v16.26 | kits_ig_marcas=v16.27 | li_sem_propaganda=v16.28 | oferta_teste=v16.29 | simples=v16.30 | oferta_sem_video=v16.31 | tts_oferta=v16.32 | video_oferta=v16.32 | sala_video=v16.33 | imagem_lojas=v16.34 | kits_copiar=v16.35 | sala_linkedin=v16.36"',
+        'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22 | voz_convidado=v16.23 | kits_destino=v16.24 | kits_fb=v16.25 | kits_fb_marcas=v16.26 | kits_ig_marcas=v16.27 | li_sem_propaganda=v16.28 | oferta_teste=v16.29 | simples=v16.30 | oferta_sem_video=v16.31 | tts_oferta=v16.32 | video_oferta=v16.32 | sala_video=v16.33 | imagem_lojas=v16.34 | kits_copiar=v16.35 | sala_linkedin=v16.36 | frase_livro=v16.37"',
         "health_v1623",
     )
 
@@ -1771,7 +1771,7 @@ def _negar_convidado_midia():
     src = _sub_unico(
         src,
         'class MagnumHTTPHandler(BaseHTTPRequestHandler):',
-        '# ---- v16.33: sala Luke <-> Magnum (pesquisa / video pronto) ----\ndef _sala_autorizado(handler):\n    segredo = os.environ.get("SALA_SECRET", "")\n    return bool(segredo) and handler.headers.get("X-Sala-Secret", "") == segredo\n\n\ndef _sala_ler_json(handler):\n    try:\n        n = int(handler.headers.get("Content-Length") or "0")\n    except Exception:\n        n = 0\n    if n <= 0 or n > 65536:\n        return {}\n    try:\n        corpo = json.loads(handler.rfile.read(n).decode("utf-8") or "{}")\n        return corpo if isinstance(corpo, dict) else {}\n    except Exception:\n        return {}\n\n\ndef _sala_responder(handler, code, obj):\n    handler._enviar(code, "application/json; charset=utf-8",\n                    json.dumps(obj, ensure_ascii=False).encode("utf-8"))\n\n\ndef _sala_oferta_publica(reg):\n    if not isinstance(reg, dict) or not reg:\n        return None\n    return {\n        "id": str(reg.get("id") or ""),\n        "produto": str(reg.get("titulo") or reg.get("produto") or ""),\n        "titulo": str(reg.get("titulo") or reg.get("produto") or ""),\n        "preco": reg.get("preco"),\n        "preco_fmt": str(reg.get("preco_fmt") or ""),\n        "loja": str(reg.get("loja") or ""),\n        "desconto_pct": int(reg.get("desconto_pct", 0) or 0),\n        "link": str(reg.get("link") or reg.get("link_afiliado") or ""),\n        "imagem": str(reg.get("imagem") or reg.get("imagem_url") or ""),\n        "ts": int(reg.get("ts", 0) or 0),\n    }\n\n\ndef _sala_ultima_oferta(corpo):\n    # Luke consulta a ultima oferta pesquisada; {"cacar": true} caca uma nova.\n    if corpo.get("cacar"):\n        try:\n            nova = escolher_melhor_oferta_ciclo()\n        except Exception as exc:\n            registrar_ultimo_erro("sala_ultima_oferta caca: " + _mascarar_segredo(exc)[:90])\n            nova = None\n        if nova:\n            _registrar_oferta_kit(nova)\n            pub = _sala_oferta_publica(nova)\n            if not pub.get("preco_fmt") and nova.get("preco"):\n                try:\n                    pub["preco_fmt"] = formatar_brl(nova["preco"])\n                except Exception:\n                    pass\n            pub["ts"] = int(time.time())\n            return 200, {"ok": True, "origem": "caca_agora", "oferta": pub}\n        return 200, {"ok": False, "origem": "caca_agora", "oferta": None,\n                     "erro": "caca_vazia_sem_inventar"}\n    cache = _ler_json(ARQ_OFERTAS_KITS, {})\n    regs = [r for r in (cache.values() if isinstance(cache, dict) else [])\n            if isinstance(r, dict) and (r.get("titulo") or r.get("link"))]\n    if not regs:\n        return 200, {"ok": False, "oferta": None, "erro": "sem_oferta_registrada"}\n    regs.sort(key=lambda r: int(r.get("ts", 0) or 0))\n    return 200, {"ok": True, "origem": "ultima_pesquisada",\n                 "oferta": _sala_oferta_publica(regs[-1])}\n\n\ndef _sala_video_oferta(corpo):\n    # Luke entrega video pronto (URL publica temporaria); Magnum envia ao CEO\n    # no privado com botoes/kits Achados. NUNCA posta no canal.\n    video_url = str(corpo.get("video_url") or corpo.get("url") or "").strip()\n    titulo = str(corpo.get("produto") or corpo.get("titulo") or "Oferta Achados Magnum").strip()[:180]\n    link = str(corpo.get("link") or corpo.get("link_afiliado") or "").strip()\n    legenda = str(corpo.get("legenda") or "").strip()[:1500]\n    loja = str(corpo.get("loja") or "Loja oficial").strip()[:60]\n    preco = corpo.get("preco")\n    preco_fmt = str(corpo.get("preco_fmt") or "").strip()\n    if not preco_fmt and preco:\n        try:\n            preco_fmt = formatar_brl(preco)\n        except Exception:\n            preco_fmt = str(preco)\n    try:\n        desconto = int(corpo.get("desconto_pct", 0) or 0)\n    except Exception:\n        desconto = 0\n    if not video_url.lower().startswith("https://"):\n        return 400, {"ok": False, "erro": "video_url_https_obrigatoria"}\n    if not link.lower().startswith(("https://", "http://")):\n        return 400, {"ok": False, "erro": "link_oferta_obrigatorio"}\n    job_id = "ach" + str(int(time.time()))\n    caminho = "/tmp/luke_oferta_" + job_id + ".mp4"\n    try:\n        total = 0\n        with requests.get(video_url, stream=True, timeout=90,\n                          headers={"User-Agent": "Magnum-Sala/16.33"}) as r:\n            if r.status_code != 200:\n                return 502, {"ok": False, "erro": "download_http_" + str(r.status_code)}\n            with open(caminho, "wb") as f:\n                for chunk in r.iter_content(chunk_size=262144):\n                    if not chunk:\n                        continue\n                    total += len(chunk)\n                    if total > 49 * 1024 * 1024:\n                        f.close()\n                        _remover_arquivo_silencioso(caminho)\n                        return 413, {"ok": False, "erro": "video_maior_que_49mb"}\n                    f.write(chunk)\n        if total < 10000:\n            _remover_arquivo_silencioso(caminho)\n            return 400, {"ok": False, "erro": "video_muito_pequeno"}\n        with open(caminho, "rb") as f:\n            cab = f.read(16)\n        if len(cab) < 8 or cab[4:8] != b"ftyp":\n            _remover_arquivo_silencioso(caminho)\n            return 400, {"ok": False, "erro": "arquivo_nao_e_mp4"}\n    except Exception as exc:\n        _remover_arquivo_silencioso(caminho)\n        registrar_ultimo_erro("sala_video download: " + _mascarar_segredo(exc)[:90])\n        return 502, {"ok": False, "erro": "download_falhou"}\n    oferta = {"id": job_id, "titulo": titulo, "loja": loja, "preco": preco,\n              "preco_fmt": preco_fmt, "desconto_pct": desconto, "link": link,\n              "imagem": str(corpo.get("imagem") or "")}\n    desc = legenda or ("Achado selecionado na " + loja +\n                       ((" (" + str(desconto) + "% OFF)") if desconto >= 5 else "") +\n                       ". Confira disponibilidade e frete para o seu CEP. #publicidade")\n    jobs = _limpar_jobs_expirados(_ler_json(ARQ_ESTOICO_JOBS, {}))\n    jobs[job_id] = {"canal": "achados", "path": caminho, "preview_path": "",\n                    "titulo": titulo[:90], "descricao_ia": desc,\n                    "hashtags": ["publicidade", "achadosmagnum", "ofertas", "shorts"],\n                    "oferta": oferta, "aprovado": False, "ts": time.time(),\n                    "publicados": {}, "origem": "luke_sala"}\n    _salvar_json(ARQ_ESTOICO_JOBS, jobs)\n    _registrar_oferta_kit(oferta)\n    info = " · ".join([p for p in [preco_fmt, loja] if p])\n    cap = ("🎬 <b>Vídeo da oferta pronto — feito pelo Luke</b>\\n"\n           "📦 " + _esc(titulo[:90]) + "\\n"\n           + (("💰 <b>" + _esc(info) + "</b>\\n") if info else "")\n           + "Destino: <b>Stories</b> Instagram/TikTok/Facebook · YouTube <b>Achados Magnum</b> · sem LinkedIn.\\n"\n           "<i>Assista/baixe · Aprovou, vêm os kits 1-2-3 por rede. Não postei no canal.</i>")\n    bts = montar_botoes_achados_revisao(job_id)\n    res = enviar_video_telegram(str(ADMIN_CHAT_ID), caminho, caption=cap, reply_markup=bts)\n    if not res.get("ok"):\n        enviar_mensagem_privada(cap, reply_markup=bts, chat_id=str(ADMIN_CHAT_ID))\n    _enviar_cartao_kits_oferta_admin(oferta, origem="luke_sala")\n    with STATE_LOCK:\n        ESTADO["ultimo_short"] = agora_brt().strftime("%d/%m %H:%M") + " (luke_sala)"\n    return 200, {"ok": True, "job_id": job_id, "enviado_ceo": bool(res.get("ok")),\n                 "destino": "privado_ceo_kits_achados_sem_linkedin"}\n\n\n' + 'class MagnumHTTPHandler(BaseHTTPRequestHandler):',
+        '# ---- v16.33: sala Luke <-> Magnum (pesquisa / video pronto) ----\ndef _sala_autorizado(handler):\n    segredo = os.environ.get("SALA_SECRET", "")\n    return bool(segredo) and handler.headers.get("X-Sala-Secret", "") == segredo\n\n\ndef _sala_ler_json(handler):\n    try:\n        n = int(handler.headers.get("Content-Length") or "0")\n    except Exception:\n        n = 0\n    if n <= 0 or n > 65536:\n        return {}\n    try:\n        corpo = json.loads(handler.rfile.read(n).decode("utf-8") or "{}")\n        return corpo if isinstance(corpo, dict) else {}\n    except Exception:\n        return {}\n\n\ndef _sala_responder(handler, code, obj):\n    handler._enviar(code, "application/json; charset=utf-8",\n                    json.dumps(obj, ensure_ascii=False).encode("utf-8"))\n\n\ndef _sala_oferta_publica(reg):\n    if not isinstance(reg, dict) or not reg:\n        return None\n    return {\n        "id": str(reg.get("id") or ""),\n        "produto": str(reg.get("titulo") or reg.get("produto") or ""),\n        "titulo": str(reg.get("titulo") or reg.get("produto") or ""),\n        "preco": reg.get("preco"),\n        "preco_fmt": str(reg.get("preco_fmt") or ""),\n        "loja": str(reg.get("loja") or ""),\n        "desconto_pct": int(reg.get("desconto_pct", 0) or 0),\n        "link": str(reg.get("link") or reg.get("link_afiliado") or ""),\n        "imagem": str(reg.get("imagem") or reg.get("imagem_url") or ""),\n        "ts": int(reg.get("ts", 0) or 0),\n    }\n\n\ndef _sala_ultima_oferta(corpo):\n    # Luke consulta a ultima oferta pesquisada; {"cacar": true} caca uma nova.\n    if corpo.get("cacar"):\n        try:\n            nova = escolher_melhor_oferta_ciclo()\n        except Exception as exc:\n            registrar_ultimo_erro("sala_ultima_oferta caca: " + _mascarar_segredo(exc)[:90])\n            nova = None\n        if nova:\n            _registrar_oferta_kit(nova)\n            pub = _sala_oferta_publica(nova)\n            if not pub.get("preco_fmt") and nova.get("preco"):\n                try:\n                    pub["preco_fmt"] = formatar_brl(nova["preco"])\n                except Exception:\n                    pass\n            pub["ts"] = int(time.time())\n            return 200, {"ok": True, "origem": "caca_agora", "oferta": pub}\n        return 200, {"ok": False, "origem": "caca_agora", "oferta": None,\n                     "erro": "caca_vazia_sem_inventar"}\n    cache = _ler_json(ARQ_OFERTAS_KITS, {})\n    regs = [r for r in (cache.values() if isinstance(cache, dict) else [])\n            if isinstance(r, dict) and (r.get("titulo") or r.get("link"))]\n    if not regs:\n        return 200, {"ok": False, "oferta": None, "erro": "sem_oferta_registrada"}\n    regs.sort(key=lambda r: int(r.get("ts", 0) or 0))\n    return 200, {"ok": True, "origem": "ultima_pesquisada",\n                 "oferta": _sala_oferta_publica(regs[-1])}\n\n\ndef _sala_video_oferta(corpo):\n    # Luke entrega video pronto (URL publica temporaria); Magnum envia ao CEO\n    # no privado com botoes/kits Achados. NUNCA posta no canal.\n    video_url = str(corpo.get("video_url") or corpo.get("url") or "").strip()\n    titulo = str(corpo.get("produto") or corpo.get("titulo") or "Oferta Achados Magnum").strip()[:180]\n    link = str(corpo.get("link") or corpo.get("link_afiliado") or "").strip()\n    legenda = str(corpo.get("legenda") or "").strip()[:1500]\n    loja = str(corpo.get("loja") or "Loja oficial").strip()[:60]\n    preco = corpo.get("preco")\n    preco_fmt = str(corpo.get("preco_fmt") or "").strip()\n    if not preco_fmt and preco:\n        try:\n            preco_fmt = formatar_brl(preco)\n        except Exception:\n            preco_fmt = str(preco)\n    try:\n        desconto = int(corpo.get("desconto_pct", 0) or 0)\n    except Exception:\n        desconto = 0\n    if not video_url.lower().startswith("https://"):\n        return 400, {"ok": False, "erro": "video_url_https_obrigatoria"}\n    if not link.lower().startswith(("https://", "http://")):\n        return 400, {"ok": False, "erro": "link_oferta_obrigatorio"}\n    job_id = "ach" + str(int(time.time()))\n    caminho = "/tmp/luke_oferta_" + job_id + ".mp4"\n    try:\n        total = 0\n        with requests.get(video_url, stream=True, timeout=90,\n                          headers={"User-Agent": "Magnum-Sala/16.33"}) as r:\n            if r.status_code != 200:\n                return 502, {"ok": False, "erro": "download_http_" + str(r.status_code)}\n            with open(caminho, "wb") as f:\n                for chunk in r.iter_content(chunk_size=262144):\n                    if not chunk:\n                        continue\n                    total += len(chunk)\n                    if total > 49 * 1024 * 1024:\n                        f.close()\n                        _remover_arquivo_silêncioso(caminho)\n                        return 413, {"ok": False, "erro": "video_maior_que_49mb"}\n                    f.write(chunk)\n        if total < 10000:\n            _remover_arquivo_silêncioso(caminho)\n            return 400, {"ok": False, "erro": "video_muito_pequeno"}\n        with open(caminho, "rb") as f:\n            cab = f.read(16)\n        if len(cab) < 8 or cab[4:8] != b"ftyp":\n            _remover_arquivo_silêncioso(caminho)\n            return 400, {"ok": False, "erro": "arquivo_nao_e_mp4"}\n    except Exception as exc:\n        _remover_arquivo_silêncioso(caminho)\n        registrar_ultimo_erro("sala_video download: " + _mascarar_segredo(exc)[:90])\n        return 502, {"ok": False, "erro": "download_falhou"}\n    oferta = {"id": job_id, "titulo": titulo, "loja": loja, "preco": preco,\n              "preco_fmt": preco_fmt, "desconto_pct": desconto, "link": link,\n              "imagem": str(corpo.get("imagem") or "")}\n    desc = legenda or ("Achado selecionado na " + loja +\n                       ((" (" + str(desconto) + "% OFF)") if desconto >= 5 else "") +\n                       ". Confira disponibilidade e frete para o seu CEP. #publicidade")\n    jobs = _limpar_jobs_expirados(_ler_json(ARQ_ESTOICO_JOBS, {}))\n    jobs[job_id] = {"canal": "achados", "path": caminho, "preview_path": "",\n                    "titulo": titulo[:90], "descricao_ia": desc,\n                    "hashtags": ["publicidade", "achadosmagnum", "ofertas", "shorts"],\n                    "oferta": oferta, "aprovado": False, "ts": time.time(),\n                    "publicados": {}, "origem": "luke_sala"}\n    _salvar_json(ARQ_ESTOICO_JOBS, jobs)\n    _registrar_oferta_kit(oferta)\n    info = " · ".join([p for p in [preco_fmt, loja] if p])\n    cap = ("🎬 <b>Vídeo da oferta pronto — feito pelo Luke</b>\\n"\n           "📦 " + _esc(titulo[:90]) + "\\n"\n           + (("💰 <b>" + _esc(info) + "</b>\\n") if info else "")\n           + "Destino: <b>Stories</b> Instagram/TikTok/Facebook · YouTube <b>Achados Magnum</b> · sem LinkedIn.\\n"\n           "<i>Assista/baixe · Aprovou, vêm os kits 1-2-3 por rede. Não postei no canal.</i>")\n    bts = montar_botoes_achados_revisao(job_id)\n    res = enviar_video_telegram(str(ADMIN_CHAT_ID), caminho, caption=cap, reply_markup=bts)\n    if not res.get("ok"):\n        enviar_mensagem_privada(cap, reply_markup=bts, chat_id=str(ADMIN_CHAT_ID))\n    _enviar_cartao_kits_oferta_admin(oferta, origem="luke_sala")\n    with STATE_LOCK:\n        ESTADO["ultimo_short"] = agora_brt().strftime("%d/%m %H:%M") + " (luke_sala)"\n    return 200, {"ok": True, "job_id": job_id, "enviado_ceo": bool(res.get("ok")),\n                 "destino": "privado_ceo_kits_achados_sem_linkedin"}\n\n\n' + 'class MagnumHTTPHandler(BaseHTTPRequestHandler):',
         "sala_video_funcoes",
     )
     src = _sub_unico(
@@ -2016,6 +2016,133 @@ def _negar_convidado_midia():
     )
 
 
+    # ---- v16.37: frase 08h + 1 livro/dia 19h no canal Achados ----
+    # Horarios existentes intactos (ofertas 7/12/16/20, comunidade 7/16,
+    # enquete 12, diario/relatorio 20). Novos: 08h frase curta original
+    # ligada ao tema do dia; 19h livro de estoicismo na ordem de leitura,
+    # foto da capa + nome + por que ler + link afiliado real da Amazon.
+    # Sem link/capa real: nao inventa, avisa o CEO no privado.
+    _codigo37 = (
+        "\n# ---- v16.37 frase 8h + livro 19h ----\n"
+        "HORA_FRASE = 8\n"
+        "HORA_LIVRO = 19\n"
+        "_TEMAS_FRASE37 = [\n"
+        "    ('autocontrole', 'Quem manda na própria reação não entrega o dia na mão de ninguém.'),\n"
+        "    ('ansiedade', 'A mente sofre mais com o cenário que inventa do que com o fato que enfrenta.'),\n"
+        "    ('foco', 'Atenção dividida vira vida dividida: escolha uma coisa e termine.'),\n"
+        "    ('raiva', 'Responder no calor e deixar a raiva assinar por você.'),\n"
+        "    ('disciplina', 'Motivação começa; o que sustenta é o combinado que voce cumpre sem vontade.'),\n"
+        "    ('tempo', 'O dia não fica curto: ele fica cheio do que não importa.'),\n"
+        "    ('gratidão', 'Reclamar do que falta cega para o que já sustenta você.'),\n"
+        "    ('morte e presença', 'Lembrar que o tempo acaba devolve valor a quem está do seu lado agora.'),\n"
+        "    ('comparação', 'Medir sua vida pela vitrine dos outros é perder duas vezes.'),\n"
+        "    ('preguiça', 'Adiar o simples de hoje cobra juros amanhã.'),\n"
+        "    ('aceitação', 'Gastar forca no que não depende de você rouba força do que depende.'),\n"
+        "    ('caráter', 'Caráter é o que você faz quando ninguém vai aplaudir.'),\n"
+        "]\n"
+        "_LIVROS_GUIA37 = [\n"
+        "    {'titulo': 'Diário Estoico', 'autor': 'Ryan Holiday e Stephen Hanselman', 'busca': 'Diário Estoico Ryan Holiday livro', 'porque': 'Um texto curto por dia para começar a prática sem se perder: é a porta de entrada da serie.'},\n"
+        "    {'titulo': 'Meditações', 'autor': 'Marco Aurélio', 'busca': 'Meditações Marco Aurélio livro', 'porque': 'O diário de um imperador se cobrando em silêncio: autocontrole na fonte.'},\n"
+        "    {'titulo': 'Sobre a Brevidade da Vida', 'autor': 'Sêneca', 'busca': 'Sobre a Brevidade da Vida Sêneca livro', 'porque': 'Curto e direto sobre tempo: o livro para parar de adiar a própria vida.'},\n"
+        "    {'titulo': 'Manual de Epicteto (Enchiridion)', 'autor': 'Epicteto', 'busca': 'Manual Epicteto Enchiridion livro', 'porque': 'O mapa do que depende de você e do que não depende, em poucas páginas.'},\n"
+        "    {'titulo': 'Cartas a Lucilio', 'autor': 'Sêneca', 'busca': 'Cartas a Lucilio Sêneca livro', 'porque': 'Conselhos práticos de vida, carta a carta, sem teoria vazia.'},\n"
+        "    {'titulo': 'Discursos de Epicteto', 'autor': 'Epicteto', 'busca': 'Discursos Epicteto livro', 'porque': 'Aprofunda o Manual: liberdade interior treinada no dia a dia.'},\n"
+        "    {'titulo': 'O Obstáculo é o Caminho', 'autor': 'Ryan Holiday', 'busca': 'O Obstáculo é o Caminho Ryan Holiday livro', 'porque': 'Transforma problema em matéria-prima, com exemplos que grudam.'},\n"
+        "    {'titulo': 'Ego é Seu Inimigo', 'autor': 'Ryan Holiday', 'busca': 'Ego é Seu Inimigo Ryan Holiday livro', 'porque': 'Para quem quer crescer sem deixar o orgulho dirigir.'},\n"
+        "    {'titulo': 'A Quietude é a Chave', 'autor': 'Ryan Holiday', 'busca': 'A Quietude é a Chave Ryan Holiday livro', 'porque': 'Calma como estratégia, não como fuga.'},\n"
+        "    {'titulo': 'Como Ser um Estoico', 'autor': 'Massimo Pigliucci', 'busca': 'Como Ser um Estoico Pigliucci livro', 'porque': 'Estoicismo aplicado a vida moderna, com pé no chão.'},\n"
+        "    {'titulo': 'A Arte de Viver', 'autor': 'Epicteto', 'busca': 'A Arte de Viver Epicteto livro', 'porque': 'Seleção acessível dos ensinamentos de Epicteto para reler sempre.'},\n"
+        "    {'titulo': 'Sobre a Ira', 'autor': 'Sêneca', 'busca': 'Sobre a Ira Sêneca livro', 'porque': 'Para dominar a raiva antes que ela domine suas decisões.'},\n"
+        "]\n"
+        "def _norm37(txt):\n"
+        "    import unicodedata as _ud\n"
+        "    return ''.join(c for c in _ud.normalize('NFKD', str(txt or '').lower()) if not _ud.combining(c))\n"
+        "def publicar_frase_dia(forcar=False):\n"
+        "    slots = obter_slots_hoje()\n"
+        "    if slots.get('frase') and not forcar:\n"
+        "        return False\n"
+        "    tema, frase = _TEMAS_FRASE37[agora_brt().date().toordinal() % len(_TEMAS_FRASE37)]\n"
+        "    txt = ('🏛️ <b>Frase do dia — ' + _esc(tema) + '</b>\\n\\n'\n"
+        "           '“' + _esc(frase) + '”\\n\\n'\n"
+        "           '<i>Reflexão curta do Achados Magnum. A de amanhã continua. Livro do dia às 19h aqui no canal.</i>')\n"
+        "    res = telegram_api('sendMessage', {'chat_id': CANAL_ID, 'text': txt, 'parse_mode': 'HTML', 'disable_web_page_preview': True})\n"
+        "    if res.get('ok'):\n"
+        "        slots['frase'] = True\n"
+        "        salvar_slots_hoje(slots)\n"
+        "        return True\n"
+        "    registrar_ultimo_erro('Frase 8h: ' + str(res.get('description', 'erro')))\n"
+        "    return False\n"
+        "def publicar_livro_dia(forcar=False):\n"
+        "    slots = obter_slots_hoje()\n"
+        "    if slots.get('livro') and not forcar:\n"
+        "        return False\n"
+        "    from datetime import date as _date37\n"
+        "    idx = (agora_brt().date() - _date37(2026, 12, 29)).days % len(_LIVROS_GUIA37)\n"
+        "    livro = _LIVROS_GUIA37[idx]\n"
+        "    try:\n"
+        "        itens, _via = buscar_amazon(livro['busca'])\n"
+        "    except Exception as _exc37:\n"
+        "        itens = []\n"
+        "        registrar_ultimo_erro('Livro 19h busca: ' + _mascarar_segredo(_exc37)[:100])\n"
+        "    tokens = [t for t in _norm37(livro['titulo']).replace('(', ' ').replace(')', ' ').split() if len(t) > 3]\n"
+        "    escolhido = None\n"
+        "    for _it in itens or []:\n"
+        "        if not _it.get('imagem') or not _it.get('link'):\n"
+        "            continue\n"
+        "        _tit = _norm37(_it.get('titulo'))\n"
+        "        if sum(1 for t in tokens if t in _tit) >= min(2, len(tokens)):\n"
+        "            escolhido = _it\n"
+        "            break\n"
+        "    if not escolhido:\n"
+        "        slots['livro'] = True\n"
+        "        salvar_slots_hoje(slots)\n"
+        "        enviar_mensagem_privada('⚠️ <b>Livro do dia (19h) não postado</b>\\nNão achei link/capa real na Amazon para <b>' + _esc(livro['titulo']) + '</b> (' + _esc(livro['autor']) + '). Não inventei link nem capa. Amanhã tento o próximo da ordem de leitura.')\n"
+        "        return False\n"
+        "    preco_txt = formatar_brl(escolhido['preco']) if escolhido.get('preco') else ''\n"
+        "    txt = ('📚 <b>LIVRO DO DIA — ordem de leitura ' + str(idx + 1) + '/' + str(len(_LIVROS_GUIA37)) + '</b>\\n\\n'\n"
+        "           '🏛️ <b>' + _esc(escolhido.get('titulo') or livro['titulo']) + '</b>\\n'\n"
+        "           '✍️ ' + _esc(livro['autor']) + '\\n'\n"
+        "           + (('💰 <b>' + _esc(preco_txt) + '</b> na Amazon\\n') if preco_txt else '')\n"
+        "           + '\\n<b>Por que ler:</b> ' + _esc(livro['porque']) + '\\n\\n'\n"
+        "           '🔗 ' + _esc(escolhido['link']) + '\\n\\n'\n"
+        "           '<i>Um livro por dia, na ordem. Amanhã vem o próximo da sequência.</i>\\n'\n"
+        "           'ℹ️ <i>' + _esc(AVISO_CONAR) + '</i>')\n"
+        "    botoes = montar_botoes_oferta(escolhido['link'], txt, oferta=escolhido)\n"
+        "    res = enviar_telegram_oferta(CANAL_ID, txt, escolhido.get('imagem', ''), botoes)\n"
+        "    slots['livro'] = True\n"
+        "    salvar_slots_hoje(slots)\n"
+        "    if res.get('ok'):\n"
+        "        return True\n"
+        "    enviar_mensagem_privada('⚠️ <b>Livro do dia (19h) falhou no envio</b>\\n' + _esc(livro['titulo']) + ' — ' + _esc(str(res.get('description', 'erro'))[:120]))\n"
+        "    return False\n"
+        "\n"
+    )
+    src = _sub_unico(
+        src,
+        "def executar_ciclo():",
+        _codigo37 + "def executar_ciclo():",
+        "frase_livro37_funcs",
+    )
+    src = _sub_unico(
+        src,
+        '    if hora == HORA_ENQUETE and not slots.get("enquete"):\n'
+        '        publicar_enquete_dia()\n'
+        '        executou_algo = True\n',
+        '    if hora == HORA_ENQUETE and not slots.get("enquete"):\n'
+        '        publicar_enquete_dia()\n'
+        '        executou_algo = True\n'
+        '\n'
+        '    if hora == HORA_FRASE and not slots.get("frase"):\n'
+        '        publicar_frase_dia()\n'
+        '        executou_algo = True\n'
+        '\n'
+        '    if hora == HORA_LIVRO and not slots.get("livro"):\n'
+        '        publicar_livro_dia()\n'
+        '        executou_algo = True\n',
+        "frase_livro37_ciclo",
+    )
+
+
     return src
 
 
@@ -2026,9 +2153,9 @@ def _main():
         f.write(final_src)
     compile(final_src, OUT_V16_8, "exec")
     n_lin = final_src.count("\n") + 1
-    print(f"[v16.36 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
+    print(f"[v16.37 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
     if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
-        print("[v16.36 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
+        print("[v16.37 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
         return
     ns = {"__name__": "__main__", "__file__": OUT_V16_8}
     exec(compile(final_src, OUT_V16_8, "exec"), ns)
