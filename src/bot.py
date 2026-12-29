@@ -1,5 +1,5 @@
 # ==============================================================================
-# BOT MAGNUM — LAUNCHER 2026-12-29-v16.5 (encadeado na base imutavel 3c8c20d)
+# BOT MAGNUM — LAUNCHER 2026-12-29-v16.7 (encadeado na base imutavel 3c8c20d)
 # ==============================================================================
 # Diretrizes de trabalho (funil) aplicadas sem mexer no que ja funciona:
 #   1) Titulo/gancho nascem da DOR de quem busca (ansiedade, preguica, foco,
@@ -24,42 +24,42 @@ BASE_COMMIT = "3c8c20dde011985b75f66f1426ba88aba14225a2"
 BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE_COMMIT}/src/bot.py"
 BASE_V16_4_SHA256 = "12e67a3f4922c2abc024ebc6b5704419506fd52e0db281d3ba9f3be72020bbf1"
 BASE_FILE = "/tmp/_magnum_v16_4_launcher.py"
-OUT_V16_5 = "/tmp/bot_magnum_v16_5.py"
+OUT_V16_7 = "/tmp/bot_magnum_v16_7.py"
 
 
 def _sub_unico(src, antigo, novo, rotulo):
     qtd = src.count(antigo)
     if qtd != 1:
-        raise RuntimeError(f"[v16.5 patch] ancora '{rotulo}' encontrada {qtd}x (esperado 1)")
+        raise RuntimeError(f"[v16.7 patch] ancora '{rotulo}' encontrada {qtd}x (esperado 1)")
     return src.replace(antigo, novo, 1)
 
 
 def _baixar_e_gerar_v16_4():
-    req = urllib.request.Request(BASE_URL, headers={"User-Agent": "Magnum-v16.5-Loader"})
+    req = urllib.request.Request(BASE_URL, headers={"User-Agent": "Magnum-v16.7-Loader"})
     with urllib.request.urlopen(req, timeout=45) as resp:
         raw = resp.read()
     sha = hashlib.sha256(raw).hexdigest()
     if sha != BASE_V16_4_SHA256:
-        raise RuntimeError(f"[v16.5 boot] SHA-256 divergente da base {BASE_COMMIT[:7]}: {sha}")
+        raise RuntimeError(f"[v16.7 boot] SHA-256 divergente da base {BASE_COMMIT[:7]}: {sha}")
     with open(BASE_FILE, "wb") as f:
         f.write(raw)
     env = dict(os.environ)
     env["MAGNUM_ONLY_BUILD"] = "1"
     proc = subprocess.run([sys.executable, BASE_FILE], env=env, capture_output=True, text=True)
     if proc.returncode != 0:
-        raise RuntimeError(f"[v16.5 boot] falha ao expandir base v16.4:\n{proc.stdout}\n{proc.stderr}")
+        raise RuntimeError(f"[v16.7 boot] falha ao expandir base v16.4:\n{proc.stdout}\n{proc.stderr}")
     v16_4_path = "/tmp/bot_magnum_v16_4.py"
     if not os.path.exists(v16_4_path):
-        raise RuntimeError("[v16.5 boot] arquivo expandido /tmp/bot_magnum_v16_4.py nao encontrado.")
+        raise RuntimeError("[v16.7 boot] arquivo expandido /tmp/bot_magnum_v16_4.py nao encontrado.")
     with open(v16_4_path, "r", encoding="utf-8") as f:
         return f.read()
 
 
-def _aplicar_patches_v16_5(src):
+def _aplicar_patches_v16_7(src):
     src = _sub_unico(
         src,
         'VERSAO = "2026-12-27-v16.4"',
-        'VERSAO = "2026-12-29-v16.5"',
+        'VERSAO = "2026-12-29-v16.7"',
         "VERSAO",
     )
 
@@ -117,28 +117,111 @@ def _aplicar_patches_v16_5(src):
         "wa_estoico_telegram",
     )
 
+
+    # 6) Equipe: 3 compartimentos novos dentro do Magnum
+    src = _sub_unico(
+        src,
+        '"- memoria_ops: saude do bot, codigo, Render, GitHub, memoria, fatos, erros tecnicos e organizacao.\\n"',
+        '"- memoria_ops: saude do bot, codigo, Render, GitHub, memoria, fatos, erros tecnicos e organizacao.\\n"\n'
+        '        "- especialista_redes: TikTok/YouTube/Facebook/Instagram, formato, horario e gancho por rede.\\n"\n'
+        '        "- analista_numeros: detecta o que alcancou, o que o publico rejeitou e o que mudar/melhorar.\\n"\n'
+        '        "- comunidade_pessoas: comentarios, linguagem, empatia, vontade de compartilhar e voltar.\\n"',
+        "orquestrador_equipe",
+    )
+    src = _sub_unico(
+        src,
+        '    "revisor": (',
+        '    "especialista_redes": (\n'
+        '        "Voce e o Especialista de Redes do Dom Oliver. Cuida de TikTok (descobre gente nova), "\n'
+        '        "YouTube/Facebook (guardam a serie), Instagram (segura a comunidade) e Telegram/WhatsApp (vendem). "\n'
+        '        "Formato e horario por rede; gancho de DOR 0-3s; titulo pela dor/busca adaptado a cada rede; "\n'
+        '        "ganchos para visual (texto na tela), audio (primeira frase) e leitura (legenda). 100% organico, sem impulsionar. "\n'
+        '        "Responda em Portugues-BR direto e executavel."\n'
+        '    ),\n'
+        '    "analista_numeros": (\n'
+        '        "Voce e o Analista de Numeros e Correcao de Rota do Dom Oliver. Detecte qual video alcancou mais, "\n'
+        '        "onde as pessoas sairam, o que nao gostaram, e proponha o que mudar e melhorar no proximo. "\n'
+        '        "Diferencie fato medido de estimativa; nunca invente numero. Correcao de rota vira proposta para o CEO aprovar. "\n'
+        '        "Responda em Portugues-BR com no maximo 3 acoes concretas."\n'
+        '    ),\n'
+        '    "comunidade_pessoas": (\n'
+        '        "Voce e o responsavel por Comunidade e Pessoas do Dom Oliver. Cuida de comentarios, linguagem e empatia, "\n'
+        '        "criando necessidade de compartilhar e desejo de consumir mais (quero mais um pouquinho): final com ponta aberta, "\n'
+        '        "reflexao de amanha continua essa, nos canais Telegram e WhatsApp. Tom masculino, sobrio, firme e reflexivo. "\n'
+        '        "Responda em Portugues-BR direto."\n'
+        '    ),\n'
+        '    "revisor": (',
+        "prompts_equipe",
+    )
+    src = _sub_unico(
+        src,
+        '    "memoria_ops",\n)',
+        '    "memoria_ops",\n    "especialista_redes",\n    "analista_numeros",\n    "comunidade_pessoas",\n)',
+        "validos_equipe",
+    )
+
+
+    # 7) Sala dos quatro: Aurelio filosofo + porta protegida /sala
+    src = _sub_unico(
+        src,
+        '    "revisor": (',
+        '    "aurelio": (\n'
+        '        "Voce e Aurelio, filosofo e diretor de filosofia e conteudo do Dom Oliver. Base: Diario Estoico "\n'
+        '        "(Holiday/Hanselman), Marco Aurelio, Seneca e Epicteto. Roteiro do dia na ordem do livro, gancho de DOR 0-3s, "\n'
+        '        "reflexao original sem copiar o livro, chamado final obrigatorio pros canais Telegram e WhatsApp. "\n'
+        '        "Na sala dos quatro voce opina; quem decide e o CEO Dom Oliver. Responda em Portugues-BR sobrio e direto."\n'
+        '    ),\n'
+        '    "revisor": (',
+        "prompt_aurelio",
+    )
+    src = _sub_unico(
+        src,
+        '    def do_POST(self):\n        parsed = urllib.parse.urlparse(self.path)\n        if parsed.path.lower() != "/upload":',
+        '    def do_POST(self):\n'
+        '        parsed = urllib.parse.urlparse(self.path)\n'
+        '        if parsed.path.lower() == "/sala":\n'
+        '            segredo = os.environ.get("SALA_SECRET", "")\n'
+        '            if not segredo or self.headers.get("X-Sala-Secret", "") != segredo:\n'
+        '                self._enviar(403, "text/plain; charset=utf-8", b"Acesso negado")\n'
+        '                return\n'
+        '            try:\n'
+        '                n = int(self.headers.get("Content-Length") or "0")\n'
+        '                corpo = json.loads(self.rfile.read(n).decode("utf-8") or "{}")\n'
+        '            except Exception:\n'
+        '                corpo = {}\n'
+        '            pergunta = str(corpo.get("pergunta") or "")[:1500]\n'
+        '            vozes = {}\n'
+        '            for nome in ("aurelio", "diretor_estoico", "especialista_redes", "analista_numeros"):\n'
+        '                resp, _p, _m, _d = rotear_ia_texto(pergunta, system_txt=PROMPTS_MAGNUM[nome], max_tokens=420, temperature=0.45, timeout=35)\n'
+        '                vozes[nome] = resp or "(sem resposta)"\n'
+        '            self._enviar(200, "application/json; charset=utf-8", json.dumps({"vozes": vozes}, ensure_ascii=False).encode("utf-8"))\n'
+        '            return\n'
+        '        if parsed.path.lower() != "/upload":',
+        "sala_endpoint",
+    )
+
     src = _sub_unico(
         src,
         "| fila_pub=v16.4\",",
-        "| fila_pub=v16.4 | funil=v16.5\",",
-        "health_v16_5",
+        "| fila_pub=v16.4 | funil=v16.5 | equipe=v16.6 | sala=v16.7\",",
+        "health_v16_7",
     )
     return src
 
 
 def _main():
     base_src = _baixar_e_gerar_v16_4()
-    final_src = _aplicar_patches_v16_5(base_src)
-    with open(OUT_V16_5, "w", encoding="utf-8") as f:
+    final_src = _aplicar_patches_v16_7(base_src)
+    with open(OUT_V16_7, "w", encoding="utf-8") as f:
         f.write(final_src)
-    compile(final_src, OUT_V16_5, "exec")
+    compile(final_src, OUT_V16_7, "exec")
     n_lin = final_src.count("\n") + 1
-    print(f"[v16.5 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
+    print(f"[v16.7 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
     if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
-        print("[v16.5 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
+        print("[v16.7 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
         return
-    ns = {"__name__": "__main__", "__file__": OUT_V16_5}
-    exec(compile(final_src, OUT_V16_5, "exec"), ns)
+    ns = {"__name__": "__main__", "__file__": OUT_V16_7}
+    exec(compile(final_src, OUT_V16_7, "exec"), ns)
 
 
 if __name__ == "__main__":
