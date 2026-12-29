@@ -1,5 +1,5 @@
 # ==============================================================================
-# BOT MAGNUM — LAUNCHER 2026-12-29-v16.31 (oferta sem video) (encadeado na base imutavel 3c8c20d)
+# BOT MAGNUM — LAUNCHER 2026-12-29-v16.32 (voz da oferta) (encadeado na base imutavel 3c8c20d)
 # ==============================================================================
 # Diretrizes de trabalho (funil) aplicadas sem mexer no que ja funciona:
 #   1) Titulo/gancho nascem da DOR de quem busca (ansiedade, preguica, foco,
@@ -27,7 +27,7 @@ BASE_COMMIT = "3c8c20dde011985b75f66f1426ba88aba14225a2"
 BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE_COMMIT}/src/bot.py"
 BASE_V16_4_SHA256 = "12e67a3f4922c2abc024ebc6b5704419506fd52e0db281d3ba9f3be72020bbf1"
 BASE_FILE = "/tmp/_magnum_v16_4_launcher.py"
-OUT_V16_8 = "/tmp/bot_magnum_v16.31.py"
+OUT_V16_8 = "/tmp/bot_magnum_v16.32.py"
 
 
 def _sub_unico(src, antigo, novo, rotulo):
@@ -62,7 +62,7 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         'VERSAO = "2026-12-27-v16.4"',
-        'VERSAO = "2026-12-29-v16.31"',
+        'VERSAO = "2026-12-29-v16.32"',
         "VERSAO",
     )
 
@@ -1508,7 +1508,7 @@ def _negar_convidado_midia():
     src = _sub_unico(
         src,
         'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22"',
-        'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22 | voz_convidado=v16.23 | kits_destino=v16.24 | kits_fb=v16.25 | kits_fb_marcas=v16.26 | kits_ig_marcas=v16.27 | li_sem_propaganda=v16.28 | oferta_teste=v16.29 | simples=v16.30 | oferta_sem_video=v16.31"',
+        'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22 | voz_convidado=v16.23 | kits_destino=v16.24 | kits_fb=v16.25 | kits_fb_marcas=v16.26 | kits_ig_marcas=v16.27 | li_sem_propaganda=v16.28 | oferta_teste=v16.29 | simples=v16.30 | oferta_sem_video=v16.31 | tts_oferta=v16.32 | video_oferta=v16.32"',
         "health_v1623",
     )
 
@@ -1721,6 +1721,39 @@ def _negar_convidado_midia():
         "'• <code>/oferta</code> — caça oferta real + vídeo + kits\\n'",
         "oferta_sem_video_ajuda",
     )
+    # ---- v16.32: voz do video da oferta resiliente ----
+    # Falha real 29/12 15:17: Short Achados tts_erro edge-tts close 1006.
+    # Retry ate 4x espera crescente; ultimas com narracao curta. Antonio grave,
+    # sem fallback feminino. Se falhar, aviso curto ja existe no fluxo oferta.
+    src = _sub_unico(
+        src,
+        '    ok_tts, info_tts, marcas_tts = _gerar_tts_edge(roteiro["narracao"], caminho_mp3, return_marks=True)\n'
+        '    if not ok_tts:\n'
+        '        return None, f"tts_erro:{info_tts}"\n',
+        '    _narr = str(roteiro.get("narracao") or "")\n'
+        '    _curta = _narr[:280].rsplit(". ", 1)[0].strip()\n'
+        '    if len(_curta) < 60:\n'
+        '        _curta = _narr[:280].strip()\n'
+        '    ok_tts, info_tts, marcas_tts = False, "", {"wb": [], "sb": []}\n'
+        '    for _tent, _txt in enumerate([_narr, _narr, _curta, _curta]):\n'
+        '        if _tent:\n'
+        '            time.sleep(1.5 * _tent)\n'
+        '        ok_tts, info_tts, marcas_tts = _gerar_tts_edge(_txt, caminho_mp3, voz="pt-BR-AntonioNeural", return_marks=True, pitch="-5Hz", rate="-1%")\n'
+        '        if ok_tts:\n'
+        '            roteiro["narracao"] = _txt\n'
+        '            break\n'
+        '    if not ok_tts:\n'
+        '        return None, f"tts_erro:{info_tts}"\n',
+        "tts_oferta_retry",
+    )
+
+    # ---- v16.32b: foto/nome/preco falado no video da oferta ----
+    src = _sub_unico(src, 'def formatar_brl(valor):', '\ndef _extenso_ptbr(n):\n    n = int(n)\n    if n == 0:\n        return "zero"\n    u = ["", "um", "dois", "três", "quatro", "cinco", "seis", "sete", "oito", "nove", "dez", "onze", "doze", "treze", "quatorze", "quinze", "dezesseis", "dezessete", "dezoito", "dezenove"]\n    d = ["", "", "vinte", "trinta", "quarenta", "cinquenta", "sessenta", "setenta", "oitenta", "noventa"]\n    c = ["", "cento", "duzentos", "trezentos", "quatrocentos", "quinhentos", "seiscentos", "setecentos", "oitocentos", "novecentos"]\n    def ate999(x):\n        if x == 100:\n            return "cem"\n        partes = []\n        if x >= 100:\n            partes.append(c[x // 100]); x %= 100\n        if x >= 20:\n            partes.append(d[x // 10]); x %= 10\n            if x: partes.append(u[x])\n        elif x:\n            partes.append(u[x])\n        return " e ".join(partes)\n    partes = []\n    milhoes, resto = divmod(n, 1000000)\n    mil, resto = divmod(resto, 1000)\n    if milhoes:\n        partes.append((ate999(milhoes) + (" milhão" if milhoes == 1 else " milhões")))\n    if mil:\n        partes.append("mil" if mil == 1 else ate999(mil) + " mil")\n    if resto:\n        partes.append(ate999(resto))\n    return " e ".join(partes)\n\n\ndef _preco_falado(valor):\n    try:\n        v = float(valor or 0)\n    except Exception:\n        return str(valor)\n    reais = int(v)\n    cent = int(round((v - reais) * 100))\n    if cent == 100:\n        reais += 1; cent = 0\n    txt = _extenso_ptbr(reais) + (" real" if reais == 1 else " reais")\n    if cent:\n        txt += " e " + _extenso_ptbr(cent) + (" centavo" if cent == 1 else " centavos")\n    return txt\n\n\ndef formatar_brl(valor):', 'preco_falado_helpers')
+    src = _sub_unico(src, '    if "publicidade" not in s.lower():', '    def _rs_falado(m):\n        try:\n            return _preco_falado(float(m.group(1).replace(".", "").replace(",", ".")))\n        except Exception:\n            return m.group(0)\n    s = re.sub(r"R\\$\\s*(\\d{1,3}(?:\\.\\d{3})*,\\d{2}|\\d+,\\d{2}|\\d+)", _rs_falado, s)\n    if "publicidade" not in s.lower():', 'preco_falado_sanitiza')
+    src = _sub_unico(src, '    nome_curto = re.sub(r"\\s+", " ", str(oferta["titulo"])).strip()[:58]', '    nome_curto = re.sub(r"\\s+", " ", str(oferta["titulo"])).strip()\n    if len(nome_curto) > 58:\n        nome_curto = nome_curto[:58].rsplit(" ", 1)[0].rstrip(" ,;:-/")', 'nome_sem_corte')
+    src = _sub_unico(src, 'def _baixar_imagem_pillow(url, max_side=680):\n    if not url:\n        return None\n    try:\n        r = requests.get(url, headers=_headers_desktop(), timeout=15)\n        if r.status_code == 200 and len(r.content) > 1000:\n            im = Image.open(io.BytesIO(r.content)).convert("RGB")\n            im = ImageOps.contain(im, (max_side, max_side))\n            return im\n    except Exception:\n        pass\n    return None', 'def _baixar_imagem_pillow(url, max_side=680):\n    u = _extrair_imagem_valida(url)\n    if not u:\n        return None\n    for _tent in range(3):\n        try:\n            if _tent:\n                time.sleep(1.2 * _tent)\n            r = requests.get(u, headers=_headers_desktop(), timeout=20)\n            if r.status_code == 200 and len(r.content) > 1000:\n                im = Image.open(io.BytesIO(r.content)).convert("RGB")\n                if im.width >= 80 and im.height >= 80:\n                    return ImageOps.contain(im, (max_side, max_side))\n        except Exception:\n            pass\n    return None', 'foto_produto_retry')
+    src = _sub_unico(src, '    img_prod = _baixar_imagem_pillow(oferta.get("imagem", ""), max_side=600)', '    img_prod = None\n    for _chave_img in ("imagem", "imagem_url", "foto", "thumbnail", "thumb", "image"):\n        if oferta.get(_chave_img):\n            img_prod = _baixar_imagem_pillow(oferta.get(_chave_img), max_side=600)\n            if img_prod is not None:\n                break', 'foto_produto_chaves')
+    src = _sub_unico(src, '    tit_linhas = _quebrar_linhas(draw_f, oferta["titulo"], f_tit, w_s - 20)[:2]\n    y_t = 266\n    for ln in tit_linhas:\n        draw_f.text((cx_s, y_t), ln, fill=(248, 250, 252), font=f_tit, anchor="mm")\n        y_t += 30', '    tit_linhas = _quebrar_linhas(draw_f, oferta["titulo"], f_tit, w_s - 20)\n    f_tit_uso, passo_t, y_t = f_tit, 30, 266\n    if len(tit_linhas) > 2:\n        f_tit_uso = _carregar_fonte(23)\n        tit_linhas = _quebrar_linhas(draw_f, oferta["titulo"], f_tit_uso, w_s - 20)\n        passo_t, y_t = 25, 256\n        if len(tit_linhas) > 3:\n            tit_linhas = tit_linhas[:3]\n            tit_linhas[2] = tit_linhas[2].rstrip(" ,;:-/") + "…"\n    for ln in tit_linhas:\n        draw_f.text((cx_s, y_t), ln, fill=(248, 250, 252), font=f_tit_uso, anchor="mm")\n        y_t += passo_t', 'titulo_sem_corte')
     return src
 
 
@@ -1731,9 +1764,9 @@ def _main():
         f.write(final_src)
     compile(final_src, OUT_V16_8, "exec")
     n_lin = final_src.count("\n") + 1
-    print(f"[v16.31 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
+    print(f"[v16.32 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
     if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
-        print("[v16.31 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
+        print("[v16.32 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
         return
     ns = {"__name__": "__main__", "__file__": OUT_V16_8}
     exec(compile(final_src, OUT_V16_8, "exec"), ns)
