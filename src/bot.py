@@ -1,5 +1,5 @@
 # ==============================================================================
-# BOT MAGNUM — LAUNCHER 2026-12-30-v16.41 (Heitor programador: especialista em programacao/engenharia/graficos-edicao, revisor de script antes do GitHub, voz propria na sala; v16.40 intacta) (encadeado na base imutavel 3c8c20d)
+# BOT MAGNUM — LAUNCHER 2026-12-30-v16.42 (tratamento padrao estoico cinematografico quente tipo Blade Runner 2049, preset aprovado pelo Heitor, autorizado pelo CEO 2026-12-30 12:07 BRT; v16.41 intacta) (encadeado na base imutavel 3c8c20d)
 # ==============================================================================
 # Diretrizes de trabalho (funil) aplicadas sem mexer no que ja funciona:
 #   1) Titulo/gancho nascem da DOR de quem busca (ansiedade, preguiça, foco,
@@ -27,7 +27,7 @@ BASE_COMMIT = "3c8c20dde011985b75f66f1426ba88aba14225a2"
 BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE_COMMIT}/src/bot.py"
 BASE_V16_4_SHA256 = "12e67a3f4922c2abc024ebc6b5704419506fd52e0db281d3ba9f3be72020bbf1"
 BASE_FILE = "/tmp/_magnum_v16_4_launcher.py"
-OUT_V16_8 = "/tmp/bot_magnum_v16.41.py"
+OUT_V16_8 = "/tmp/bot_magnum_v16.42.py"
 
 
 def _sub_unico(src, antigo, novo, rotulo):
@@ -62,7 +62,7 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         'VERSAO = "2026-12-27-v16.4"',
-        'VERSAO = "2026-12-30-v16.41"',
+        'VERSAO = "2026-12-30-v16.42"',
         "VERSAO",
     )
 
@@ -2428,6 +2428,73 @@ def _negar_convidado_midia():
         "health_heitor",
     )
 
+    # ---- v16.42: tratamento padrao Blade Runner 2049 (CEO 2026-12-30) ----
+    # So o grade padrao do video estoico muda; base Magnum intacta: 720x1280
+    # 24fps, corte de silencio, zoom lento, vinheta, legenda sincronizada
+    # caixa preta/dourada zona segura, logo 74px topo esquerdo, punch-in 112%,
+    # audio tratado ~-14 LUFS sem cortar palavra, faststart, AAC 128k mono.
+    src = _sub_unico(
+        src,
+        'ESTOICO_STYLE = _limpar_aspas(os.environ.get("ESTOICO_STYLE", "ouro_solar")).lower() or "ouro_solar"\n'
+        'if ESTOICO_STYLE not in ("ouro_solar", "marfim_limpo", "bronze_noite"):\n'
+        '    ESTOICO_STYLE = "ouro_solar"',
+        'ESTOICO_STYLE = _limpar_aspas(os.environ.get("ESTOICO_STYLE", "blade_runner")).lower() or "blade_runner"\n'
+        'if ESTOICO_STYLE not in ("blade_runner", "ouro_solar", "marfim_limpo", "bronze_noite"):\n'
+        '    ESTOICO_STYLE = "blade_runner"',
+        "blade_runner_padrao",
+    )
+    src = _sub_unico(
+        src,
+        '    "ouro_solar": {',
+        '    "blade_runner": {\n'
+        '        "eq": "eq=contrast=1.18:saturation=0.88:brightness=-0.01:gamma=0.98",\n'
+        '        "lut": (\n'
+        '            "curves=all=\'0/0 0.25/0.20 0.5/0.50 0.75/0.78 1/0.96\',"\n'
+        '            "colorbalance=rs=-0.04:gs=0.02:bs=0.06:rm=0.03:gm=0.01:bm=-0.03:rh=0.05:gh=0.02:bh=-0.04,"\n'
+        '            "noise=alls=6:allf=t+u"\n'
+        '        ),\n'
+        '        "accent": (212, 175, 55, 255),\n'
+        '        "accent_hex": "#D4AF37",\n'
+        '        "hl": (255, 214, 102, 255),\n'
+        '        "brand_txt": (248, 232, 192, 240),\n'
+        '        "vig_max": 122,\n'
+        '        "vig_start": 0.48,\n'
+        '    },\n'
+        '    "ouro_solar": {',
+        "preset_blade_runner",
+    )
+    src = _sub_unico(
+        src,
+        'return ESTOICO_PRESETS.get(ESTOICO_STYLE, ESTOICO_PRESETS["ouro_solar"])',
+        'return ESTOICO_PRESETS.get(ESTOICO_STYLE, ESTOICO_PRESETS["blade_runner"])',
+        "preset_fallback_blade",
+    )
+    src = _sub_unico(
+        src,
+        '<code>ESTOICO_STYLE</code> = <code>ouro_solar</code> | <code>marfim_limpo</code> | <code>bronze_noite</code>',
+        '<code>ESTOICO_STYLE</code> = <code>blade_runner</code> | <code>ouro_solar</code> | <code>marfim_limpo</code> | <code>bronze_noite</code>',
+        "ajuda_estilo_blade",
+    )
+    # Render estoico crf18 (segmentos + queima de legenda; faststart ja existe no lote final)
+    src = _sub_unico(
+        src,
+        '"superfast",\n                    "-crf",\n                    "24",\n                    "-r",',
+        '"superfast",\n                    "-crf",\n                    "18",\n                    "-r",',
+        "crf18_segmentos",
+    )
+    src = _sub_unico(
+        src,
+        '"superfast",\n                    "-crf",\n                    "24",\n                    "-threads",',
+        '"superfast",\n                    "-crf",\n                    "18",\n                    "-threads",',
+        "crf18_legenda",
+    )
+    src = _sub_unico(
+        src,
+        'sala_tudo=v16.40 | heitor=v16.41"',
+        'sala_tudo=v16.40 | heitor=v16.41 | blade_runner=v16.42"',
+        "health_blade_runner",
+    )
+
     return src
 
 
@@ -2438,9 +2505,9 @@ def _main():
         f.write(final_src)
     compile(final_src, OUT_V16_8, "exec")
     n_lin = final_src.count("\n") + 1
-    print(f"[v16.41 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
+    print(f"[v16.42 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
     if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
-        print("[v16.41 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
+        print("[v16.42 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
         return
     ns = {"__name__": "__main__", "__file__": OUT_V16_8}
     exec(compile(final_src, OUT_V16_8, "exec"), ns)
