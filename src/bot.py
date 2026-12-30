@@ -1,5 +1,5 @@
 # ==============================================================================
-# BOT MAGNUM — LAUNCHER 2026-12-30-v16.42 (tratamento padrao estoico cinematografico quente tipo Blade Runner 2049, preset aprovado pelo Heitor, autorizado pelo CEO 2026-12-30 12:07 BRT; v16.41 intacta) (encadeado na base imutavel 3c8c20d)
+# BOT MAGNUM — LAUNCHER 2026-12-30-v16.43 (enquete diaria 12h pausada, CEO 2026-12-30: sem gente suficiente p/ responder; flag ENQUETE_DIARIA_ATIVA religavel; oferta 12h e resto intactos; v16.42 intacta) (encadeado na base imutavel 3c8c20d)
 # ==============================================================================
 # Diretrizes de trabalho (funil) aplicadas sem mexer no que ja funciona:
 #   1) Titulo/gancho nascem da DOR de quem busca (ansiedade, preguiça, foco,
@@ -27,7 +27,7 @@ BASE_COMMIT = "3c8c20dde011985b75f66f1426ba88aba14225a2"
 BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE_COMMIT}/src/bot.py"
 BASE_V16_4_SHA256 = "12e67a3f4922c2abc024ebc6b5704419506fd52e0db281d3ba9f3be72020bbf1"
 BASE_FILE = "/tmp/_magnum_v16_4_launcher.py"
-OUT_V16_8 = "/tmp/bot_magnum_v16.42.py"
+OUT_V16_8 = "/tmp/bot_magnum_v16.43.py"
 
 
 def _sub_unico(src, antigo, novo, rotulo):
@@ -2495,6 +2495,44 @@ def _negar_convidado_midia():
         "health_blade_runner",
     )
 
+    # ---- v16.43: pausa enquete diaria 12h (CEO 2026-12-30) ----
+    # Enquetes sem resposta por falta de gente; todas as ideias cabem, nao agora.
+    # So a automatica das 12h pausa (some tambem a duplicidade pos-restart,
+    # quando o slot em /tmp zera e ela rodava de novo). Oferta 12h, frase 8h,
+    # livro 19h, comunidade e diario intactos. Comando manual /enquete segue.
+    # Religar: ENQUETE_DIARIA_ATIVA=1 no ambiente (sem mexer no codigo).
+    src = _sub_unico(
+        src,
+        'VERSAO = "2026-12-30-v16.42"',
+        'VERSAO = "2026-12-30-v16.43"',
+        "versao_v16_43",
+    )
+    src = _sub_unico(
+        src,
+        'HORA_ENQUETE = 12\n',
+        'HORA_ENQUETE = 12\n'
+        '# v16.43 (CEO 2026-12-30): enquete diaria 12h PAUSADA (sem gente p/ responder).\n'
+        '# Religar: ENQUETE_DIARIA_ATIVA=1 no ambiente.\n'
+        'ENQUETE_DIARIA_ATIVA = os.environ.get("ENQUETE_DIARIA_ATIVA", "0") == "1"\n',
+        "enquete_flag",
+    )
+    src = _sub_unico(
+        src,
+        '    if hora == HORA_ENQUETE and not slots.get("enquete"):\n'
+        '        publicar_enquete_dia()\n'
+        '        executou_algo = True\n',
+        '    if ENQUETE_DIARIA_ATIVA and hora == HORA_ENQUETE and not slots.get("enquete"):\n'
+        '        publicar_enquete_dia()\n'
+        '        executou_algo = True\n',
+        "enquete_ciclo_pausada",
+    )
+    src = _sub_unico(
+        src,
+        'sala_tudo=v16.40 | heitor=v16.41 | blade_runner=v16.42"',
+        'sala_tudo=v16.40 | heitor=v16.41 | blade_runner=v16.42 | enquete_pausada=v16.43"',
+        "health_enquete_pausada",
+    )
+
     return src
 
 
@@ -2505,9 +2543,9 @@ def _main():
         f.write(final_src)
     compile(final_src, OUT_V16_8, "exec")
     n_lin = final_src.count("\n") + 1
-    print(f"[v16.42 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
+    print(f"[v16.43 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
     if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
-        print("[v16.42 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
+        print("[v16.43 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
         return
     ns = {"__name__": "__main__", "__file__": OUT_V16_8}
     exec(compile(final_src, OUT_V16_8, "exec"), ns)
