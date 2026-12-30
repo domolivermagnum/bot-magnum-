@@ -1,5 +1,5 @@
 # ==============================================================================
-# BOT MAGNUM — LAUNCHER 2026-12-30-v16.39 (Aurelio verdadeiro na sala: filosofo/sociologo/psicologo/inteligencia emocional, sem texto de livros) (encadeado na base imutavel 3c8c20d)
+# BOT MAGNUM — LAUNCHER 2026-12-30-v16.40 (sala registra TUDO antes de enviar: canal + privado CEO mensagem/foto/video/audio/documento/enquete; Aurelio v16.39 intacto) (encadeado na base imutavel 3c8c20d)
 # ==============================================================================
 # Diretrizes de trabalho (funil) aplicadas sem mexer no que ja funciona:
 #   1) Titulo/gancho nascem da DOR de quem busca (ansiedade, preguiça, foco,
@@ -27,7 +27,7 @@ BASE_COMMIT = "3c8c20dde011985b75f66f1426ba88aba14225a2"
 BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE_COMMIT}/src/bot.py"
 BASE_V16_4_SHA256 = "12e67a3f4922c2abc024ebc6b5704419506fd52e0db281d3ba9f3be72020bbf1"
 BASE_FILE = "/tmp/_magnum_v16_4_launcher.py"
-OUT_V16_8 = "/tmp/bot_magnum_v16.39.py"
+OUT_V16_8 = "/tmp/bot_magnum_v16.40.py"
 
 
 def _sub_unico(src, antigo, novo, rotulo):
@@ -62,7 +62,7 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         'VERSAO = "2026-12-27-v16.4"',
-        'VERSAO = "2026-12-30-v16.39"',
+        'VERSAO = "2026-12-30-v16.40"',
         "VERSAO",
     )
 
@@ -1516,7 +1516,7 @@ def _negar_convidado_midia():
     src = _sub_unico(
         src,
         'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22"',
-        'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22 | voz_convidado=v16.23 | kits_destino=v16.24 | kits_fb=v16.25 | kits_fb_marcas=v16.26 | kits_ig_marcas=v16.27 | li_sem_propaganda=v16.28 | oferta_teste=v16.29 | simples=v16.30 | oferta_sem_video=v16.31 | tts_oferta=v16.32 | video_oferta=v16.32 | sala_video=v16.33 | imagem_lojas=v16.34 | kits_copiar=v16.35 | sala_linkedin=v16.36 | frase_livro=v16.37 | sala_publica=v16.38 | aurelio=v16.39"',
+        'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22 | voz_convidado=v16.23 | kits_destino=v16.24 | kits_fb=v16.25 | kits_fb_marcas=v16.26 | kits_ig_marcas=v16.27 | li_sem_propaganda=v16.28 | oferta_teste=v16.29 | simples=v16.30 | oferta_sem_video=v16.31 | tts_oferta=v16.32 | video_oferta=v16.32 | sala_video=v16.33 | imagem_lojas=v16.34 | kits_copiar=v16.35 | sala_linkedin=v16.36 | frase_livro=v16.37 | sala_publica=v16.38 | aurelio=v16.39 | sala_tudo=v16.40"',
         "health_v1623",
     )
 
@@ -2164,28 +2164,42 @@ def _negar_convidado_midia():
         "ARQ_PUBLICACOES_SALA = '/tmp/magnum_publicacoes_sala.json'\n"
         "ARQ_LOTES_SALA = '/tmp/magnum_lotes_sala.json'\n"
         "def _registrar_publicacao_sala(metodo, payload):\n"
+        "    # v16.40 (CEO 2026-12-30): TUDO passa pela sala antes de enviar:\n"
+        "    # canal Achados + privado do CEO (principal e 2o aparelho pareado).\n"
+        "    # Registro nunca bloqueia o envio; falha so vira ultimo_erro.\n"
         "    try:\n"
-        "        if metodo not in ('sendMessage', 'sendPhoto', 'sendPoll', 'sendVideo'):\n"
+        "        _tipos40 = {'sendMessage': 'mensagem', 'sendPhoto': 'foto', 'sendVideo': 'video', 'sendAudio': 'audio', 'sendVoice': 'audio', 'sendDocument': 'documento', 'sendPoll': 'enquete', 'sendAnimation': 'video', 'sendVideoNote': 'video'}\n"
+        "        if metodo not in _tipos40 or not isinstance(payload, dict):\n"
         "            return\n"
-        "        if not isinstance(payload, dict) or str(payload.get('chat_id') or '') != str(CANAL_ID):\n"
+        "        _dest40 = str(payload.get('chat_id') or '')\n"
+        "        if _dest40 == str(CANAL_ID):\n"
+        "            destino = 'canal_achados'\n"
+        "        elif _eh_admin(_dest40):\n"
+        "            destino = 'privado_ceo'\n"
+        "        else:\n"
         "            return\n"
-        "        texto = str(payload.get('text') or payload.get('caption') or payload.get('question') or '')\n"
+        "        texto = str(payload.get('text') or payload.get('caption') or payload.get('question') or payload.get('title') or payload.get('arquivo') or '')\n"
         "        limpo = re.sub(r'<[^>]+>', ' ', texto)\n"
         "        limpo = re.sub(r'\\s+', ' ', limpo).strip()\n"
         "        links = re.findall(r'https?://\\S+', limpo)\n"
         "        precos = re.findall(r'R\\$\\s*[\\d.,]+', limpo)\n"
         "        baixo = limpo.lower()\n"
-        "        tipo = ('enquete' if metodo == 'sendPoll' else\n"
+        "        categoria = ('enquete' if metodo == 'sendPoll' else\n"
         "                'livro' if 'livro do dia' in baixo else\n"
         "                'frase' if 'frase do dia' in baixo else\n"
         "                'oferta' if (precos or 'publicidade' in baixo) else 'comunidade')\n"
+        "        tipo = categoria if destino == 'canal_achados' else _tipos40[metodo]\n"
+        "        limpo = _mascarar_segredo(limpo)\n"
         "        regs = _ler_json(ARQ_PUBLICACOES_SALA, [])\n"
         "        if not isinstance(regs, list):\n"
         "            regs = []\n"
-        "        regs.append({'tipo': tipo, 'metodo': metodo, 'resumo': limpo[:300],\n"
+        "        _agora40 = int(time.time())\n"
+        "        if regs and isinstance(regs[-1], dict) and regs[-1].get('destino') == destino and regs[-1].get('metodo') == metodo and regs[-1].get('resumo') == limpo[:300] and _agora40 - int(regs[-1].get('ts') or 0) < 5:\n"
+        "            return\n"
+        "        regs.append({'destino': destino, 'tipo': tipo, 'categoria': categoria, 'metodo': metodo, 'resumo': limpo[:300],\n"
         "                     'link': links[0] if links else '', 'preco': precos[0] if precos else '',\n"
-        "                     'horario_brt': agora_brt().strftime('%d/%m/%Y %H:%M:%S BRT'), 'ts': int(time.time())})\n"
-        "        _salvar_json(ARQ_PUBLICACOES_SALA, regs[-100:])\n"
+        "                     'horario_brt': agora_brt().strftime('%d/%m/%Y %H:%M:%S BRT'), 'ts': _agora40})\n"
+        "        _salvar_json(ARQ_PUBLICACOES_SALA, regs[-200:])\n"
         "    except Exception as _exc38:\n"
         "        try:\n"
         "            registrar_ultimo_erro('sala_publicacao registro: ' + _mascarar_segredo(_exc38)[:90])\n"
@@ -2196,7 +2210,7 @@ def _negar_convidado_midia():
         "    if not isinstance(regs, list):\n"
         "        regs = []\n"
         "    try:\n"
-        "        limite = max(1, min(100, int(corpo.get('limite') or 20)))\n"
+        "        limite = max(1, min(200, int(corpo.get('limite') or 20)))\n"
         "    except Exception:\n"
         "        limite = 20\n"
         "    return 200, {'ok': True, 'total': len(regs), 'publicacoes': regs[-limite:]}\n"
@@ -2293,6 +2307,46 @@ def _negar_convidado_midia():
     )
 
 
+    # ---- v16.40: sala registra tambem envios diretos (multipart) ----
+    # Video/documento/voz nao passam por telegram_api (requests.post direto);
+    # registrar antes do primeiro post, sem bloquear se o registro falhar
+    # (a propria funcao ja captura excecao). CEO 2026-12-30.
+    src = _sub_unico(
+        src,
+        '    if reply_markup:\n'
+        '        data["reply_markup"] = json.dumps(reply_markup, ensure_ascii=False)\n'
+        '    try:\n'
+        '        with open(caminho_txt, "rb") as f:\n',
+        '    if reply_markup:\n'
+        '        data["reply_markup"] = json.dumps(reply_markup, ensure_ascii=False)\n'
+        '    _registrar_publicacao_sala("sendDocument", {"chat_id": _chat_atual(), "caption": caption or "", "arquivo": os.path.basename(caminho_txt)})\n'
+        '    try:\n'
+        '        with open(caminho_txt, "rb") as f:\n',
+        "sala40_documento",
+    )
+    src = _sub_unico(
+        src,
+        '    if reply_markup:\n'
+        '        data["reply_markup"] = json.dumps(reply_markup, ensure_ascii=False)\n'
+        '    try:\n'
+        '        with open(caminho_mp4, "rb") as f:\n',
+        '    if reply_markup:\n'
+        '        data["reply_markup"] = json.dumps(reply_markup, ensure_ascii=False)\n'
+        '    _registrar_publicacao_sala("sendVideo", {"chat_id": str(chat_id), "caption": caption or "", "arquivo": os.path.basename(caminho_mp4)})\n'
+        '    try:\n'
+        '        with open(caminho_mp4, "rb") as f:\n',
+        "sala40_video",
+    )
+    src = _sub_unico(
+        src,
+        "            url = 'https://api.telegram.org/bot' + TELEGRAM_TOKEN + '/' + metodo\n"
+        "            with open(caminho, 'rb') as f:\n",
+        "            url = 'https://api.telegram.org/bot' + TELEGRAM_TOKEN + '/' + metodo\n"
+        "            _registrar_publicacao_sala(metodo, {'chat_id': _chat_atual(), 'text': fala, 'arquivo': os.path.basename(caminho)})\n"
+        "            with open(caminho, 'rb') as f:\n",
+        "sala40_voz",
+    )
+
     return src
 
 
@@ -2303,9 +2357,9 @@ def _main():
         f.write(final_src)
     compile(final_src, OUT_V16_8, "exec")
     n_lin = final_src.count("\n") + 1
-    print(f"[v16.39 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
+    print(f"[v16.40 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
     if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
-        print("[v16.39 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
+        print("[v16.40 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
         return
     ns = {"__name__": "__main__", "__file__": OUT_V16_8}
     exec(compile(final_src, OUT_V16_8, "exec"), ns)
