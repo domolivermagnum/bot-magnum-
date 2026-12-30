@@ -1,5 +1,5 @@
 # ==============================================================================
-# BOT MAGNUM — LAUNCHER 2026-12-30-v16.44 (kit de 1 botao por rede principal, CEO 2026-12-30; texto completo copiavel + botao copia essencial <=250; v16.43 intacta) (encadeado na base imutavel 3c8c20d)
+# BOT MAGNUM — LAUNCHER 2026-12-30-v16.45 (regras por rede nos kits, CEO 2026-12-30; v16.44 intacta) (encadeado na base imutavel 3c8c20d)
 # ==============================================================================
 # Diretrizes de trabalho (funil) aplicadas sem mexer no que ja funciona:
 #   1) Titulo/gancho nascem da DOR de quem busca (ansiedade, preguiça, foco,
@@ -27,7 +27,7 @@ BASE_COMMIT = "3c8c20dde011985b75f66f1426ba88aba14225a2"
 BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE_COMMIT}/src/bot.py"
 BASE_V16_4_SHA256 = "12e67a3f4922c2abc024ebc6b5704419506fd52e0db281d3ba9f3be72020bbf1"
 BASE_FILE = "/tmp/_magnum_v16_4_launcher.py"
-OUT_V16_8 = "/tmp/bot_magnum_v16.44.py"
+OUT_V16_8 = "/tmp/bot_magnum_v16.45.py"
 
 
 def _sub_unico(src, antigo, novo, rotulo):
@@ -2544,6 +2544,95 @@ def _negar_convidado_midia():
         "health_kit1botao",
     )
 
+
+    # ---- v16.45: regras por rede nos kits (CEO 2026-12-30) ----
+    # YouTube titulo+hashtags, link no 1o comentario fixado, sem descricao;
+    # Instagram legenda sem link (link na bio, Stories/bio clicavel), sem
+    # comentario; TikTok titulo+descricao juntos, sem link clicavel (clique
+    # produto anexado/vitrine); Facebook aberto, link clicavel, sem
+    # comentario; WhatsApp canal/Status link direto; LinkedIn so estoico,
+    # links no 1o comentario. Propaganda: "link na bio ou fixado no
+    # primeiro comentario". Canal publico Telegram sem botao de kit (kit
+    # so no privado do CEO) - ja era assim, nada muda la.
+    src = _sub_unico(src, 'VERSAO = "2026-12-30-v16.44"', 'VERSAO = "2026-12-30-v16.45"', "versao_v16_45")
+    src = _sub_unico(
+        src,
+        'return "Destino: canal Achados Magnum no WhatsApp."',
+        'return "Destino: canal Achados Magnum no WhatsApp e Status (link direto, clicavel)."',
+        "destino_wa_status",
+    )
+    _regras45 = (
+        "\n# v16.45 (CEO 2026-12-30): regras por rede fechadas. Sobrescreve as\n"
+        "# funcoes do kit 1 botao da v16.44 sem mexer no resto.\n"
+        "def _kit_sem_link_solto(s):\n"
+        "    s = re.sub(r'https?://\\S+|\\bt\\.me/\\S+|\\bwww\\.\\S+', '', s or '', flags=re.IGNORECASE)\n"
+        "    s = re.sub(r'[ \\t]{2,}', ' ', s)\n"
+        "    return re.sub(r'\\n{3,}', '\\n\\n', s).strip()\n\n\n"
+        "def _kit_texto_completo_1botao(rede, canal, kit, titulo_leg, marcacoes, comentario):\n"
+        "    texto = _limpar_contas_isoladas_texto(kit.get('texto') or titulo_leg or '')\n"
+        "    titulo = _limpar_contas_isoladas_texto(kit.get('titulo') or '')\n"
+        "    link = str(kit.get('link_afiliado') or '').strip()\n"
+        "    frase = 'Link na bio ou fixado no primeiro comentário.'\n"
+        "    if rede == 'yt':\n"
+        "        base = titulo or (texto.split('\\n')[0] if texto else '')\n"
+        "        tags = ' '.join(dict.fromkeys(re.findall(r'#\\w+', texto or '')))\n"
+        "        cab = base if all(t.lower() in base.lower() for t in tags.split()) else (base + ' ' + tags).strip()\n"
+        "        partes = [cab] if cab else []\n"
+        "        com = comentario or ''\n"
+        "        if link and link not in com:\n"
+        "            com = (com + '\\n' + link).strip()\n"
+        "        if com:\n"
+        "            partes.append('1º comentário fixado:\\n' + com)\n"
+        "        return '\\n\\n'.join(partes).strip()\n"
+        "    if rede in ('ig', 'tt'):\n"
+        "        limpo = _kit_sem_link_solto(texto)\n"
+        "        partes = [limpo] if limpo else []\n"
+        "        if rede == 'ig':\n"
+        "            faltam = [t for t in ('@dom.oliver7', '@dom.oliver_7') if t not in limpo.lower()]\n"
+        "            if faltam:\n"
+        "                partes.append(' '.join(faltam))\n"
+        "        if canal == 'achados' and frase.lower() not in limpo.lower():\n"
+        "            partes.append(frase)\n"
+        "        return '\\n\\n'.join(partes).strip()\n"
+        "    partes = []\n"
+        "    if titulo and titulo.lower() not in texto.lower():\n"
+        "        partes.append(_kit_sem_link_solto(titulo) if rede == 'li' else titulo)\n"
+        "    if texto:\n"
+        "        partes.append(_kit_sem_link_solto(texto) if rede == 'li' else texto)\n"
+        "    junto = '\\n'.join(partes)\n"
+        "    if rede == 'fb':\n"
+        "        faltam = [t for t in re.split(r'\\s+', marcacoes or '') if t.startswith('http') and t.lower() not in junto.lower()]\n"
+        "        if faltam:\n"
+        "            partes.append('\\n'.join(faltam))\n"
+        "    if rede in ('fb', 'wa') and link and link not in '\\n'.join(partes):\n"
+        "        partes.append(link)\n"
+        "    if rede == 'li' and comentario:\n"
+        "        partes.append('1º comentário:\\n' + comentario)\n"
+        "    return '\\n\\n'.join(p for p in partes if p).strip()\n\n\n"
+        "def _kit_copy_compacto_1botao(rede, canal, kit, titulo_leg, completo):\n"
+        "    link = str(kit.get('link_afiliado') or '').strip()\n"
+        "    if rede in ('ig', 'tt'):\n"
+        "        link = 'Link na bio ou fixado no primeiro comentário.' if canal == 'achados' else ''\n"
+        "    elif rede == 'yt':\n"
+        "        link = ''\n"
+        "    elif not link and canal == 'estoico' and rede in ('fb', 'wa'):\n"
+        "        link = TELEGRAM_ACHADOS_URL\n"
+        "    tags = ' '.join(dict.fromkeys(re.findall(r'#\\w+', completo or '')))[:80].strip()\n"
+        "    menc = '@dom.oliver7 @dom.oliver_7' if rede == 'ig' else ''\n"
+        "    base = _kit_sem_link_solto(_limpar_contas_isoladas_texto(kit.get('titulo') or (titulo_leg or '').split('\\n')[0]))\n"
+        "    reserva = len(link) + len(tags) + len(menc) + 4\n"
+        "    titulo_curto = base[:max(0, 250 - reserva)].strip()\n"
+        "    s = '\\n'.join(p for p in (titulo_curto, link, tags, menc) if p).strip()\n"
+        "    return s[:250]\n\n\n"
+    )
+    src = _sub_unico(src, "def _enviar_kit_1toque(job_id, job, rede, canal='estoico'):", _regras45 + "def _enviar_kit_1toque(job_id, job, rede, canal='estoico'):", "regras_rede_v16_45")
+    src = _sub_unico(
+        src,
+        'kit1botao=v16.44"',
+        'kit1botao=v16.44 | regrasrede=v16.45"',
+        "health_regrasrede",
+    )
+
     return src
 
 
@@ -2554,9 +2643,9 @@ def _main():
         f.write(final_src)
     compile(final_src, OUT_V16_8, "exec")
     n_lin = final_src.count("\n") + 1
-    print(f"[v16.44 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
+    print(f"[v16.45 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
     if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
-        print("[v16.44 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
+        print("[v16.45 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
         return
     ns = {"__name__": "__main__", "__file__": OUT_V16_8}
     exec(compile(final_src, OUT_V16_8, "exec"), ns)
