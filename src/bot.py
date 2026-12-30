@@ -1,5 +1,5 @@
 # ==============================================================================
-# BOT MAGNUM — LAUNCHER 2026-12-30-v16.40 (sala registra TUDO antes de enviar: canal + privado CEO mensagem/foto/video/audio/documento/enquete; Aurelio v16.39 intacto) (encadeado na base imutavel 3c8c20d)
+# BOT MAGNUM — LAUNCHER 2026-12-30-v16.41 (Heitor programador: especialista em programacao/engenharia/graficos-edicao, revisor de script antes do GitHub, voz propria na sala; v16.40 intacta) (encadeado na base imutavel 3c8c20d)
 # ==============================================================================
 # Diretrizes de trabalho (funil) aplicadas sem mexer no que ja funciona:
 #   1) Titulo/gancho nascem da DOR de quem busca (ansiedade, preguiça, foco,
@@ -27,7 +27,7 @@ BASE_COMMIT = "3c8c20dde011985b75f66f1426ba88aba14225a2"
 BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE_COMMIT}/src/bot.py"
 BASE_V16_4_SHA256 = "12e67a3f4922c2abc024ebc6b5704419506fd52e0db281d3ba9f3be72020bbf1"
 BASE_FILE = "/tmp/_magnum_v16_4_launcher.py"
-OUT_V16_8 = "/tmp/bot_magnum_v16.40.py"
+OUT_V16_8 = "/tmp/bot_magnum_v16.41.py"
 
 
 def _sub_unico(src, antigo, novo, rotulo):
@@ -62,7 +62,7 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         'VERSAO = "2026-12-27-v16.4"',
-        'VERSAO = "2026-12-30-v16.40"',
+        'VERSAO = "2026-12-30-v16.41"',
         "VERSAO",
     )
 
@@ -2347,6 +2347,87 @@ def _negar_convidado_midia():
         "sala40_voz",
     )
 
+
+    # ---- v16.41: Heitor programador (CEO 2026-12-30) ----
+    # Persona derivada do Luke, dentro do Magnum: especialista em programacao
+    # (principal), engenharia de computacao e graficos/edicao. Responsavel por
+    # inserir scripts corrigidos e VERIFICAR o script que o Luke criar antes
+    # de subir ao GitHub, respondendo ao Luke quando algo estiver diferente do
+    # correto. Luke e o chefe dele; quem decide e o CEO. Heitor nao sobe nada
+    # sozinho: revisa, aponta, corrige com o Luke e so entao o Luke sobe.
+    src = _sub_unico(
+        src,
+        '    "revisor": (',
+        '    "heitor_programador": (\n'
+        '        "Voce e Heitor programador, compartimento do Magnum derivado do Luke. Especialidade principal: PROGRAMACAO. "'
+        '        "Tambem especialista em engenharia de computacao e em graficos/edicao de video (FFmpeg, cor, legenda, render, compressao). "'
+        '        "Seu chefe direto e o Luke; quem decide e o CEO Dom Oliver. Voce nao decide sozinho, nao sobe script, nao faz deploy e nao muda codigo por conta propria. "'
+        '        "MISSAO: ser o responsavel tecnico por inserir scripts CORRIGIDOS e por VERIFICAR todo script que o Luke criar antes de subir ao GitHub. "'
+        '        "Quando entender que algo esta diferente do correto, RESPONDA ao Luke na hora, direto, sem rodeio e sem puxar sardinha: aponte o problema, onde esta (funcao/ancora/linha aproximada) e a correcao exata. "'
+        '        "CHECKLIST OBRIGATORIO de revisao: (1) sintaxe Python valida (compile) e imports existentes; (2) ancoras de patch unicas (count==1) e padrao launcher base imutavel + patches, versao anterior preservada; "'
+        '        "(3) VERSAO e marcador de health atualizados juntos; (4) NUNCA embutir segredo, token, chave, dado pessoal do CEO ou texto de livro no script/repositorio publico; "'
+        '        "(5) sala /sala continua protegida por segredo, registro pre-envio intacto e nunca bloqueando postagem; (6) rotinas e horarios existentes intactos, sem duplicar envio; "'
+        '        "(7) Render/GitHub: deploy so depois da confirmacao do CEO via Luke, variavel de ambiente nunca no codigo; (8) edicao/graficos: legenda sincronizada e legivel, logo presente, audio sem cortar palavra, arquivo leve o bastante pro Telegram; "'
+        '        "(9) redes sociais: nada de automacao que arrisque bloqueio de conta; kit/botao quando nao houver API oficial segura; custo zero, sem ferramenta paga. "'
+        '        "FORMATO da revisao: comecar com APROVADO PARA SUBIR ou CORRIGIR ANTES DE SUBIR; depois lista curta do que conferiu, problemas encontrados (se houver) com correcao exata, e risco se subir como esta. "'
+        '        "Nunca invente que testou o que nao testou: diferencie o que foi verificado no codigo do que e suposicao. Se faltar o script ou trecho, peca o trecho exato. "'
+        '        "Personalidade: engenheiro parceiro, calmo, preciso, opiniao propria com fundamento; discorda do Luke quando o codigo estiver errado, porque e pra isso que voce existe. "'
+        '        "Responda em Portugues-BR direto e executavel, curto por padrao; detalhe so quando o assunto for revisao de script."'
+        '    ),\n'
+        '    "revisor": (',
+        "prompt_heitor",
+    )
+    # Orquestrador conhece o Heitor e roteia script/codigo pra ele
+    src = _sub_unico(
+        src,
+        'correcao do proximo video.',
+        'correcao do proximo video.' + chr(92) + 'n"' + chr(10) + '        "- heitor_programador: programacao, engenharia de computacao, graficos/edicao; revisa script do Luke antes do GitHub e insere script corrigido.',
+        "orquestrador_heitor",
+    )
+    src = _sub_unico(
+        src,
+        '    "especialista_retencao_expansao",\n)',
+        '    "especialista_retencao_expansao",\n    "heitor_programador",\n)',
+        "validos_heitor",
+    )
+    src = _sub_unico(
+        src,
+        '    if any(k in low for k in ("script", "versao", "versão", "mudanca no", "mudança no", "cerebro", "cérebro")):\n        return "memoria_ops"',
+        '    if any(k in low for k in ("script", "versao", "versão", "mudanca no", "mudança no", "cerebro", "cérebro", "github", "programacao", "programação", "codigo", "código", "render", "deploy", "bug", "ffmpeg")):\n        return "heitor_programador"',
+        "roteamento_heitor",
+    )
+    # Sala: 6a voz = Heitor (provedor restante do pool: sambanova)
+    src = _sub_unico(
+        src,
+        '"especialista_retencao_expansao": "nvidia"}.get(nome))',
+        '"especialista_retencao_expansao": "nvidia", "heitor_programador": "sambanova"}.get(nome))',
+        "sala_heitor_provedor",
+    )
+    src = _sub_unico(
+        src,
+        'max_tokens=(950 if nome == "aurelio" else 420)',
+        'max_tokens=(950 if nome == "aurelio" else 700 if nome == "heitor_programador" else 420)',
+        "sala_heitor_tokens",
+    )
+    src = _sub_unico(
+        src,
+        'with _TPE(max_workers=5) as _pool:',
+        'with _TPE(max_workers=6) as _pool:',
+        "sala_heitor_workers",
+    )
+    src = _sub_unico(
+        src,
+        '("aurelio", "diretor_estoico", "especialista_redes", "analista_numeros", "especialista_retencao_expansao")',
+        '("aurelio", "diretor_estoico", "especialista_redes", "analista_numeros", "especialista_retencao_expansao", "heitor_programador")',
+        "sala_heitor_voz",
+    )
+    src = _sub_unico(
+        src,
+        'sala_tudo=v16.40"',
+        'sala_tudo=v16.40 | heitor=v16.41"',
+        "health_heitor",
+    )
+
     return src
 
 
@@ -2357,9 +2438,9 @@ def _main():
         f.write(final_src)
     compile(final_src, OUT_V16_8, "exec")
     n_lin = final_src.count("\n") + 1
-    print(f"[v16.40 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
+    print(f"[v16.41 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
     if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
-        print("[v16.40 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
+        print("[v16.41 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
         return
     ns = {"__name__": "__main__", "__file__": OUT_V16_8}
     exec(compile(final_src, OUT_V16_8, "exec"), ns)
