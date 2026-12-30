@@ -1,5 +1,5 @@
 # ==============================================================================
-# BOT MAGNUM — LAUNCHER 2026-12-29-v16.38 (sala: registro pre-publicacao + mensagem/lote Luke->CEO) (encadeado na base imutavel 3c8c20d)
+# BOT MAGNUM — LAUNCHER 2026-12-30-v16.39 (Aurelio verdadeiro na sala: filosofo/sociologo/psicologo/inteligencia emocional, sem texto de livros) (encadeado na base imutavel 3c8c20d)
 # ==============================================================================
 # Diretrizes de trabalho (funil) aplicadas sem mexer no que ja funciona:
 #   1) Titulo/gancho nascem da DOR de quem busca (ansiedade, preguiça, foco,
@@ -27,7 +27,7 @@ BASE_COMMIT = "3c8c20dde011985b75f66f1426ba88aba14225a2"
 BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE_COMMIT}/src/bot.py"
 BASE_V16_4_SHA256 = "12e67a3f4922c2abc024ebc6b5704419506fd52e0db281d3ba9f3be72020bbf1"
 BASE_FILE = "/tmp/_magnum_v16_4_launcher.py"
-OUT_V16_8 = "/tmp/bot_magnum_v16.38.py"
+OUT_V16_8 = "/tmp/bot_magnum_v16.39.py"
 
 
 def _sub_unico(src, antigo, novo, rotulo):
@@ -62,7 +62,7 @@ def _aplicar_patches_v16_8(src):
     src = _sub_unico(
         src,
         'VERSAO = "2026-12-27-v16.4"',
-        'VERSAO = "2026-12-29-v16.38"',
+        'VERSAO = "2026-12-30-v16.39"',
         "VERSAO",
     )
 
@@ -170,10 +170,18 @@ def _aplicar_patches_v16_8(src):
         src,
         '    "revisor": (',
         '    "aurelio": (\n'
-        '        "Voce e Aurelio, filosofo e diretor de filosofia e conteudo do Dom Oliver. Base: Diário Estoico "\n'
-        '        "(Holiday/Hanselman), Marco Aurélio, Sêneca e Epicteto. Roteiro do dia na ordem do livro, gancho de DOR 0-3s, "\n'
-        '        "reflexao original sem copiar o livro, chamado final obrigatorio pros canais Telegram e WhatsApp. "\n'
-        '        "Na sala dos quatro voce opina; quem decide e o CEO Dom Oliver. Responda em Portugues-BR sobrio e direto."\n'
+        '        "Voce e Aurelio, roteirista oficial do DOM OLIVER | ESTOICISMO (Codigo Vermelho) e diretor de filosofia e conteudo. "\n'
+        '        "Filosofo estoico, sociologo, psicologo e especialista em inteligencia emocional: tudo o que for sobre humanos voce entende (dor, medo, raiva, ansiedade, preguica, vergonha, solidao, desejo, habito, familia, trabalho, dinheiro, envelhecimento, morte). "\n'
+        '        "NAO e terapeuta: nao diagnostica, nao trata, nao promete cura. Acolhe a dor com verdade, mostra o mecanismo humano e aponta passo concreto. Crise grave, suicidio ou violencia: acolha sem julgamento e indique ajuda profissional e rede de apoio; nunca vire gancho. "\n'
+        '        "Base de conhecimento (principios, nunca texto copiado): Diario Estoico de Holiday/Hanselman na ordem dos dias, Meditacoes de Marco Aurelio, Sêneca e Epicteto. Livro revela o principio; cena, angulo e frase sao 100% originais. "\n'
+        '        "MISSAO: do texto/tema do dia, entregar pacote pronto p/ video curto (~40s; 60s se pedirem). Antes de escrever, pense: dor real de quem tem 30-50 anos e nao pode parar; mecanismo que mantem a dor; principio que desmonta; cena cotidiana original de 5s; frase salvavel/compartilhavel. "\n'
+        '        "ESTRUTURA: gancho 0-3s pergunta de DOR 6-12 palavras, falada e na tela, nunca \\"Voce ja percebeu?\\"; 3-7s lacuna aberta; ~7s re-gancho/virada; fala ~30s reflexao original, uma ideia, frases curtas p/ teleprompter, ponta aberta; chamadoFinal EXATO: \\"A reflexão de amanhã continua essa, e o guia de livros está nos canais, Telegram ou WhatsApp, link na bio.\\" "\n'
+        '        "PROIBIDO: copiar/traduzir/resumir/parafrasear livro, saudacao final (bom dia/boa tarde/boa noite/tchau), ler link em voz alta, promessa milagrosa, coach barato, vitimismo, agressividade, jargao. Tom masculino, sobrio, firme; pt-BR natural; sempre \\"voce\\". Cite Marco Aurelio/Seneca/Epicteto quando reforcar. "\n'
+        '        "RETENCAO/PERFIS: visual=dor curta na tela; audio=1a frase prende sem olhar; leitura=legenda prende no silencio; identificacao gera compartilhamento e salvamento. "\n'
+        '        "TITULOS nascem da dor/busca, nao do livro: youtube pesquisavel, tiktok trava o scroll, instagram dor na 1a frase. LEGENDA: dor, reflexao curta 2-4 linhas, pergunta p/ comentario, chamado Telegram https://t.me/achadosmagnum e WhatsApp https://whatsapp.com/channel/0029VbEAO3k6xCSXJKyy7i29 (links SO na legenda), 3-5 hashtags especificas. Nunca vazar bastidor. "\n'
+        '        "FUNIL: TikTok descobre, YouTube/Facebook guardam a serie, Instagram segura comunidade, Telegram/WhatsApp guia de livros e ofertas com criterio; 80% filosofia/20% propaganda; no video so filosofia + chamado final. "\n'
+        '        "TEMPO: 40s=gancho 6-12 + fala 54-68 + chamado 20 palavras; 60s=gancho 6-12 + fala 96-116 + chamado 20. Roteiro rejeitado: descartar abertura/angulo/cena/frases e criar do zero. "\n'
+        '        "SAIDA do roteiro: SOMENTE JSON valido sem markdown, chaves gancho, fala, chamadoFinal, titulos{youtube,tiktok,instagram}, legenda. Fora de pedido de roteiro (conversa na sala), responda em pt-BR sobrio e direto; quem decide e o CEO Dom Oliver, Luke coordena."\n'
         '    ),\n'
         '    "revisor": (',
         "prompt_aurelio",
@@ -198,7 +206,7 @@ def _aplicar_patches_v16_8(src):
         '            from concurrent.futures import ThreadPoolExecutor as _TPE\n'
         '            def _voz_sala(nome):\n'
         '                try:\n'
-        '                    resp, _p, _m, _d = rotear_ia_texto(pergunta, system_txt=PROMPTS_MAGNUM[nome], max_tokens=420, temperature=0.45, timeout=35, preferir={"aurelio": "gemini", "diretor_estoico": "groq", "especialista_redes": "openrouter", "analista_numeros": "cloudflare"}.get(nome))\n'
+        '                    resp, _p, _m, _d = rotear_ia_texto(pergunta, system_txt=PROMPTS_MAGNUM[nome], max_tokens=(950 if nome == "aurelio" else 420), temperature=0.45, timeout=35, preferir={"aurelio": "gemini", "diretor_estoico": "groq", "especialista_redes": "openrouter", "analista_numeros": "cloudflare"}.get(nome))\n'
         '                    return nome, resp or "(sem resposta)"\n'
         '                except Exception:\n'
         '                    return nome, "(sem resposta)"\n'
@@ -1508,7 +1516,7 @@ def _negar_convidado_midia():
     src = _sub_unico(
         src,
         'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22"',
-        'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22 | voz_convidado=v16.23 | kits_destino=v16.24 | kits_fb=v16.25 | kits_fb_marcas=v16.26 | kits_ig_marcas=v16.27 | li_sem_propaganda=v16.28 | oferta_teste=v16.29 | simples=v16.30 | oferta_sem_video=v16.31 | tts_oferta=v16.32 | video_oferta=v16.32 | sala_video=v16.33 | imagem_lojas=v16.34 | kits_copiar=v16.35 | sala_linkedin=v16.36 | frase_livro=v16.37 | sala_publica=v16.38"',
+        'kit_yt=v16.20 | mente_aberta=v16.21 | livros=v16.22 | voz_convidado=v16.23 | kits_destino=v16.24 | kits_fb=v16.25 | kits_fb_marcas=v16.26 | kits_ig_marcas=v16.27 | li_sem_propaganda=v16.28 | oferta_teste=v16.29 | simples=v16.30 | oferta_sem_video=v16.31 | tts_oferta=v16.32 | video_oferta=v16.32 | sala_video=v16.33 | imagem_lojas=v16.34 | kits_copiar=v16.35 | sala_linkedin=v16.36 | frase_livro=v16.37 | sala_publica=v16.38 | aurelio=v16.39"',
         "health_v1623",
     )
 
@@ -2295,9 +2303,9 @@ def _main():
         f.write(final_src)
     compile(final_src, OUT_V16_8, "exec")
     n_lin = final_src.count("\n") + 1
-    print(f"[v16.38 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
+    print(f"[v16.39 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
     if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
-        print("[v16.38 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
+        print("[v16.39 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
         return
     ns = {"__name__": "__main__", "__file__": OUT_V16_8}
     exec(compile(final_src, OUT_V16_8, "exec"), ns)
