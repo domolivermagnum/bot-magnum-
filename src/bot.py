@@ -1,10 +1,11 @@
 # ==============================================================================
-# BOT MAGNUM — LAUNCHER 2026-12-31-v16.47 (encadeado na base imutavel c05f5b49)
+# BOT MAGNUM — LAUNCHER 2026-12-31-v16.48 (encadeado na base imutavel 71cd334f)
 # Inclui:
-#   - Tudo da v16.45 + ganchos heitor_subir (intactos) + contas isoladas intactas
-#   - v16.46: AMAZON_TAG segura (19h), cooldown Gemini por modelo,
-#             deleteWebhook + log HTTP 401/409/429 mascarado + comando /id
-#   - v16.47: briefing diario automatico 21:30 BRT (zero participacao do CEO)
+#   - Tudo da v16.47 (heitor_subir, AMAZON_TAG 19h, Gemini cooldown por modelo,
+#     deleteWebhook + log 401/409/429 + /id, briefing automatico 21:30 BRT)
+#   - v16.48: conversa natural no Telegram (preferir=gemini com fallback 6p,
+#     contexto atualizado com /sala + personas + Heitor/Helio + agenda real,
+#     mais memoria recente, sem rodape robotico, contas isoladas intactas)
 # ==============================================================================
 import hashlib
 import os
@@ -12,212 +13,138 @@ import subprocess
 import sys
 import urllib.request
 
-BASE_COMMIT = "c05f5b49155bd1997c90adb5d570128f0dc38660"
+BASE_COMMIT = "71cd334f21381840302411d9e47b18c2f12d52f2"
 BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE_COMMIT}/src/bot.py"
-BASE_SHA256 = "2692acc1434f6099bb0ac8f8abbad89e08efd47878668ed34f0b875044cc0546"
-BASE_LAUNCHER = "/tmp/_magnum_v16_45_launcher.py"
-BASE_EXPANDED = "/tmp/bot_magnum_v16.45.py"
-OUT_V47 = "/tmp/bot_magnum_v16.47.py"
+BASE_SHA256 = "7c90203ce7eac9b9a64027e2a3445ae0ba376c3f0566b720062a82d47344cf08"
+BASE_LAUNCHER = "/tmp/_magnum_v16_47_launcher.py"
+BASE_EXPANDED = "/tmp/bot_magnum_v16.47.py"
+OUT_V48 = "/tmp/bot_magnum_v16.48.py"
 
 
 def _sub_unico(src, antigo, novo, rotulo):
     qtd = src.count(antigo)
     if qtd != 1:
-        raise RuntimeError(f"[v16.47 patch] ancora '{rotulo}' encontrada {qtd}x (esperado 1)")
+        raise RuntimeError(f"[v16.48 patch] ancora '{rotulo}' encontrada {qtd}x (esperado 1)")
     return src.replace(antigo, novo, 1)
 
 
-def _baixar_base_v45():
-    req = urllib.request.Request(BASE_URL, headers={"User-Agent": "Magnum-v16.47-Loader"})
+def _baixar_base_v47():
+    req = urllib.request.Request(BASE_URL, headers={"User-Agent": "Magnum-v16.48-Loader"})
     with urllib.request.urlopen(req, timeout=45) as resp:
         raw = resp.read()
     sha = hashlib.sha256(raw).hexdigest()
     if sha != BASE_SHA256:
-        raise RuntimeError(f"[v16.47 boot] SHA-256 divergente da base {BASE_COMMIT[:7]}: {sha}")
+        raise RuntimeError(f"[v16.48 boot] SHA-256 divergente da base {BASE_COMMIT[:7]}: {sha}")
     with open(BASE_LAUNCHER, "wb") as f:
         f.write(raw)
     env = dict(os.environ)
     env["MAGNUM_ONLY_BUILD"] = "1"
     proc = subprocess.run([sys.executable, BASE_LAUNCHER], env=env, capture_output=True, text=True)
     if proc.returncode != 0:
-        raise RuntimeError(f"[v16.47 boot] falha ao expandir base v16.45:\n{proc.stdout}\n{proc.stderr}")
+        raise RuntimeError(f"[v16.48 boot] falha ao expandir base v16.47:\n{proc.stdout}\n{proc.stderr}")
     if not os.path.exists(BASE_EXPANDED):
-        raise RuntimeError(f"[v16.47 boot] arquivo expandido {BASE_EXPANDED} nao encontrado.")
+        raise RuntimeError(f"[v16.48 boot] arquivo expandido {BASE_EXPANDED} nao encontrado.")
     with open(BASE_EXPANDED, "r", encoding="utf-8") as f:
         return f.read()
 
 
-def _aplicar_patches_v47(src):
-    # v16.46: estabilidade (AMAZON_TAG 19h, cooldown Gemini por modelo, polling Telegram + /id)
+def _aplicar_patches_v48(src):
     src = _sub_unico(
         src,
-        'AMAZON_TAG = _limpar_aspas(os.environ.get("AMAZON_TAG", "domoliver7-20"))',
-        'AMAZON_TAG = _limpar_aspas(os.environ.get("AMAZON_TAG", "")) or "domoliver7-20"',
-        "v46_amazon_tag_default",
-    )
-    src = _sub_unico(
-        src,
-        "    preco_txt = formatar_brl(escolhido['preco']) if escolhido.get('preco') else ''\n",
-        "    _lnk_lv = str(escolhido.get('link') or '')\n"
-        "    if 'amazon.com.br' in _lnk_lv.lower() and f'tag={AMAZON_TAG}' not in _lnk_lv:\n"
-        "        _lnk_lv = re.sub(r'([?&])tag=[^&]*', r'\\1', _lnk_lv).replace('?&', '?').replace('&&', '&').rstrip('?&')\n"
-        "        _lnk_lv = _lnk_lv + ('&' if '?' in _lnk_lv else '?') + 'tag=' + AMAZON_TAG\n"
-        "        escolhido['link'] = _lnk_lv\n"
-        "    preco_txt = formatar_brl(escolhido['preco']) if escolhido.get('preco') else ''\n",
-        "v46_livro_tag_check",
-    )
-    src = _sub_unico(
-        src,
-        '    if time.time() < ESTADO.get("gemini_cooldown_until", 0.0):\n        return None, "gemini_cooldown_429"\n',
-        '    _gem_cd_mod = ESTADO.setdefault("gemini_mod_cooldown", {})\n',
-        "v46_gem_cd_por_modelo_init",
-    )
-    src = _sub_unico(
-        src,
-        '    for mod in modelos:\n        url = f"https://generativelanguage.googleapis.com/v1beta/models/{mod}:generateContent?key={GEMINI_API_KEY}"',
-        '    _todos_429 = True\n    for mod in modelos:\n        if time.time() < float(_gem_cd_mod.get(mod, 0.0)):\n            ultimo_mot = f"{mod}_cooldown_429"\n            continue\n        _todos_429 = False\n        url = f"https://generativelanguage.googleapis.com/v1beta/models/{mod}:generateContent?key={GEMINI_API_KEY}"',
-        "v46_gem_cd_por_modelo_skip",
-    )
-    src = _sub_unico(
-        src,
-        '                if r.status_code == 429:\n                    with STATE_LOCK:\n                        ESTADO["gemini_cooldown_until"] = time.time() + 900\n                    ultimo_mot = f"{mod}_HTTP_429"\n                    registrar_ultimo_erro(f"Gemini ({mod}) HTTP 429 - cooldown 15m")\n                    break',
-        '                if r.status_code == 429:\n                    with STATE_LOCK:\n                        _gem_cd_mod[mod] = time.time() + 900\n                    ultimo_mot = f"{mod}_HTTP_429"\n                    registrar_ultimo_erro(f"Gemini ({mod}) HTTP 429 - cooldown 15m")\n                    break',
-        "v46_gem_cd_por_modelo_set",
-    )
-    src = _sub_unico(
-        src,
-        '    return None, ultimo_mot\n\n\ndef chamar_gemini(',
-        '    if _todos_429 or (modelos and all(time.time() < float(_gem_cd_mod.get(m, 0.0)) for m in modelos)):\n        with STATE_LOCK:\n            ESTADO["gemini_cooldown_until"] = min(float(_gem_cd_mod.get(m, 0.0)) for m in modelos)\n    return None, ultimo_mot\n\n\ndef chamar_gemini(',
-        "v46_gem_cd_global_only_if_all",
-    )
-    src = _sub_unico(
-        src,
-        'def escutar_comandos_admin():\n    offset = 0\n    while True:',
-        'def escutar_comandos_admin():\n'
-        '    offset = 0\n'
-        '    _wh_limpo = False\n'
-        '    _ult_log_http = 0.0\n'
-        '    while True:\n'
-        '        if TELEGRAM_TOKEN and not _wh_limpo:\n'
-        '            try:\n'
-        '                telegram_api("deleteWebhook", {"drop_pending_updates": False}, timeout=15)\n'
-        '            except Exception:\n'
-        '                pass\n'
-        '            _wh_limpo = True',
-        "v46_poll_delete_webhook",
-    )
-    src = _sub_unico(
-        src,
-        '            else:\n                time.sleep(5)\n        except Exception as exc:\n            if "timed out" not in str(exc).lower():\n                registrar_ultimo_erro(f"getUpdates: {_mascarar_segredo(exc)[:100]}")',
-        '            else:\n'
-        '                if r.status_code in (401, 409, 429) and time.time() - _ult_log_http >= 60:\n'
-        '                    _ult_log_http = time.time()\n'
-        '                    registrar_ultimo_erro(f"getUpdates HTTP {r.status_code}: {_mascarar_segredo(r.text)[:80]}")\n'
-        '                time.sleep(5)\n'
-        '        except Exception as exc:\n'
-        '            if "timed out" not in str(exc).lower():\n'
-        '                registrar_ultimo_erro(f"getUpdates: {_mascarar_segredo(exc)[:100]}")',
-        "v46_poll_http_log",
-    )
-    src = _sub_unico(
-        src,
-        'elif _txt_estranho.lower().startswith("/parear ") or _txt_estranho.lower().startswith("/meuid"):',
-        'elif _txt_estranho.lower() == "/id":\n                            enviar_mensagem_privada(f"Seu chat_id: <code>{chat_id}</code>", chat_id=chat_id)\n                        elif _txt_estranho.lower().startswith("/parear ") or _txt_estranho.lower().startswith("/meuid"):',
-        "v46_cmd_id",
+        'VERSAO = "2026-12-30-v16.45"',
+        'VERSAO = "2026-12-31-v16.48"',
+        "v48_versao",
     )
 
-    # v16.47: briefing autonomo 21:30 BRT (zero participacao do CEO, dados reais do dia + plano de amanha)
+    novo_orq = '''def executar_orquestrador(pergunta, escopo="admin"):
+    q = _sanitizar_segredos_texto(str(pergunta or "").strip())
+    if not q:
+        return "Escreva uma pergunta depois de /ia."
+    if not _ia_pool_tem_texto():
+        return "Nenhuma API de IA configurada no pool (defina GEMINI_API_KEY ou GROQ_API_KEY)."
+
+    if str(escopo).startswith("convidado:"):
+        return _executar_convidado(q, escopo)
+    sub = _escolher_subagente(q)
+    ctx = mem_obter_contexto(escopo=escopo, limite_msgs=16)
+
+    fatos_txt = "\\n".join(f"- {f['chave']}: {f['valor']}" for f in (ctx.get("fatos") or [])[:25]) or "- (nenhum fato salvo)"
+    msgs_txt = "\\n".join(
+        f"{'Dom' if m.get('role') == 'user' else 'Voce'}: {str(m.get('conteudo') or '')[:500]}"
+        for m in (ctx.get("mensagens") or [])
+    ) or "(inicio de conversa)"
+    resumo_txt = ctx.get("resumo") or "(sem resumo acumulado)"
+    modo_mem = ctx.get("modo") or _mem_status_modo()
+    slots_hj = obter_slots_hoje()
+
+    system_txt = (
+        "Voce e o parceiro direto e natural do Dom Oliver no Telegram (Bot Magnum " + VERSAO + "). "
+        "Converse em portugues do Brasil fluido, humano, calmo e objetivo — igual a uma conversa real, sem soar robotico, corporativo ou engessado. "
+        "Responda curto e claro no papo normal; so detalhe quando ele pedir detalhe ou quando o assunto exigir passo a passo. "
+        "Escute sem julgar e so opine contra se ele pedir sua opiniao. "
+        "O que existe HOJE no projeto (fatos reais, nunca invente o que nao existe): "
+        "1) Sala de reuniao criada pelo Luke (/sala): roda ate 5 personas + heitor_programador em paralelo "
+        "(aurelio, diretor_estoico, especialista_redes, analista_numeros, especialista_retencao_expansao e heitor_programador). "
+        "2) Upload seguro (src/heitor_subir.py): ativo; quando Dom envia bot.py ou bot.txt no privado, o bot testa com MAGNUM_ONLY_BUILD=1, "
+        "mostra o diff e sobe ao GitHub apenas apos tocar no botao de confirmar (precisa de GITHUB_TOKEN no Render). "
+        "3) Agenda real no Telegram (@achadosmagnum e privado): "
+        "ofertas nos horarios " + str(HORARIOS_OFERTA) + " (comunidade em " + str(HORARIOS_COMUNIDADE) + "), "
+        "frase do dia as " + str(HORA_FRASE).zfill(2) + "h, "
+        "enquete das 12h " + ("ativa" if ENQUETE_DIARIA_ATIVA else "pausada") + " e almoco desativado, "
+        "livro do dia as " + str(HORA_LIVRO).zfill(2) + "h (com tag Amazon protegida), "
+        "Diario TXT + relatorio as " + str(HORA_DIARIO).zfill(2) + ":00, "
+        "Briefing automatico as " + str(HORA_BRIEFING).zfill(2) + ":" + str(MINUTO_BRIEFING).zfill(2) + " BRT (sem acao do CEO), "
+        "silencio noturno das 22h as 06:59. "
+        "4) Video de propaganda das 16h: hoje renderizar_short_achados gera efeito Ken Burns sobre 1 foto estatica (20 fps, 720x1280) "
+        "e envia so para revisao no privado (ainda nao posta direto no canal). Ofertas geram card + kits + video Achados; /video e fluxo separado para editar video enviado pelo CEO. "
+        "5) Redes: YouTube tem OAuth ativo (Estoico publico, Achados nao listado); Instagram, Facebook e TikTok funcionam via kits manuais (sem API configurada). "
+        "6) Audio: voce ouve audio no privado (transcreve) e responde em voz grave; se a voz falhar, responde em texto sem desculpas falsas. "
+        "Nunca invente produto, preco, metrica ou que algo foi postado se nao constar no estado real."
+    )
+    if sub and sub != "orquestrador" and sub in PROMPTS_MAGNUM:
+        system_txt += " (Foco tecnico util se a pergunta for de trabalho: " + str(sub) + ".)"
+
+    prompt_final = (
+        f"ESTADO ATUAL: Bot {VERSAO} | Pool IA: {_status_pool_resumo()} | Mem: {modo_mem} | "
+        f"Hoje: ofertas={slots_hj.get('ofertas', [])} frase={bool(slots_hj.get('frase'))} "
+        f"livro={bool(slots_hj.get('livro'))} diario={bool(slots_hj.get('diario'))} "
+        f"briefing={bool(slots_hj.get('briefing'))} | "
+        f"Etapa video: {ESTADO.get('etapa_estoico', 'livre')} | Ultimo erro: {str(ESTADO.get('ultimo_erro', 'nenhum'))[:80]}\\n\\n"
+        f"RESUMO DA MEMORIA:\\n{resumo_txt[:900]}\\n\\n"
+        f"FATOS SALVOS:\\n{fatos_txt[:1400]}\\n\\n"
+        f"CONVERSA RECENTE:\\n{msgs_txt[:3200]}\\n\\n"
+        f"MENSAGEM DO DOM:\\n{q[:1500]}"
+    )
+
+    resp, provedor, modelo, diag = rotear_ia_texto(
+        prompt_final,
+        system_txt=system_txt,
+        max_tokens=900,
+        temperature=0.6,
+        timeout=25,
+        preferir="gemini",
+    )
+    if not resp:
+        registrar_ultimo_erro("pool_sem_resposta: " + _sanitizar_segredos_texto(diag)[:110])
+        return "Tive uma instabilidade rapida nos provedores de IA agora e ja registrei o erro. Me manda de novo em 1 minuto que eu respondo."
+
+    revisada = revisor_resposta(resp, sub, contexto_usuario=q)
+    mem_registrar_mensagem("user", q, escopo=escopo, subagente=sub, provedor="")
+    mem_registrar_mensagem("assistant", revisada, escopo=escopo, subagente=sub, provedor=f"{provedor}/{modelo}")
+    _mem_atualizar_resumo_async(escopo=escopo)
+    return revisada'''
+
+    idx_start = src.find('def executar_orquestrador(pergunta, escopo="admin"):')
+    idx_end = src.find("\n\n\ndef ", idx_start + 10)
+    if idx_start == -1 or idx_end == -1:
+        raise RuntimeError("[v16.48 patch] executar_orquestrador nao localizado.")
+    src = src[:idx_start] + novo_orq + src[idx_end:]
+
     src = _sub_unico(
         src,
-        "HORA_DIARIO = 20\nMINUTO_DIARIO = 0",
-        "HORA_DIARIO = 20\nMINUTO_DIARIO = 0\nHORA_BRIEFING = 21\nMINUTO_BRIEFING = 30",
-        "v47_hora_briefing",
-    )
-    _fn_briefing = (
-        "def enviar_briefing_2130(forcar=False):\n"
-        "    slots = obter_slots_hoje()\n"
-        "    if slots.get('briefing') and not forcar:\n"
-        "        return False\n"
-        "    from datetime import date as _date47, timedelta as _td47\n"
-        "    dt = agora_brt()\n"
-        "    amanha = dt.date() + _td47(days=1)\n"
-        "    with STATE_LOCK:\n"
-        "        ult_est = ESTADO.get('ultimo_estoico', '-')\n"
-        "        ult_short = ESTADO.get('ultimo_short', '-')\n"
-        "        ult_erro = ESTADO.get('ultimo_erro', 'nenhum')\n"
-        "        err_scr = ESTADO.get('erro_scraper', 'nenhum')\n"
-        "    of_h = slots.get('ofertas') or []\n"
-        "    cm_h = slots.get('comunidade') or []\n"
-        "    sh_n = int(slots.get('shorts', 0))\n"
-        "    tema_am = _TEMAS_FRASE37[amanha.toordinal() % len(_TEMAS_FRASE37)][0]\n"
-        "    liv_idx = (amanha - _date47(2026, 12, 29)).days % len(_LIVROS_GUIA37)\n"
-        "    liv_am = _LIVROS_GUIA37[liv_idx]\n"
-        "    alertas = []\n"
-        "    if not slots.get('frase'):\n"
-        "        alertas.append('frase 08h nao enviada')\n"
-        "    if not slots.get('livro'):\n"
-        "        alertas.append('livro 19h nao enviado')\n"
-        "    if not slots.get('diario'):\n"
-        "        alertas.append('diario 20h pendente')\n"
-        "    if not of_h:\n"
-        "        alertas.append('nenhuma oferta postada hoje')\n"
-        "    if ult_erro and ult_erro != 'nenhum':\n"
-        "        alertas.append('erro: ' + str(ult_erro)[:70])\n"
-        "    if err_scr and err_scr != 'nenhum':\n"
-        "        alertas.append('scraper: ' + str(err_scr)[:70])\n"
-        "    pend_redes = [r for r, st in (('IG', _status_ig('achados')), ('FB', _status_fb('achados')), ('TikTok', _status_tiktok('achados'))) if st == 'nao_configurado']\n"
-        "    linhas = [\n"
-        "        f'📋 <b>Briefing automático — {dt.strftime(\"%d/%m/%Y\")} · 21:30 BRT</b>',\n"
-        "        '<i>Gerado automaticamente pelo bot (sem ação sua necessária).</i>',\n"
-        "        '',\n"
-        "        '<b>1) Execução de hoje</b>',\n"
-        "        f'• Ofertas no canal: {len(of_h)} ({of_h or \"-\"})',\n"
-        "        f'• Comunidade: {len(cm_h)} ({cm_h or \"-\"})',\n"
-        "        f'• Frase 08h: {\"ok\" if slots.get(\"frase\") else \"nao\"} | Livro 19h: {\"ok\" if slots.get(\"livro\") else \"nao\"} | Diário 20h: {\"ok\" if slots.get(\"diario\") else \"nao\"}',\n"
-        "        f'• Vídeos gerados (revisão): {sh_n} | Último Achados: {ult_short}',\n"
-        "        f'• Último Estoico: {ult_est}',\n"
-        "        '',\n"
-        "        '<b>2) Saúde técnica</b>',\n"
-        "        f'• Pool IA: {_status_pool_resumo()} | Memória: {_mem_status_modo()}',\n"
-        "        f'• YT Achados: {_status_yt(\"achados\")} | YT Estoico: {_status_yt(\"estoico\")}',\n"
-        "        f'• Redes sem API (kit manual): {\", \".join(pend_redes) if pend_redes else \"nenhuma\"}',\n"
-        "        f'• Enquete 12h: {\"ativa\" if ENQUETE_DIARIA_ATIVA else \"pausada\"} | Almoço: desativado',\n"
-        "        '',\n"
-        "        '<b>3) Alertas</b>',\n"
-        "        ('• ' + '\\n• '.join(_esc(a) for a in alertas)) if alertas else '• Nenhum alerta hoje.',\n"
-        "        '',\n"
-        "        f'<b>4) Agenda automática de amanhã ({amanha.strftime(\"%d/%m\")})</b>',\n"
-        "        f'• Ofertas: {HORARIOS_OFERTA} | Frase {HORA_FRASE:02d}h: {_esc(tema_am)}',\n"
-        "        f'• Livro {HORA_LIVRO:02d}h ({liv_idx + 1}/{len(_LIVROS_GUIA37)}): {_esc(liv_am[\"titulo\"])} — {_esc(liv_am[\"autor\"])}',\n"
-        "        f'• Diário {HORA_DIARIO:02d}:00 | Briefing {HORA_BRIEFING:02d}:{MINUTO_BRIEFING:02d} BRT',\n"
-        "    ]\n"
-        "    res = enviar_mensagem_privada('\\n'.join(linhas), chat_id=str(ADMIN_CHAT_ID))\n"
-        "    ok = bool((res or {}).get('ok'))\n"
-        "    if ok and not forcar:\n"
-        "        slots['briefing'] = True\n"
-        "        salvar_slots_hoje(slots)\n"
-        "    elif not ok:\n"
-        "        registrar_ultimo_erro('Briefing 21:30: ' + str((res or {}).get('description', 'erro'))[:90])\n"
-        "    return ok\n\n\n"
-    )
-    src = _sub_unico(src, "def executar_ciclo():", _fn_briefing + "def executar_ciclo():", "v47_fn_briefing")
-    src = _sub_unico(
-        src,
-        '    if (hora > HORA_DIARIO or (hora == HORA_DIARIO and minuto >= MINUTO_DIARIO)) and not slots.get("diario"):\n        if enviar_diario_noturno():\n            executou_algo = True',
-        '    if (hora > HORA_DIARIO or (hora == HORA_DIARIO and minuto >= MINUTO_DIARIO)) and not slots.get("diario"):\n        if enviar_diario_noturno():\n            executou_algo = True\n\n    if (hora > HORA_BRIEFING or (hora == HORA_BRIEFING and minuto >= MINUTO_BRIEFING)) and not slots.get("briefing"):\n        if enviar_briefing_2130():\n            executou_algo = True',
-        "v47_ciclo_briefing",
-    )
-    src = _sub_unico(
-        src,
-        "        f\"Diario TXT 20:00 BRT: enviado={slots.get('diario', False)} | Pauta almoco: desativada\",",
-        "        f\"Diario TXT 20:00 BRT: enviado={slots.get('diario', False)} | Briefing 21:30 BRT: enviado={slots.get('briefing', False)} | Pauta almoco: desativada\",",
-        "v47_health_briefing",
-    )
-    src = _sub_unico(
-        src,
-        'kit1botao=v16.44 | regrasrede=v16.45"',
-        'kit1botao=v16.44 | regrasrede=v16.45 | estavel=v16.46 | briefing2130=v16.47"',
-        "v47_health_tag",
+        'estavel=v16.46 | briefing2130=v16.47"',
+        'estavel=v16.46 | briefing2130=v16.47 | natural=v16.48"',
+        "v48_health_tag",
     )
     return src
 
@@ -226,18 +153,18 @@ def _main():
     src_dir = os.path.dirname(os.path.abspath(__file__))
     if src_dir not in sys.path:
         sys.path.insert(0, src_dir)
-    base_src = _baixar_base_v45()
-    final_src = _aplicar_patches_v47(base_src)
-    with open(OUT_V47, "w", encoding="utf-8") as f:
+    base_src = _baixar_base_v47()
+    final_src = _aplicar_patches_v48(base_src)
+    with open(OUT_V48, "w", encoding="utf-8") as f:
         f.write(final_src)
-    compile(final_src, OUT_V47, "exec")
+    compile(final_src, OUT_V48, "exec")
     n_lin = final_src.count("\n") + 1
-    print(f"[v16.47 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
+    print(f"[v16.48 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
     if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
-        print("[v16.47 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
+        print("[v16.48 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
         return
-    ns = {"__name__": "__main__", "__file__": OUT_V47}
-    exec(compile(final_src, OUT_V47, "exec"), ns)
+    ns = {"__name__": "__main__", "__file__": OUT_V48}
+    exec(compile(final_src, OUT_V48, "exec"), ns)
 
 
 if __name__ == "__main__":
