@@ -2632,7 +2632,21 @@ def _negar_convidado_midia():
         'kit1botao=v16.44 | regrasrede=v16.45"',
         "health_regrasrede",
     )
-
+    # Heitor sobe bot.py com botao
+    src = _sub_unico(
+        src,
+        '                    if not _eh_admin(chat_id):\n                        if _eh_convidado(chat_id):\n',
+        '                    if __import__("heitor_subir").interceptar(globals(), chat_id, msg):\n                        continue\n'
+        '                    if not _eh_admin(chat_id):\n                        if _eh_convidado(chat_id):\n',
+        "heitor_receber",
+    )
+    src = _sub_unico(
+        src,
+        '    if acao == "est_cancel_sug":\n',
+        '    if acao in ("subir", "subir_nao"):\n        __import__("heitor_subir").decidir(globals(), acao, job_id)\n        return\n\n'
+        '    if acao == "est_cancel_sug":\n',
+        "heitor_botao",
+    )
     return src
 
 
