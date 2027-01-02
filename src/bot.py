@@ -1,5 +1,5 @@
 # ==============================================================================
-# BOT MAGNUM — LAUNCHER 2027-01-01-v16.49 (encadeado na base imutavel 71cd334f)
+# BOT MAGNUM — LAUNCHER 2027-01-01-v16.50 (encadeado na base imutavel 71cd334f)
 # Inclui:
 #   - Tudo da v16.47 (heitor_subir, AMAZON_TAG 19h, Gemini cooldown por modelo,
 #     deleteWebhook + log 401/409/429 + /id, briefing automatico 21:30 BRT)
@@ -7,11 +7,16 @@
 #   - v16.49: memoria ampliada ([:1200] por msg, [:6000] bloco), q[:4000],
 #     max_tokens=2000, timeout=45, regras YouTube Shorts (1M views/10 dias)
 #     e diretriz de automacao 100% publica (sem revisao manual no privado).
+#   - v16.50: preservacao de pontuacao (. , ! ? ; :) + escape FFmpeg drawtext
+#     + modulo de busca automatica de clipes em movimento (Pexels B-roll 9:16).
 # ==============================================================================
 import hashlib
+import json
 import os
+import re
 import subprocess
 import sys
+import urllib.parse
 import urllib.request
 
 BASE_COMMIT = "71cd334f21381840302411d9e47b18c2f12d52f2"
@@ -19,44 +24,114 @@ BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE
 BASE_SHA256 = "7c90203ce7eac9b9a64027e2a3445ae0ba376c3f0566b720062a82d47344cf08"
 BASE_LAUNCHER = "/tmp/_magnum_v16_47_launcher.py"
 BASE_EXPANDED = "/tmp/bot_magnum_v16.47.py"
-OUT_V49 = "/tmp/bot_magnum_v16.49.py"
+OUT_V50 = "/tmp/bot_magnum_v16.50.py"
 
 
 def _sub_unico(src, antigo, novo, rotulo):
     qtd = src.count(antigo)
     if qtd != 1:
-        raise RuntimeError(f"[v16.49 patch] ancora '{rotulo}' encontrada {qtd}x (esperado 1)")
+        raise RuntimeError(f"[v16.50 patch] ancora '{rotulo}' encontrada {qtd}x (esperado 1)")
     return src.replace(antigo, novo, 1)
 
 
 def _baixar_base_v47():
-    req = urllib.request.Request(BASE_URL, headers={"User-Agent": "Magnum-v16.49-Loader"})
+    req = urllib.request.Request(BASE_URL, headers={"User-Agent": "Magnum-v16.50-Loader"})
     with urllib.request.urlopen(req, timeout=45) as resp:
         raw = resp.read()
     sha = hashlib.sha256(raw).hexdigest()
     if sha != BASE_SHA256:
-        raise RuntimeError(f"[v16.49 boot] SHA-256 divergente da base {BASE_COMMIT[:7]}: {sha}")
+        raise RuntimeError(f"[v16.50 boot] SHA-256 divergente da base {BASE_COMMIT[:7]}: {sha}")
     with open(BASE_LAUNCHER, "wb") as f:
         f.write(raw)
     env = dict(os.environ)
     env["MAGNUM_ONLY_BUILD"] = "1"
     proc = subprocess.run([sys.executable, BASE_LAUNCHER], env=env, capture_output=True, text=True)
     if proc.returncode != 0:
-        raise RuntimeError(f"[v16.49 boot] falha ao expandir base v16.47:\n{proc.stdout}\n{proc.stderr}")
+        raise RuntimeError(f"[v16.50 boot] falha ao expandir base v16.47:\n{proc.stdout}\n{proc.stderr}")
     if not os.path.exists(BASE_EXPANDED):
-        raise RuntimeError(f"[v16.49 boot] arquivo expandido {BASE_EXPANDED} nao encontrado.")
+        raise RuntimeError(f"[v16.50 boot] arquivo expandido {BASE_EXPANDED} nao encontrado.")
     with open(BASE_EXPANDED, "r", encoding="utf-8") as f:
         return f.read()
 
 
-def _aplicar_patches_v49(src):
+def _aplicar_patches_v50(src):
+    # 1) Atualiza versao
     src = _sub_unico(
         src,
         'VERSAO = "2026-12-30-v16.45"',
-        'VERSAO = "2027-01-01-v16.49"',
-        "v49_versao",
+        'VERSAO = "2027-01-01-v16.50"',
+        "v50_versao",
     )
 
+    # 2) Injeta helpers de pontuacao, escape FFmpeg e B-roll Pexels no topo seguro
+    helpers_v50 = '''
+# --- [v16.50] Helpers de Pontuacao, Escape FFmpeg e B-roll Pexels ---
+import re as _re_v50
+import urllib.parse as _urlparse_v50
+import urllib.request as _urlreq_v50
+import json as _json_v50
+
+def limpar_texto_preservando_pontuacao(texto: str) -> str:
+    """Mantem acentos e pontuacao gramatical (. , ! ? ; : ... - ' ")."""
+    if not texto:
+        return ""
+    texto = _re_v50.sub(r'\\s+', ' ', str(texto)).strip()
+    texto = _re_v50.sub(r'[^\\w\\s.,!?;:\\'"\\-áàâãéèêíïóôõöúçñÁÀÂÃÉÈÊÍÏÓÔÕÖÚÇÑ]', '', texto)
+    texto = _re_v50.sub(r'([.,!?;:])([^\\s\\d.,!?;:])', r'\\1 \\2', texto)
+    texto = _re_v50.sub(r'\\s+([.,!?;:])', r'\\1', texto)
+    return texto
+
+def escapar_para_ffmpeg_drawtext(texto: str) -> str:
+    """Escapa caracteres especiais para drawtext sem apagar pontuacao visivel."""
+    texto = str(texto or "")
+    texto = texto.replace("\\\\", "\\\\\\\\")
+    texto = texto.replace(":", "\\\\:")
+    texto = texto.replace("'", "\\\\'")
+    texto = texto.replace("%", "\\\\%")
+    return texto
+
+def ajustar_blocos_json(dados_json: list) -> list:
+    """Garante que frases terminadas em '.', '?' ou '!' sejam preservadas no JSON."""
+    blocos_corrigidos = []
+    for item in (dados_json or []):
+        texto_limpo = limpar_texto_preservando_pontuacao(item.get("texto", ""))
+        novo_item = dict(item)
+        novo_item["texto"] = texto_limpo
+        novo_item["texto_ffmpeg"] = escapar_para_ffmpeg_drawtext(texto_limpo)
+        blocos_corrigidos.append(novo_item)
+    return blocos_corrigidos
+
+def buscar_clipes_pexels(query: str, qtd: int = 3) -> list:
+    """Busca URLs de videos verticais (.mp4) na API gratuita do Pexels."""
+    api_key = os.environ.get("PEXELS_API_KEY", "").strip()
+    if not api_key or not query:
+        return []
+    q_enc = _urlparse_v50.quote(str(query).strip())
+    url = f"https://api.pexels.com/videos/search?query={q_enc}&orientation=portrait&per_page={max(1, int(qtd))}"
+    req = _urlreq_v50.Request(url, headers={"Authorization": api_key, "User-Agent": "Magnum-v16.50"})
+    try:
+        with _urlreq_v50.urlopen(req, timeout=20) as resp:
+            data = _json_v50.loads(resp.read().decode("utf-8"))
+        urls = []
+        for vid in (data.get("videos") or []):
+            files = vid.get("video_files") or []
+            mp4s = [f for f in files if str(f.get("file_type")) == "video/mp4" and f.get("link")]
+            if mp4s:
+                mp4s.sort(key=lambda x: int(x.get("height") or 0), reverse=True)
+                urls.append(mp4s[0]["link"])
+        return urls[:qtd]
+    except Exception:
+        return []
+# --- [v16.50] Fim dos Helpers ---
+'''
+    src = _sub_unico(
+        src,
+        'def executar_orquestrador(pergunta, escopo="admin"):',
+        helpers_v50 + '\n\ndef executar_orquestrador(pergunta, escopo="admin"):',
+        "v50_helpers_anchor",
+    )
+
+    # 3) Atualiza executar_orquestrador com v16.49 + regras v16.50 (pontuacao + B-roll)
     novo_orq = '''def executar_orquestrador(pergunta, escopo="admin"):
     q = _sanitizar_segredos_texto(str(pergunta or "").strip())
     if not q:
@@ -106,7 +181,10 @@ def _aplicar_patches_v49(src):
         "uso de IA marcado como Sim quando aplicavel; "
         "sempre programar upload em horario fixo diario; "
         "analise de 48h sem apagar video travado (meta >= 75% continuaram assistindo, duracao media e segundo onde a curva cai). "
-        "6) Audio: voce ouve audio no privado (transcreve) e responde em voz grave; se a voz falhar, responde em texto sem desculpas falsas. "
+        "6) Regras de Video/Legenda (v16.50): manter identidade visual Blade Runner (tom amarelado), zoom no rosto, logo no topo e audio normalizado. "
+        "Sempre preservar pontuacao gramatical completa (. , ! ? ; :) nos roteiros e JSONs de legenda, sem cortar frases no meio. "
+        "Quando sugerir cenas em JSON, incluir campo 'busca_video' em ingles para busca automatica de clipes em movimento (Pexels B-roll 9:16). "
+        "7) Audio: voce ouve audio no privado (transcreve) e responde em voz grave; se a voz falhar, responde em texto sem desculpas falsas. "
         "Nunca invente produto, preco, metrica ou que algo foi postado se nao constar no estado real."
     )
     if sub and sub != "orquestrador" and sub in PROMPTS_MAGNUM:
@@ -117,6 +195,7 @@ def _aplicar_patches_v49(src):
         f"Hoje: ofertas={slots_hj.get('ofertas', [])} frase={bool(slots_hj.get('frase'))} "
         f"livro={bool(slots_hj.get('livro'))} diario={bool(slots_hj.get('diario'))} "
         f"briefing={bool(slots_hj.get('briefing'))} | "
+        f"Pexels={'ativo' if os.environ.get('PEXELS_API_KEY') else 'aguardando_chave'} | "
         f"Etapa video: {ESTADO.get('etapa_estoico', 'livre')} | Ultimo erro: {str(ESTADO.get('ultimo_erro', 'nenhum'))[:80]}\\n\\n"
         f"RESUMO DA MEMORIA:\\n{resumo_txt[:1200]}\\n\\n"
         f"FATOS SALVOS:\\n{fatos_txt[:1600]}\\n\\n"
@@ -145,14 +224,15 @@ def _aplicar_patches_v49(src):
     idx_start = src.find('def executar_orquestrador(pergunta, escopo="admin"):')
     idx_end = src.find("\n\n\ndef ", idx_start + 10)
     if idx_start == -1 or idx_end == -1:
-        raise RuntimeError("[v16.49 patch] executar_orquestrador nao localizado.")
+        raise RuntimeError("[v16.50 patch] executar_orquestrador nao localizado.")
     src = src[:idx_start] + novo_orq + src[idx_end:]
 
+    # 4) Atualiza health tag
     src = _sub_unico(
         src,
         'estavel=v16.46 | briefing2130=v16.47"',
-        'estavel=v16.46 | briefing2130=v16.47 | natural=v16.48 | shorts_mem=v16.49"',
-        "v49_health_tag",
+        'estavel=v16.46 | briefing2130=v16.47 | natural=v16.48 | shorts_mem=v16.49 | pontuacao_broll=v16.50"',
+        "v50_health_tag",
     )
     return src
 
@@ -162,17 +242,17 @@ def _main():
     if src_dir not in sys.path:
         sys.path.insert(0, src_dir)
     base_src = _baixar_base_v47()
-    final_src = _aplicar_patches_v49(base_src)
-    with open(OUT_V49, "w", encoding="utf-8") as f:
+    final_src = _aplicar_patches_v50(base_src)
+    with open(OUT_V50, "w", encoding="utf-8") as f:
         f.write(final_src)
-    compile(final_src, OUT_V49, "exec")
+    compile(final_src, OUT_V50, "exec")
     n_lin = final_src.count("\n") + 1
-    print(f"[v16.49 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
+    print(f"[v16.50 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
     if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
-        print("[v16.49 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
+        print("[v16.50 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
         return
-    ns = {"__name__": "__main__", "__file__": OUT_V49}
-    exec(compile(final_src, OUT_V49, "exec"), ns)
+    ns = {"__name__": "__main__", "__file__": OUT_V50}
+    exec(compile(final_src, OUT_V50, "exec"), ns)
 
 
 if __name__ == "__main__":
