@@ -1,33 +1,35 @@
 import asyncio
+import json
 import os
 import subprocess
 import textwrap
+import urllib.parse
+import urllib.request
 import edge_tts
 from google import genai
 from PIL import Image, ImageDraw, ImageFont
 
 # ==========================================
-# CONFIGURAÇÕES GERAIS (MAGNUM PROMO - 3 CENAS LEVE RENDER)
+# CONFIGURAÇÕES GERAIS (MAGNUM PROMO - COM VÍDEO DE FUNDO REAL)
 # ==========================================
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+PEXELS_API_KEY = os.getenv("PEXELS_API_KEY", "").strip()
 VOZ_NARRACAO = "pt-BR-AntonioNeural"
+
 SAIDA_VIDEO = "promo_magnum_final.mp4"
 SAIDA_AUDIO = "narracao_magnum.mp3"
-SAIDA_LISTA = "cenas_magnum.txt"
-CENA_1 = "cena_1.png"
-CENA_2 = "cena_2.png"
-CENA_3 = "cena_3.png"
+SAIDA_BROLL = "broll_magnum.mp4"
+SAIDA_OVERLAY = "overlay_magnum.png"
 
 LARGURA = 720
 ALTURA = 1280
 
 
 def _carregar_fonte(tamanho: int):
-    caminhos = [
+    for c in [
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
         "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
-    ]
-    for c in caminhos:
+    ]:
         if os.path.exists(c):
             try:
                 return ImageFont.truetype(c, tamanho)
@@ -42,12 +44,12 @@ def gerar_roteiro_gemini(nome_produto: str, preco: str, beneficio: str) -> str:
         return (
             f"Atenção. Oportunidade real no Achados Magnum. "
             f"{nome_produto}. {beneficio}. "
-            f"Por apenas {preco}. Comenta foco e garante o link."
+            f"Por apenas {preco}. Comenta foco para receber o link."
         )
 
     client = genai.Client(api_key=GEMINI_API_KEY)
     prompt = f"""
-    Escreva um roteiro de locução para vídeo curto de propaganda (máximo 14 segundos, cerca de 30 a 35 palavras) em português do Brasil.
+    Escreva um roteiro de locução para vídeo curto de propaganda (máximo 14 segundos, 30 a 35 palavras) em português do Brasil.
     Produto: {nome_produto}
     Preço: {preco}
     Destaque: {beneficio}
@@ -81,87 +83,78 @@ def gerar_audio(texto: str, caminho_saida: str = SAIDA_AUDIO):
     asyncio.run(_salvar_audio(texto, caminho_saida))
 
 
-def _base_blade_runner(cor_topo=(8, 12, 22), cor_base=(18, 36, 56)):
-    """Cria fundo vertical estilo cyberpunk sóbrio (ciano + âmbar)."""
-    img = Image.new("RGB", (LARGURA, ALTURA), color=cor_topo)
-    draw = ImageDraw.Draw(img)
-    for y in range(ALTURA):
-        t = y / ALTURA
-        r = int(cor_topo[0] + (cor_base[0] - cor_topo[0]) * t)
-        g = int(cor_topo[1] + (cor_base[1] - cor_topo[1]) * t)
-        b = int(cor_topo[2] + (cor_base[2] - cor_topo[2]) * t)
-        draw.line([(0, y), (LARGURA, y)], fill=(r, g, b))
+def baixar_broll_pexels(termo_ingles: str, destino: str = SAIDA_BROLL) -> bool:
+    """Baixa 1 vídeo vertical real (MP4) do Pexels para usar como fundo em movimento."""
+    if not PEXELS_API_KEY:
+        print("[AVISO] PEXELS_API_KEY não configurada no Render. Usando fundo estático.")
+        return False
 
-    # Moldura fina minimalista
-    draw.rectangle([32, 80, LARGURA - 32, ALTURA - 80], outline=(0, 212, 255), width=3)
-    draw.line([(60, 175), (LARGURA - 60, 175)], fill=(255, 165, 0), width=4)
-    return img, draw
-
-
-def _colar_foto_produto(img, caminho_foto: str, y_topo: int = 230, altura_max: int = 440):
-    """Encaixa a foto real do produto no centro superior se existir."""
-    if not caminho_foto or not os.path.exists(caminho_foto):
-        return
+    q = urllib.parse.quote(termo_ingles)
+    url = f"https://api.pexels.com/videos/search?query={q}&orientation=portrait&per_page=3"
+    req = urllib.request.Request(
+        url,
+        headers={"Authorization": PEXELS_API_KEY, "User-Agent": "Magnum-Promo/1.0"},
+    )
     try:
-        prod = Image.open(caminho_foto).convert("RGB")
-        prod.thumbnail((LARGURA - 120, altura_max))
-        x = (LARGURA - prod.width) // 2
-        y = y_topo + (altura_max - prod.height) // 2
-        img.paste(prod, (x, y))
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        for vid in (data.get("videos") or []):
+            arquivos = [
+                f for f in (vid.get("video_files") or [])
+                if str(f.get("file_type")) == "video/mp4" and f.get("link")
+            ]
+            # Prefere HD leve (~720p) para não estourar RAM no Render
+            arquivos.sort(key=lambda x: abs(int(x.get("height") or 0) - 1280))
+            if arquivos:
+                link_mp4 = arquivos[0]["link"]
+                urllib.request.urlretrieve(link_mp4, destino)
+                if os.path.exists(destino) and os.path.getsize(destino) > 50_000:
+                    print(f"[OK] B-roll baixado do Pexels: {destino}")
+                    return True
     except Exception as e:
-        print(f"[AVISO] Falha ao colar foto do produto: {e}")
+        print(f"[AVISO] Falha ao baixar B-roll Pexels: {e}")
+    return False
 
 
-def criar_cenas(nome_produto: str, preco: str, beneficio: str, imagem_produto: str = None):
-    """Gera 3 quadros distintos para corte dinâmico."""
-    f_tag = _carregar_fonte(30)
+def criar_overlay_transparente(nome_produto: str, preco: str, beneficio: str, destino: str = SAIDA_OVERLAY):
+    """Cria uma camada PNG transparente com design limpo para sobrepor ao vídeo em movimento."""
+    img = Image.new("RGBA", (LARGURA, ALTURA), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+
+    # Gradiente escuro nas faixas superior e inferior para leitura perfeita sobre o vídeo
+    for y in range(ALTURA):
+        if y < 260:
+            alpha = int(190 * (1 - y / 260))
+            draw.line([(0, y), (LARGURA, y)], fill=(6, 10, 18, alpha))
+        elif y > ALTURA - 480:
+            alpha = int(215 * ((y - (ALTURA - 480)) / 480))
+            draw.line([(0, y), (LARGURA, y)], fill=(6, 10, 18, alpha))
+
+    f_tag = _carregar_fonte(28)
     f_titulo = _carregar_fonte(46)
-    f_sub = _carregar_fonte(38)
-    f_preco = _carregar_fonte(74)
-    f_cta = _carregar_fonte(42)
+    f_preco = _carregar_fonte(66)
+    f_cta = _carregar_fonte(34)
 
-    # --- CENA 1: CAPA DE IMPACTO ---
-    img1, d1 = _base_blade_runner((10, 12, 20), (35, 22, 12))
-    d1.text((60, 118), "ACHADOS MAGNUM", fill=(0, 212, 255), font=f_tag)
-    d1.rectangle([55, 230, 390, 290], fill=(255, 165, 0))
-    d1.text((75, 242), "OPORTUNIDADE", fill=(10, 12, 20), font=f_tag)
-    _colar_foto_produto(img1, imagem_produto, y_topo=330, altura_max=390)
+    # Topo: Selo Achados Magnum
+    draw.rectangle([40, 60, 360, 114], fill=(255, 165, 0, 240))
+    draw.text((62, 72), "ACHADOS MAGNUM", fill=(10, 12, 20, 255), font=f_tag)
 
-    linhas_prod = textwrap.wrap(nome_produto.upper(), width=18)
-    y_t = 760 if imagem_produto else 490
-    for linha in linhas_prod[:4]:
-        d1.text((60, y_t), linha, fill=(248, 248, 248), font=f_titulo)
-        y_t += 62
-    d1.text((60, ALTURA - 150), "CONFIRA AGORA", fill=(255, 185, 40), font=f_tag)
-    img1.save(CENA_1)
+    # Base: Nome do produto
+    linhas = textwrap.wrap(nome_produto.upper(), width=20)
+    y_t = ALTURA - 420
+    for linha in linhas[:3]:
+        draw.text((42, y_t + 2), linha, fill=(0, 0, 0, 220), font=f_titulo)
+        draw.text((40, y_t), linha, fill=(255, 255, 255, 255), font=f_titulo)
+        y_t += 56
 
-    # --- CENA 2: DESTAQUE / BENEFÍCIO ---
-    img2, d2 = _base_blade_runner((8, 18, 28), (10, 40, 52))
-    d2.text((60, 118), "POR QUE VALE A PENA", fill=(255, 185, 40), font=f_tag)
-    _colar_foto_produto(img2, imagem_produto, y_topo=240, altura_max=380)
+    # Preço em destaque
+    draw.rectangle([40, ALTURA - 235, 420, ALTURA - 140], fill=(10, 16, 28, 225), outline=(255, 185, 40, 255), width=4)
+    draw.text((64, ALTURA - 222), preco, fill=(255, 195, 45, 255), font=f_preco)
 
-    linhas_ben = textwrap.wrap(beneficio.upper(), width=20)
-    y_b = 690 if imagem_produto else 470
-    for linha in linhas_ben[:5]:
-        d2.text((60, y_b), linha, fill=(235, 248, 255), font=f_sub)
-        y_b += 56
-    d2.rectangle([55, ALTURA - 220, LARGURA - 55, ALTURA - 135], fill=(12, 32, 48), outline=(0, 212, 255), width=3)
-    d2.text((85, ALTURA - 196), "SELEÇÃO DIRETA MAGNUM", fill=(0, 212, 255), font=f_tag)
-    img2.save(CENA_2)
+    # CTA
+    draw.text((40, ALTURA - 108), "COMENTA: FOCO", fill=(0, 220, 255, 255), font=f_cta)
 
-    # --- CENA 3: PREÇO + CTA ---
-    img3, d3 = _base_blade_runner((16, 12, 22), (48, 26, 8))
-    d3.text((60, 118), "OFERTA CONFIRMADA", fill=(0, 212, 255), font=f_tag)
-
-    d3.text((60, 320), "POR APENAS:", fill=(210, 220, 230), font=f_sub)
-    d3.rectangle([50, 395, LARGURA - 50, 545], fill=(22, 28, 42), outline=(255, 165, 0), width=5)
-    d3.text((82, 428), preco, fill=(255, 195, 45), font=f_preco)
-
-    d3.rectangle([50, 720, LARGURA - 50, 880], fill=(0, 212, 255))
-    d3.text((130, 748), "COMENTA:", fill=(8, 12, 22), font=f_tag)
-    d3.text((130, 795), "FOCO", fill=(8, 12, 22), font=f_cta)
-    d3.text((60, ALTURA - 150), "LINK NO CANAL OFICIAL", fill=(240, 240, 240), font=f_tag)
-    img3.save(CENA_3)
+    img.save(destino, "PNG")
 
 
 def obter_duracao_audio(caminho_audio: str) -> float:
@@ -176,46 +169,46 @@ def obter_duracao_audio(caminho_audio: str) -> float:
         return 12.0
 
 
-def renderizar_video_3_cenas(caminho_audio: str, caminho_saida: str = SAIDA_VIDEO):
-    """
-    Concatena as 3 cenas em corte rápido com a duração exata do áudio.
-    Ultra-leve para o plano gratuito do Render (sem OOM).
-    """
-    dur_total = obter_duracao_audio(caminho_audio) + 0.4
-    d1 = round(dur_total * 0.34, 2)
-    d2 = round(dur_total * 0.34, 2)
-    d3 = round(dur_total - d1 - d2, 2)
+def renderizar_video_com_broll(caminho_audio: str, tem_broll: bool, caminho_saida: str = SAIDA_VIDEO):
+    """Combina vídeo real em movimento (ou fundo escuro) + overlay transparente + áudio."""
+    duracao = obter_duracao_audio(caminho_audio) + 0.4
 
-    with open(SAIDA_LISTA, "w", encoding="utf-8") as f:
-        f.write(f"file '{os.path.abspath(CENA_1)}'\n")
-        f.write(f"duration {d1}\n")
-        f.write(f"file '{os.path.abspath(CENA_2)}'\n")
-        f.write(f"duration {d2}\n")
-        f.write(f"file '{os.path.abspath(CENA_3)}'\n")
-        f.write(f"duration {d3}\n")
-        # Repetir o último frame evita corte precoce no demuxer concat
-        f.write(f"file '{os.path.abspath(CENA_3)}'\n")
+    if tem_broll and os.path.exists(SAIDA_BROLL):
+        cmd = [
+            "ffmpeg", "-y",
+            "-stream_loop", "-1", "-i", SAIDA_BROLL,
+            "-i", SAIDA_OVERLAY,
+            "-i", caminho_audio,
+            "-filter_complex",
+            (
+                f"[0:v]scale={LARGURA}:{ALTURA}:force_original_aspect_ratio=increase,"
+                f"crop={LARGURA}:{ALTURA},eq=contrast=1.12:saturation=1.18:brightness=-0.05[bg];"
+                f"[bg][1:v]overlay=0:0:format=auto,format=yuv420p[v]"
+            ),
+            "-map", "[v]", "-map", "2:a",
+            "-r", "24",
+            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26", "-threads", "1",
+            "-c:a", "aac", "-b:a", "96k",
+            "-t", f"{duracao:.2f}",
+            "-movflags", "+faststart",
+            caminho_saida
+        ]
+    else:
+        # Plano B leve se ainda não houver PEXELS_API_KEY
+        cmd = [
+            "ffmpeg", "-y",
+            "-f", "lavfi", "-i", f"color=c=#0b101b:s={LARGURA}x{ALTURA}:r=24",
+            "-i", SAIDA_OVERLAY,
+            "-i", caminho_audio,
+            "-filter_complex", "[0:v][1:v]overlay=0:0:format=auto,format=yuv420p[v]",
+            "-map", "[v]", "-map", "2:a",
+            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26", "-threads", "1",
+            "-c:a", "aac", "-b:a", "96k",
+            "-t", f"{duracao:.2f}",
+            "-movflags", "+faststart",
+            caminho_saida
+        ]
 
-    filtro = (
-        f"scale={LARGURA}:{ALTURA}:force_original_aspect_ratio=increase,"
-        f"crop={LARGURA}:{ALTURA},"
-        f"eq=contrast=1.10:saturation=1.15,"
-        f"format=yuv420p"
-    )
-
-    cmd = [
-        "ffmpeg", "-y",
-        "-f", "concat", "-safe", "0", "-i", SAIDA_LISTA,
-        "-i", caminho_audio,
-        "-vf", filtro,
-        "-r", "24",
-        "-c:v", "libx264", "-preset", "ultrafast", "-tune", "stillimage",
-        "-crf", "26", "-threads", "1",
-        "-c:a", "aac", "-b:a", "96k",
-        "-shortest",
-        "-movflags", "+faststart",
-        caminho_saida
-    ]
     subprocess.run(cmd, check=True)
     return caminho_saida
 
@@ -224,21 +217,25 @@ def gerar_video_propaganda_magnum(
     nome_produto: str,
     preco: str,
     beneficio: str,
-    imagem_produto_opcional: str = None
+    imagem_produto_opcional: str = None,
+    termo_broll_ingles: str = "power tool workshop drill sparks dark cinematic",
 ) -> str:
-    """Gera roteiro, áudio e vídeo dinâmico de 3 cenas."""
-    print("[1/4] Gerando roteiro no Gemini...")
+    """Pipeline completo: Roteiro + Voz + B-roll real Pexels + Overlay + Render FFmpeg."""
+    print("[1/5] Gerando roteiro no Gemini...")
     roteiro = gerar_roteiro_gemini(nome_produto, preco, beneficio)
     print(f"Roteiro: {roteiro}")
 
-    print("[2/4] Gerando narração neural...")
+    print("[2/5] Gerando narração neural...")
     gerar_audio(roteiro, SAIDA_AUDIO)
 
-    print("[3/4] Gerando 3 cenas em corte rápido...")
-    criar_cenas(nome_produto, preco, beneficio, imagem_produto_opcional)
+    print("[3/5] Buscando vídeo de fundo real no Pexels...")
+    tem_broll = baixar_broll_pexels(termo_broll_ingles, SAIDA_BROLL)
 
-    print("[4/4] Renderizando vídeo leve (3 cenas) com FFmpeg...")
-    video_final = renderizar_video_3_cenas(SAIDA_AUDIO, SAIDA_VIDEO)
+    print("[4/5] Gerando camada gráfica transparente...")
+    criar_overlay_transparente(nome_produto, preco, beneficio, SAIDA_OVERLAY)
+
+    print("[5/5] Renderizando vídeo final...")
+    video_final = renderizar_video_com_broll(SAIDA_AUDIO, tem_broll, SAIDA_VIDEO)
     print(f"Concluído: {video_final}")
     return video_final
 
