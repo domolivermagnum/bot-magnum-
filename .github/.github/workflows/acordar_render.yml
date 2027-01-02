@@ -1,8 +1,8 @@
 name: Acordar Render Magnum
-
 on:
   schedule:
     - cron: "50 9,11,12,14,17,20,22 * * *"
+    - cron: "20 0 * * *"
   workflow_dispatch:
 
 jobs:
@@ -11,6 +11,6 @@ jobs:
     steps:
       - name: Acordar servidor Render
         run: |
-          curl -fsS --max-time 65 --retry 3 --retry-delay 10 "https://bot-magnum.onrender.com/Health" || true
+          curl -fsS --max-time 65 --retry 3 --retry-delay 10 "https://bot-magnum.onrender.com/health" || true
           sleep 10
-          curl -fsS --max-time 30 "https://bot-magnum.onrender.com/Health" || true
+          curl -fsS --max-time 30 "https://bot-magnum.onrender.com/health" || true
