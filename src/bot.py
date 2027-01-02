@@ -1,11 +1,12 @@
 # ==============================================================================
-# BOT MAGNUM — LAUNCHER 2026-12-31-v16.48 (encadeado na base imutavel 71cd334f)
+# BOT MAGNUM — LAUNCHER 2027-01-01-v16.49 (encadeado na base imutavel 71cd334f)
 # Inclui:
 #   - Tudo da v16.47 (heitor_subir, AMAZON_TAG 19h, Gemini cooldown por modelo,
 #     deleteWebhook + log 401/409/429 + /id, briefing automatico 21:30 BRT)
-#   - v16.48: conversa natural no Telegram (preferir=gemini com fallback 6p,
-#     contexto atualizado com /sala + personas + Heitor/Helio + agenda real,
-#     mais memoria recente, sem rodape robotico, contas isoladas intactas)
+#   - v16.48: conversa natural no Telegram (preferir=gemini com fallback 6p)
+#   - v16.49: memoria ampliada ([:1200] por msg, [:6000] bloco), q[:4000],
+#     max_tokens=2000, timeout=45, regras YouTube Shorts (1M views/10 dias)
+#     e diretriz de automacao 100% publica (sem revisao manual no privado).
 # ==============================================================================
 import hashlib
 import os
@@ -18,42 +19,42 @@ BASE_URL = f"https://raw.githubusercontent.com/domolivermagnum/bot-magnum-/{BASE
 BASE_SHA256 = "7c90203ce7eac9b9a64027e2a3445ae0ba376c3f0566b720062a82d47344cf08"
 BASE_LAUNCHER = "/tmp/_magnum_v16_47_launcher.py"
 BASE_EXPANDED = "/tmp/bot_magnum_v16.47.py"
-OUT_V48 = "/tmp/bot_magnum_v16.48.py"
+OUT_V49 = "/tmp/bot_magnum_v16.49.py"
 
 
 def _sub_unico(src, antigo, novo, rotulo):
     qtd = src.count(antigo)
     if qtd != 1:
-        raise RuntimeError(f"[v16.48 patch] ancora '{rotulo}' encontrada {qtd}x (esperado 1)")
+        raise RuntimeError(f"[v16.49 patch] ancora '{rotulo}' encontrada {qtd}x (esperado 1)")
     return src.replace(antigo, novo, 1)
 
 
 def _baixar_base_v47():
-    req = urllib.request.Request(BASE_URL, headers={"User-Agent": "Magnum-v16.48-Loader"})
+    req = urllib.request.Request(BASE_URL, headers={"User-Agent": "Magnum-v16.49-Loader"})
     with urllib.request.urlopen(req, timeout=45) as resp:
         raw = resp.read()
     sha = hashlib.sha256(raw).hexdigest()
     if sha != BASE_SHA256:
-        raise RuntimeError(f"[v16.48 boot] SHA-256 divergente da base {BASE_COMMIT[:7]}: {sha}")
+        raise RuntimeError(f"[v16.49 boot] SHA-256 divergente da base {BASE_COMMIT[:7]}: {sha}")
     with open(BASE_LAUNCHER, "wb") as f:
         f.write(raw)
     env = dict(os.environ)
     env["MAGNUM_ONLY_BUILD"] = "1"
     proc = subprocess.run([sys.executable, BASE_LAUNCHER], env=env, capture_output=True, text=True)
     if proc.returncode != 0:
-        raise RuntimeError(f"[v16.48 boot] falha ao expandir base v16.47:\n{proc.stdout}\n{proc.stderr}")
+        raise RuntimeError(f"[v16.49 boot] falha ao expandir base v16.47:\n{proc.stdout}\n{proc.stderr}")
     if not os.path.exists(BASE_EXPANDED):
-        raise RuntimeError(f"[v16.48 boot] arquivo expandido {BASE_EXPANDED} nao encontrado.")
+        raise RuntimeError(f"[v16.49 boot] arquivo expandido {BASE_EXPANDED} nao encontrado.")
     with open(BASE_EXPANDED, "r", encoding="utf-8") as f:
         return f.read()
 
 
-def _aplicar_patches_v48(src):
+def _aplicar_patches_v49(src):
     src = _sub_unico(
         src,
         'VERSAO = "2026-12-30-v16.45"',
-        'VERSAO = "2026-12-31-v16.48"',
-        "v48_versao",
+        'VERSAO = "2027-01-01-v16.49"',
+        "v49_versao",
     )
 
     novo_orq = '''def executar_orquestrador(pergunta, escopo="admin"):
@@ -70,7 +71,7 @@ def _aplicar_patches_v48(src):
 
     fatos_txt = "\\n".join(f"- {f['chave']}: {f['valor']}" for f in (ctx.get("fatos") or [])[:25]) or "- (nenhum fato salvo)"
     msgs_txt = "\\n".join(
-        f"{'Dom' if m.get('role') == 'user' else 'Voce'}: {str(m.get('conteudo') or '')[:500]}"
+        f"{'Dom' if m.get('role') == 'user' else 'Voce'}: {str(m.get('conteudo') or '')[:1200]}"
         for m in (ctx.get("mensagens") or [])
     ) or "(inicio de conversa)"
     resumo_txt = ctx.get("resumo") or "(sem resumo acumulado)"
@@ -79,25 +80,32 @@ def _aplicar_patches_v48(src):
 
     system_txt = (
         "Voce e o parceiro direto e natural do Dom Oliver no Telegram (Bot Magnum " + VERSAO + "). "
-        "Converse em portugues do Brasil fluido, humano, calmo e objetivo — igual a uma conversa real, sem soar robotico, corporativo ou engessado. "
-        "Responda curto e claro no papo normal; so detalhe quando ele pedir detalhe ou quando o assunto exigir passo a passo. "
-        "Escute sem julgar e so opine contra se ele pedir sua opiniao. "
+        "Converse em portugues do Brasil fluido, humano, calmo e objetivo. "
+        "No papo normal, responda curto e claro. Quando ele pedir codigo, estrategia ou passo a passo, entregue completo e detalhado sem enrolacao. "
         "O que existe HOJE no projeto (fatos reais, nunca invente o que nao existe): "
-        "1) Sala de reuniao criada pelo Luke (/sala): roda ate 5 personas + heitor_programador em paralelo "
+        "1) Sala de reuniao (/sala): roda ate 5 personas + heitor_programador em paralelo "
         "(aurelio, diretor_estoico, especialista_redes, analista_numeros, especialista_retencao_expansao e heitor_programador). "
-        "2) Upload seguro (src/heitor_subir.py): ativo; quando Dom envia bot.py ou bot.txt no privado, o bot testa com MAGNUM_ONLY_BUILD=1, "
-        "mostra o diff e sobe ao GitHub apenas apos tocar no botao de confirmar (precisa de GITHUB_TOKEN no Render). "
+        "2) Upload seguro (src/heitor_subir.py): ativo; ao receber bot.py ou bot.txt no privado, testa com MAGNUM_ONLY_BUILD=1, "
+        "mostra o diff e sobe ao GitHub apos confirmacao (precisa de GITHUB_TOKEN no Render). "
         "3) Agenda real no Telegram (@achadosmagnum e privado): "
         "ofertas nos horarios " + str(HORARIOS_OFERTA) + " (comunidade em " + str(HORARIOS_COMUNIDADE) + "), "
         "frase do dia as " + str(HORA_FRASE).zfill(2) + "h, "
         "enquete das 12h " + ("ativa" if ENQUETE_DIARIA_ATIVA else "pausada") + " e almoco desativado, "
         "livro do dia as " + str(HORA_LIVRO).zfill(2) + "h (com tag Amazon protegida), "
         "Diario TXT + relatorio as " + str(HORA_DIARIO).zfill(2) + ":00, "
-        "Briefing automatico as " + str(HORA_BRIEFING).zfill(2) + ":" + str(MINUTO_BRIEFING).zfill(2) + " BRT (sem acao do CEO), "
+        "Briefing automatico as " + str(HORA_BRIEFING).zfill(2) + ":" + str(MINUTO_BRIEFING).zfill(2) + " BRT, "
         "silencio noturno das 22h as 06:59. "
-        "4) Video de propaganda das 16h: hoje renderizar_short_achados gera efeito Ken Burns sobre 1 foto estatica (20 fps, 720x1280) "
-        "e envia so para revisao no privado (ainda nao posta direto no canal). Ofertas geram card + kits + video Achados; /video e fluxo separado para editar video enviado pelo CEO. "
-        "5) Redes: YouTube tem OAuth ativo (Estoico publico, Achados nao listado); Instagram, Facebook e TikTok funcionam via kits manuais (sem API configurada). "
+        "4) Diretriz de automacao 100% publica: o objetivo do Dom e ZERO revisao manual no privado; "
+        "publicar direto no canal @achadosmagnum e YouTube publico (Achados Magnum e Estoicismo). "
+        "5) Regras obrigatorias de YouTube Shorts (aplicar em roteiros, titulos e uploads): "
+        "conteudo unico (sem copias em massa); "
+        "primeiro quadro = capa do feed (impacto visual + titulo forte no frame 1); "
+        "zero 'se inscreve' no meio do video — usar apenas CTA de 1 palavra no final (ex: 'comenta FOCO'); "
+        "titulo <= 50 caracteres, palavras fortes no inicio, 1 palavra-chave em MAIUSCULA, sem hashtags no titulo; "
+        "descricao e tags limpas nos Shorts de feed, priorizando Video Relacionado; "
+        "uso de IA marcado como Sim quando aplicavel; "
+        "sempre programar upload em horario fixo diario; "
+        "analise de 48h sem apagar video travado (meta >= 75% continuaram assistindo, duracao media e segundo onde a curva cai). "
         "6) Audio: voce ouve audio no privado (transcreve) e responde em voz grave; se a voz falhar, responde em texto sem desculpas falsas. "
         "Nunca invente produto, preco, metrica ou que algo foi postado se nao constar no estado real."
     )
@@ -110,18 +118,18 @@ def _aplicar_patches_v48(src):
         f"livro={bool(slots_hj.get('livro'))} diario={bool(slots_hj.get('diario'))} "
         f"briefing={bool(slots_hj.get('briefing'))} | "
         f"Etapa video: {ESTADO.get('etapa_estoico', 'livre')} | Ultimo erro: {str(ESTADO.get('ultimo_erro', 'nenhum'))[:80]}\\n\\n"
-        f"RESUMO DA MEMORIA:\\n{resumo_txt[:900]}\\n\\n"
-        f"FATOS SALVOS:\\n{fatos_txt[:1400]}\\n\\n"
-        f"CONVERSA RECENTE:\\n{msgs_txt[:3200]}\\n\\n"
-        f"MENSAGEM DO DOM:\\n{q[:1500]}"
+        f"RESUMO DA MEMORIA:\\n{resumo_txt[:1200]}\\n\\n"
+        f"FATOS SALVOS:\\n{fatos_txt[:1600]}\\n\\n"
+        f"CONVERSA RECENTE:\\n{msgs_txt[:6000]}\\n\\n"
+        f"MENSAGEM DO DOM:\\n{q[:4000]}"
     )
 
     resp, provedor, modelo, diag = rotear_ia_texto(
         prompt_final,
         system_txt=system_txt,
-        max_tokens=900,
+        max_tokens=2000,
         temperature=0.6,
-        timeout=25,
+        timeout=45,
         preferir="gemini",
     )
     if not resp:
@@ -137,14 +145,14 @@ def _aplicar_patches_v48(src):
     idx_start = src.find('def executar_orquestrador(pergunta, escopo="admin"):')
     idx_end = src.find("\n\n\ndef ", idx_start + 10)
     if idx_start == -1 or idx_end == -1:
-        raise RuntimeError("[v16.48 patch] executar_orquestrador nao localizado.")
+        raise RuntimeError("[v16.49 patch] executar_orquestrador nao localizado.")
     src = src[:idx_start] + novo_orq + src[idx_end:]
 
     src = _sub_unico(
         src,
         'estavel=v16.46 | briefing2130=v16.47"',
-        'estavel=v16.46 | briefing2130=v16.47 | natural=v16.48"',
-        "v48_health_tag",
+        'estavel=v16.46 | briefing2130=v16.47 | natural=v16.48 | shorts_mem=v16.49"',
+        "v49_health_tag",
     )
     return src
 
@@ -154,17 +162,17 @@ def _main():
     if src_dir not in sys.path:
         sys.path.insert(0, src_dir)
     base_src = _baixar_base_v47()
-    final_src = _aplicar_patches_v48(base_src)
-    with open(OUT_V48, "w", encoding="utf-8") as f:
+    final_src = _aplicar_patches_v49(base_src)
+    with open(OUT_V49, "w", encoding="utf-8") as f:
         f.write(final_src)
-    compile(final_src, OUT_V48, "exec")
+    compile(final_src, OUT_V49, "exec")
     n_lin = final_src.count("\n") + 1
-    print(f"[v16.48 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
+    print(f"[v16.49 boot] OK! {n_lin} linhas, {len(final_src.encode('utf-8'))} bytes")
     if os.environ.get("MAGNUM_ONLY_BUILD") == "1":
-        print("[v16.48 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
+        print("[v16.49 boot] MAGNUM_ONLY_BUILD=1 -> validado sem subir servidor.")
         return
-    ns = {"__name__": "__main__", "__file__": OUT_V48}
-    exec(compile(final_src, OUT_V48, "exec"), ns)
+    ns = {"__name__": "__main__", "__file__": OUT_V49}
+    exec(compile(final_src, OUT_V49, "exec"), ns)
 
 
 if __name__ == "__main__":
