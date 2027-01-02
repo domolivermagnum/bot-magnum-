@@ -1,419 +1,280 @@
+# ==============================================================================
+# src/video_promo_magnum.py — Padrao Oficial "Esmerilhadeira" (ACHADOS MAGNUM)
+# Cena 1: Selo "OFERTA IMPERDÍVEL!", Foto real no card branco, Titulo, Preco e Loja
+# Cena 2: "ACHADOS MAGNUM", botao "LINK NA BIO", "Disponível na <Loja>", "TOQUE E APROVEITE"
+# Blindagens:
+#   - Nome unico por timestamp (sem colisao / sem tela verde)
+#   - Retry automatico no Edge-TTS (pt-BR-AntonioNeural -> pt-BR-FranciscaNeural)
+#   - Extracao automatica da foto real (og:image) do link da oferta
+# ==============================================================================
 import asyncio
-import html
 import os
 import re
 import subprocess
-import textwrap
+import time
+import urllib.parse
 import urllib.request
-import edge_tts
-from google import genai
+from io import BytesIO
+
 from PIL import Image, ImageDraw, ImageFont
 
-# ==========================================
-# CONFIGURAÇÕES GERAIS (MAGNUM PROMO - PADRÃO ESMERILHADEIRA)
-# ==========================================
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
-VOZ_NARRACAO = "pt-BR-AntonioNeural"
-
-PASTA_ASSETS = os.path.join(os.path.dirname(__file__), "assets")
-SAIDA_VIDEO = "promo_magnum_final.mp4"
-SAIDA_AUDIO = "narracao_magnum.mp3"
-SAIDA_IMG_PROD = "produto_original_magnum.jpg"
-SAIDA_CLIP_HOOK = "hook_3s.mp4"
-SAIDA_VIDEO_CORPO = "corpo_magnum.mp4"
-SAIDA_LISTA_FINAL = "concat_final.txt"
-SAIDA_LISTA_CENAS = "cenas_magnum.txt"
-CENA_1 = "cena_1_oferta.png"
-CENA_2 = "cena_2_final.png"
-
-LARGURA = 720
-ALTURA = 1280
+W, H = 720, 1280
+TMP_DIR = "/tmp/magnum_promos"
+os.makedirs(TMP_DIR, exist_ok=True)
 
 
-def _carregar_fonte(tamanho: int):
-    for c in [
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
-    ]:
-        if os.path.exists(c):
-            try:
-                return ImageFont.truetype(c, tamanho)
-            except OSError:
-                pass
+def _carregar_fonte(tamanho: int, negrito: bool = True):
+    candidatos = (
+        [
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+            "/usr/share/fonts/truetype/freefont/FreeSansBold.ttf",
+        ]
+        if negrito
+        else [
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+            "/usr/share/fonts/truetype/freefont/FreeSans.ttf",
+        ]
+    )
+    for caminho in candidatos:
+        if os.path.exists(caminho):
+            return ImageFont.truetype(caminho, tamanho)
     return ImageFont.load_default()
 
 
-def _medir_texto(draw: ImageDraw.ImageDraw, texto: str, fonte):
-    bbox = draw.textbbox((0, 0), texto, font=fonte)
-    return bbox[2] - bbox[0], bbox[3] - bbox[1]
-
-
-def gerar_roteiro_gemini(nome_produto: str, preco: str, beneficio: str, desconto: str = "", loja: str = "Amazon") -> str:
-    """Gera roteiro direto de ~10 a 12s no estilo da propaganda da esmerilhadeira."""
-    desc_txt = f" com {desconto} de desconto" if desconto else ""
-    fallback = (
-        f"Oferta imperdível na {loja}. {nome_produto}{desc_txt}. "
-        f"{beneficio}. Por apenas {preco}. Link na bio."
-    )
-    if not GEMINI_API_KEY:
-        return fallback
-
-    try:
-        client = genai.Client(api_key=GEMINI_API_KEY)
-        prompt = f"""
-        Escreva um roteiro de locução para vídeo curto de propaganda comercial (10 a 12 segundos, 25 a 30 palavras) em português do Brasil.
-        Produto: {nome_produto}
-        Preço: {preco}
-        Desconto: {desconto or "oferta"}
-        Loja: {loja}
-        Destaque: {beneficio}
-
-        Regras:
-        - Tom firme, rápido e comercial.
-        - Sem emojis, sem asteriscos, sem marcações de cena. Apenas o texto exato que será narrado.
-        - Finalize exatamente com: Link na bio.
-        """
-        response = client.models.generate_content(
-            model="gemini-2.5-flash",
-            contents=prompt,
-        )
-        txt = (response.text or "").strip().replace("*", "").replace("#", "")
-        return txt if txt else fallback
-    except Exception as e:
-        print(f"[AVISO] Fallback de roteiro acionado: {e}")
-        return fallback
-
-
-async def _salvar_audio(texto: str, caminho_saida: str):
-    communicate = edge_tts.Communicate(texto, VOZ_NARRACAO, rate="+12%", pitch="-4Hz")
-    await communicate.save(caminho_saida)
-
-
-def gerar_audio(texto: str, caminho_saida: str = SAIDA_AUDIO):
-    asyncio.run(_salvar_audio(texto, caminho_saida))
-
-
-def _baixar_arquivo(url: str, destino: str, timeout: int = 20) -> bool:
+def _baixar_bytes(url: str, timeout: int = 15) -> bytes:
     req = urllib.request.Request(
         url,
         headers={
             "User-Agent": (
-                "Mozilla/5.0 (Linux; Android 14; SM-S921B) "
-                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
             )
         },
     )
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            dados = resp.read()
-        if len(dados) > 5_000:
-            with open(destino, "wb") as f:
-                f.write(dados)
-            return True
-    except Exception as e:
-        print(f"[AVISO] Falha ao baixar imagem ({url}): {e}")
-    return False
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read()
 
 
-def baixar_foto_original_da_url(url_pagina: str, destino: str = SAIDA_IMG_PROD) -> bool:
-    """Extrai a foto original do anúncio (og:image / twitter:image / hiRes) e baixa."""
-    if not url_pagina:
-        return False
-
-    if re.search(r"\.(jpg|jpeg|png|webp)(\?|$)", url_pagina, re.IGNORECASE):
-        if _baixar_arquivo(url_pagina, destino):
-            print(f"[OK] Imagem direta baixada: {destino}")
-            return True
-
-    req = urllib.request.Request(
-        url_pagina,
-        headers={
-            "User-Agent": (
-                "Mozilla/5.0 (Linux; Android 14; SM-S921B) "
-                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
-            ),
-            "Accept-Language": "pt-BR,pt;q=0.9",
-        },
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            pagina = resp.read().decode("utf-8", errors="ignore")
-    except Exception as e:
-        print(f"[AVISO] Não foi possível abrir a página do produto: {e}")
-        return False
-
-    padroes = [
-        r'<meta[^>]+property=["\']og:image["\'][^>]+content=["\']([^"\']+)["\']',
-        r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\']og:image["\']',
-        r'<meta[^>]+name=["\']twitter:image["\'][^>]+content=["\']([^"\']+)["\']',
-        r'"hiRes"\s*:\s*"(https://[^"]+)"',
-        r'"large"\s*:\s*"(https://[^"]+\.(?:jpg|jpeg|png|webp)[^"]*)"',
-    ]
-
-    for padrao in padroes:
-        m = re.search(padrao, pagina, re.IGNORECASE)
-        if m:
-            img_url = html.unescape(m.group(1)).replace("\\u002F", "/")
-            if img_url.startswith("//"):
-                img_url = "https:" + img_url
-            if _baixar_arquivo(img_url, destino):
-                print(f"[OK] Foto original extraída: {img_url}")
-                return True
-    return False
-
-
-def _desenhar_selo_central(draw, texto: str, y: int, fonte, cor_fundo, cor_texto, pad_x=28, pad_y=12, raio=14):
-    w, h = _medir_texto(draw, texto, fonte)
-    x = (LARGURA - (w + pad_x * 2)) // 2
-    draw.rounded_rectangle([x, y, x + w + pad_x * 2, y + h + pad_y * 2], radius=raio, fill=cor_fundo)
-    draw.text((x + pad_x, y + pad_y), texto, fill=cor_texto, font=fonte)
-    return y + h + pad_y * 2
-
-
-def _desenhar_bloco_central(draw, linhas, y_inicio: int, fonte, cor_texto=(255, 255, 255), espaco=12):
-    y = y_inicio
-    for linha in linhas:
-        w, h = _medir_texto(draw, linha, fonte)
-        x = (LARGURA - w) // 2
-        draw.text((x + 2, y + 2), linha, fill=(0, 0, 0), font=fonte)
-        draw.text((x, y), linha, fill=cor_texto, font=fonte)
-        y += h + espaco
-    return y
-
-
-def _criar_fundo_gradiente(cor_topo=(12, 16, 26), cor_base=(24, 30, 44)):
-    img = Image.new("RGB", (LARGURA, ALTURA), cor_topo)
-    draw = ImageDraw.Draw(img)
-    for y in range(ALTURA):
-        t = y / ALTURA
-        r = int(cor_topo[0] + (cor_base[0] - cor_topo[0]) * t)
-        g = int(cor_topo[1] + (cor_base[1] - cor_topo[1]) * t)
-        b = int(cor_topo[2] + (cor_base[2] - cor_topo[2]) * t)
-        draw.line([(0, y), (LARGURA, y)], fill=(r, g, b))
-    return img, draw
-
-
-def criar_cenas_esmerilhadeira(
-    nome_produto: str,
-    preco: str,
-    desconto: str = "",
-    loja: str = "Amazon",
-    caminho_img: str = None,
-):
-    """
-    CENA 1 (Oferta): Selo 'OFERTA IMPERDÍVEL!' + Foto Original em card branco + Selo % OFF + Preço.
-    CENA 2 (Final): Tela limpa 'LINK NA BIO' + 'ACHADOS MAGNUM' + Disponível na loja.
-    """
-    f_badge = _carregar_fonte(30)
-    f_off = _carregar_fonte(36)
-    f_titulo = _carregar_fonte(34)
-    f_preco = _carregar_fonte(58)
-    f_loja = _carregar_fonte(28)
-    f_cta = _carregar_fonte(54)
-    f_marca = _carregar_fonte(38)
-
-    # --- CENA 1: OFERTA COM FOTO ORIGINAL ---
-    img1, d1 = _criar_fundo_gradiente((14, 18, 28), (30, 20, 12))
-    _desenhar_selo_central(d1, "OFERTA IMPERDÍVEL!", 58, f_badge, (255, 165, 0), (12, 12, 16))
-
-    # Card branco com a foto real do produto
-    card_top = 155
-    card_h = 540
-    if caminho_img and os.path.exists(caminho_img):
+def _obter_imagem_produto(url_produto: str):
+    if not url_produto or not url_produto.startswith("http"):
+        return None
+    u_low = url_produto.lower()
+    # Se ja for link direto de imagem
+    if any(u_low.split("?")[0].endswith(ext) for ext in (".jpg", ".jpeg", ".png", ".webp")):
         try:
-            prod = Image.open(caminho_img).convert("RGBA")
-            prod.thumbnail((LARGURA - 110, card_h - 40), Image.Resampling.LANCZOS)
-            cw = max(prod.width + 48, 360)
-            ch = max(prod.height + 48, 360)
-            cx = (LARGURA - cw) // 2
-            cy = card_top + (card_h - ch) // 2
-            d1.rounded_rectangle(
-                [cx, cy, cx + cw, cy + ch],
-                radius=26,
-                fill=(255, 255, 255),
-                outline=(255, 165, 0),
-                width=5,
-            )
-            px = (LARGURA - prod.width) // 2
-            py = cy + (ch - prod.height) // 2
-            img1.paste(prod, (px, py), prod)
-        except Exception as e:
-            print(f"[AVISO] Erro ao colar foto real na cena 1: {e}")
+            return Image.open(BytesIO(_baixar_bytes(url_produto))).convert("RGB")
+        except Exception:
+            return None
 
-    # Nome do produto
-    linhas_nome = textwrap.wrap(nome_produto.upper(), width=26)[:2]
-    y_after = _desenhar_bloco_central(d1, linhas_nome, 735, f_titulo, (245, 245, 245))
+    # Caso contrario, tenta puxar og:image da pagina da oferta
+    try:
+        html = _baixar_bytes(url_produto, timeout=15).decode("utf-8", errors="ignore")
+        padroes = [
+            r'<meta[^>]+property=["\']og:image["\'][^>]+content=["\']([^"\']+)["\']',
+            r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\']og:image["\']',
+            r'<meta[^>]+name=["\']twitter:image["\'][^>]+content=["\']([^"\']+)["\']',
+        ]
+        for padrao in padroes:
+            m = re.search(padrao, html, flags=re.IGNORECASE)
+            if m:
+                img_url = urllib.parse.urljoin(url_produto, m.group(1).strip())
+                return Image.open(BytesIO(_baixar_bytes(img_url))).convert("RGB")
+    except Exception:
+        pass
+    return None
 
-    # Selo de desconto (ex: 43% OFF)
-    y_preco = y_after + 18
-    if desconto:
-        y_preco = _desenhar_selo_central(
-            d1, desconto.upper(), y_after + 14, f_off, (220, 38, 38), (255, 255, 255), pad_x=30, pad_y=10
-        ) + 22
 
-    # Caixa de preço auto-ajustável
-    w_p, h_p = _medir_texto(d1, preco, f_preco)
-    bx = (LARGURA - (w_p + 58)) // 2
-    d1.rounded_rectangle(
-        [bx, y_preco, bx + w_p + 58, y_preco + h_p + 32],
-        radius=18,
-        fill=(12, 18, 30),
-        outline=(255, 195, 45),
-        width=4,
-    )
-    d1.text((bx + 29, y_preco + 14), preco, fill=(255, 195, 45), font=f_preco)
+def _quebrar_linhas(draw, texto: str, fonte, largura_max: int, max_linhas: int = 3):
+    palavras = str(texto or "").upper().split()
+    linhas, atual = [], ""
+    for p in palavras:
+        teste = f"{atual} {p}".strip()
+        if draw.textlength(teste, font=fonte) <= largura_max:
+            atual = teste
+        else:
+            if atual:
+                linhas.append(atual)
+            atual = p
+    if atual:
+        linhas.append(atual)
+    return linhas[:max_linhas]
+
+
+def _render_cena_1(caminho_png: str, nome: str, preco: str, loja: str, desconto: str, img_prod):
+    img = Image.new("RGB", (W, H), (14, 14, 16))
+    draw = ImageDraw.Draw(img)
+
+    # Selo superior "OFERTA IMPERDÍVEL!"
+    selo_txt = f"OFERTA IMPERDÍVEL! {desconto}".strip() if desconto else "OFERTA IMPERDÍVEL!"
+    f_selo = _carregar_fonte(34, negrito=True)
+    draw.rounded_rectangle([60, 48, W - 60, 118], radius=32, fill=(220, 38, 38))
+    sw = draw.textlength(selo_txt, font=f_selo)
+    draw.text(((W - sw) / 2, 63), selo_txt, font=f_selo, fill=(255, 255, 255))
+
+    # Card branco com foto real do produto
+    card_box = [60, 150, W - 60, 670]
+    draw.rounded_rectangle(card_box, radius=28, fill=(255, 255, 255))
+    if img_prod is not None:
+        max_w = (card_box[2] - card_box[0]) - 40
+        max_h = (card_box[3] - card_box[1]) - 40
+        foto = img_prod.copy()
+        foto.thumbnail((max_w, max_h), Image.Resampling.LANCZOS)
+        px = card_box[0] + (card_box[2] - card_box[0] - foto.width) // 2
+        py = card_box[1] + (card_box[3] - card_box[1] - foto.height) // 2
+        img.paste(foto, (px, py))
+
+    # Titulo em destaque
+    f_titulo = _carregar_fonte(42, negrito=True)
+    linhas = _quebrar_linhas(draw, nome, f_titulo, W - 96, max_linhas=3)
+    y_txt = 710
+    for linha in linhas:
+        lw = draw.textlength(linha, font=f_titulo)
+        draw.text(((W - lw) / 2, y_txt), linha, font=f_titulo, fill=(255, 255, 255))
+        y_txt += 54
+
+    # Caixa de preco em destaque
+    f_preco = _carregar_fonte(76, negrito=True)
+    y_preco = max(y_txt + 30, 915)
+    draw.rounded_rectangle([80, y_preco, W - 80, y_preco + 130], radius=24, fill=(250, 204, 21))
+    pw = draw.textlength(preco, font=f_preco)
+    draw.text(((W - pw) / 2, y_preco + 22), preco, font=f_preco, fill=(14, 14, 16))
 
     # Loja
-    _desenhar_bloco_central(d1, [f"na {loja}"], y_preco + h_p + 54, f_loja, (205, 215, 225))
-    img1.save(CENA_1)
+    f_loja = _carregar_fonte(34, negrito=False)
+    loja_txt = f"na {loja}"
+    lw = draw.textlength(loja_txt, font=f_loja)
+    draw.text(((W - lw) / 2, y_preco + 160), loja_txt, font=f_loja, fill=(212, 212, 216))
 
-    # --- CENA 2: TELA FINAL DE CONVERSÃO ---
-    img2, d2 = _criar_fundo_gradiente((10, 14, 24), (16, 26, 40))
-    _desenhar_selo_central(d2, "ACHADOS MAGNUM", 260, f_marca, (255, 165, 0), (10, 12, 20), pad_x=36, pad_y=18)
-
-    # Botão principal LINK NA BIO
-    w_c, h_c = _medir_texto(d2, "LINK NA BIO", f_cta)
-    cx = (LARGURA - (w_c + 80)) // 2
-    cy = 520
-    d2.rounded_rectangle([cx, cy, cx + w_c + 80, cy + h_c + 44], radius=24, fill=(0, 212, 255))
-    d2.text((cx + 40, cy + 20), "LINK NA BIO", fill=(8, 12, 22), font=f_cta)
-
-    _desenhar_bloco_central(d2, [f"Disponível na {loja}"], 720, f_badge, (235, 245, 255))
-    _desenhar_bloco_central(d2, ["TOQUE E APROVEITE"], 800, f_loja, (255, 195, 45))
-    img2.save(CENA_2)
+    img.save(caminho_png)
 
 
-def _encontrar_clipe_abertura() -> str:
-    """Procura o primeiro .mp4 curto na pasta src/assets/ para usar como gancho de 3s."""
-    if not os.path.isdir(PASTA_ASSETS):
-        return ""
-    for arq in sorted(os.listdir(PASTA_ASSETS)):
-        if arq.lower().endswith(".mp4"):
-            return os.path.join(PASTA_ASSETS, arq)
-    return ""
+def _render_cena_2(caminho_png: str, loja: str):
+    img = Image.new("RGB", (W, H), (14, 14, 16))
+    draw = ImageDraw.Draw(img)
+
+    # Titulo da marca
+    f_marca = _carregar_fonte(58, negrito=True)
+    m_txt = "ACHADOS MAGNUM"
+    mw = draw.textlength(m_txt, font=f_marca)
+    draw.text(((W - mw) / 2, 330), m_txt, font=f_marca, fill=(250, 204, 21))
+
+    # Botao "LINK NA BIO"
+    draw.rounded_rectangle([90, 500, W - 90, 640], radius=36, fill=(220, 38, 38))
+    f_btn = _carregar_fonte(54, negrito=True)
+    b_txt = "LINK NA BIO"
+    bw = draw.textlength(b_txt, font=f_btn)
+    draw.text(((W - bw) / 2, 538), b_txt, font=f_btn, fill=(255, 255, 255))
+
+    # Disponivel na <Loja>
+    f_sub = _carregar_fonte(36, negrito=False)
+    s_txt = f"Disponível na {loja}"
+    sw = draw.textlength(s_txt, font=f_sub)
+    draw.text(((W - sw) / 2, 700), s_txt, font=f_sub, fill=(228, 228, 231))
+
+    # Rodape "TOQUE E APROVEITE"
+    f_cta = _carregar_fonte(42, negrito=True)
+    c_txt = "TOQUE E APROVEITE"
+    cw = draw.textlength(c_txt, font=f_cta)
+    draw.text(((W - cw) / 2, 820), c_txt, font=f_cta, fill=(250, 204, 21))
+
+    img.save(caminho_png)
 
 
-def obter_duracao_audio(caminho_audio: str) -> float:
-    cmd = [
-        "ffprobe", "-v", "error", "-show_entries", "format=duration",
-        "-of", "default=noprint_wrappers=1:nokey=1", caminho_audio
-    ]
-    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+async def _sintetizar_edge_tts(texto: str, voz: str, saida_mp3: str):
+    import edge_tts
+
+    com = edge_tts.Communicate(texto, voz, rate="+5%")
+    await com.save(saida_mp3)
+
+
+def _gerar_audio(roteiro: str, saida_mp3: str, duracao_fallback: float = 14.0):
+    vozes = ["pt-BR-AntonioNeural", "pt-BR-FranciscaNeural"]
+    for tentativa in range(3):
+        voz = vozes[tentativa % len(vozes)]
+        try:
+            asyncio.run(_sintetizar_edge_tts(roteiro, voz, saida_mp3))
+            if os.path.exists(saida_mp3) and os.path.getsize(saida_mp3) > 1024:
+                return True
+        except Exception:
+            time.sleep(1.5)
+
+    # Fallback silencioso se o servidor da Microsoft bloquear o IP (nunca aborta o video)
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=24000:cl=mono",
+            "-t", str(duracao_fallback), "-q:a", "9", "-acodec", "libmp3lame", saida_mp3,
+        ],
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    return False
+
+
+def _duracao_audio(caminho_mp3: str) -> float:
     try:
-        return float(res.stdout.strip())
-    except ValueError:
-        return 10.0
-
-
-def renderizar_video_esmerilhadeira(caminho_audio: str, caminho_saida: str = SAIDA_VIDEO):
-    dur_total = obter_duracao_audio(caminho_audio) + 0.4
-    clipe_hook = _encontrar_clipe_abertura()
-    dur_hook = 3.0 if clipe_hook else 0.0
-
-    dur_corpo = max(4.0, dur_total - dur_hook)
-    d_oferta = round(dur_corpo * 0.68, 2)
-    d_final = round(dur_corpo - d_oferta, 2)
-
-    with open(SAIDA_LISTA_CENAS, "w", encoding="utf-8") as f:
-        f.write(f"file '{os.path.abspath(CENA_1)}'\n")
-        f.write(f"duration {d_oferta}\n")
-        f.write(f"file '{os.path.abspath(CENA_2)}'\n")
-        f.write(f"duration {d_final}\n")
-        f.write(f"file '{os.path.abspath(CENA_2)}'\n")
-
-    # 1) Renderiza corpo (Oferta + Tela Final)
-    cmd_corpo = [
-        "ffmpeg", "-y",
-        "-f", "concat", "-safe", "0", "-i", SAIDA_LISTA_CENAS,
-        "-vf", f"scale={LARGURA}:{ALTURA}:force_original_aspect_ratio=increase,crop={LARGURA}:{ALTURA},format=yuv420p",
-        "-r", "24", "-an",
-        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26", "-threads", "1",
-        SAIDA_VIDEO_CORPO
-    ]
-    subprocess.run(cmd_corpo, check=True)
-
-    if clipe_hook:
-        # 2) Normaliza os primeiros 3s do clipe de ação da pasta assets/
-        cmd_hook = [
-            "ffmpeg", "-y",
-            "-i", clipe_hook,
-            "-t", "3",
-            "-vf", f"scale={LARGURA}:{ALTURA}:force_original_aspect_ratio=increase,crop={LARGURA}:{ALTURA},format=yuv420p",
-            "-r", "24", "-an",
-            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26", "-threads", "1",
-            SAIDA_CLIP_HOOK
-        ]
-        subprocess.run(cmd_hook, check=True)
-
-        with open(SAIDA_LISTA_FINAL, "w", encoding="utf-8") as f:
-            f.write(f"file '{os.path.abspath(SAIDA_CLIP_HOOK)}'\n")
-            f.write(f"file '{os.path.abspath(SAIDA_VIDEO_CORPO)}'\n")
-
-        cmd_final = [
-            "ffmpeg", "-y",
-            "-f", "concat", "-safe", "0", "-i", SAIDA_LISTA_FINAL,
-            "-i", caminho_audio,
-            "-c:v", "copy",
-            "-c:a", "aac", "-b:a", "96k",
-            "-shortest",
-            "-movflags", "+faststart",
-            caminho_saida
-        ]
-    else:
-        cmd_final = [
-            "ffmpeg", "-y",
-            "-i", SAIDA_VIDEO_CORPO,
-            "-i", caminho_audio,
-            "-c:v", "copy",
-            "-c:a", "aac", "-b:a", "96k",
-            "-shortest",
-            "-movflags", "+faststart",
-            caminho_saida
-        ]
-
-    subprocess.run(cmd_final, check=True)
-    return caminho_saida
+        out = subprocess.check_output(
+            [
+                "ffprobe", "-v", "error", "-show_entries", "format=duration",
+                "-of", "default=noprint_wrappers=1:nokey=1", caminho_mp3,
+            ],
+            text=True,
+        ).strip()
+        return max(8.0, float(out))
+    except Exception:
+        return 14.0
 
 
 def gerar_video_propaganda_magnum(
     nome_produto: str,
     preco: str,
-    beneficio: str,
-    imagem_produto_opcional: str = None,
+    beneficio: str = "",
     url_produto: str = None,
     desconto: str = "",
-    loja: str = "Amazon",
+    loja: str = "Loja Parceira",
 ) -> str:
-    print("[1/5] Gerando roteiro no Gemini...")
-    roteiro = gerar_roteiro_gemini(nome_produto, preco, beneficio, desconto, loja)
-    print(f"Roteiro: {roteiro}")
+    ts = int(time.time() * 1000)
+    png_1 = os.path.join(TMP_DIR, f"cena1_{ts}.png")
+    png_2 = os.path.join(TMP_DIR, f"cena2_{ts}.png")
+    mp3_out = os.path.join(TMP_DIR, f"narracao_{ts}.mp3")
+    mp4_out = os.path.join(TMP_DIR, f"promo_magnum_{ts}.mp4")
 
-    print("[2/5] Gerando narração neural...")
-    gerar_audio(roteiro, SAIDA_AUDIO)
+    img_prod = _obter_imagem_produto(url_produto) if url_produto else None
+    _render_cena_1(png_1, nome_produto, preco, loja, desconto, img_prod)
+    _render_cena_2(png_2, loja)
 
-    print("[3/5] Obtendo foto ORIGINAL do produto...")
-    bg_final = None
-    if imagem_produto_opcional and os.path.exists(imagem_produto_opcional):
-        bg_final = imagem_produto_opcional
-    elif url_produto and baixar_foto_original_da_url(url_produto, SAIDA_IMG_PROD):
-        bg_final = SAIDA_IMG_PROD
-    else:
-        print("[AVISO] Nenhuma foto real ou URL de oferta informada.")
-
-    print("[4/5] Gerando cenas no padrão esmerilhadeira...")
-    criar_cenas_esmerilhadeira(nome_produto, preco, desconto, loja, bg_final)
-
-    print("[5/5] Renderizando vídeo final leve com FFmpeg...")
-    video_final = renderizar_video_esmerilhadeira(SAIDA_AUDIO, SAIDA_VIDEO)
-    print(f"Concluído: {video_final}")
-    return video_final
-
-
-if __name__ == "__main__":
-    gerar_video_propaganda_magnum(
-        nome_produto="Esmerilhadeira Angular 115mm 500W",
-        preco="R$ 84,55",
-        beneficio="Corte rápido e compacto para oficina",
-        desconto="43% OFF",
-        loja="Amazon",
+    desc_fala = f"com {desconto}" if desconto else ""
+    roteiro = (
+        f"Oferta imperdível no Achados Magnum! {nome_produto} "
+        f"por apenas {preco} {desc_fala} na {loja}. "
+        f"Corre que o link está na bio. Toque e aproveite!"
     )
+    _gerar_audio(roteiro, mp3_out)
+    dur_total = _duracao_audio(mp3_out)
+    dur_cena1 = round(dur_total * 0.68, 2)
+    dur_cena2 = round(max(3.5, dur_total - dur_cena1), 2)
+
+    cmd = [
+        "ffmpeg", "-y",
+        "-loop", "1", "-t", str(dur_cena1), "-i", png_1,
+        "-loop", "1", "-t", str(dur_cena2), "-i", png_2,
+        "-i", mp3_out,
+        "-filter_complex",
+        "[0:v][1:v]concat=n=2:v=1:a=0,format=yuv420p[v]",
+        "-map", "[v]", "-map", "2:a",
+        "-c:v", "libx264", "-preset", "veryfast", "-r", "24",
+        "-c:a", "aac", "-b:a", "96k", "-shortest",
+        mp4_out,
+    ]
+    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    for arq in (png_1, png_2, mp3_out):
+        try:
+            if os.path.exists(arq):
+                os.remove(arq)
+        except Exception:
+            pass
+
+    return mp4_out
